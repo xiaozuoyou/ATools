@@ -12,6 +12,7 @@ import (
 	"image/png"
 	"log"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -128,6 +129,7 @@ func (a *atoolsApp) ready() {
 	a.recentStore = recentStore
 
 	a.registry = feature.NewRegistry()
+	a.registry.SetMarketVersion(version.Current)
 	a.registry.Register(clipboardfeature.New(store, a.selectClipboardItem))
 	a.registry.Register(timestampfeature.New(a.copyToolText))
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
@@ -142,7 +144,9 @@ func (a *atoolsApp) ready() {
 		Registry:            a.registry,
 		TriggerHint:         "双击 Ctrl",
 		InitialRecent:       initialRecent,
+		InitialEnabled:      cfg.EnabledList(),
 		OnRecordRecent:      a.recordRecentFeature,
+		OnSetPluginEnabled:  a.setPluginEnabled,
 		OnHide:              a.hide,
 		OnQuit:              mygo.App.Quit,
 		OnRequestPermission: a.requestInputPermission,
@@ -364,6 +368,22 @@ func (a *atoolsApp) recordRecentFeature(featureID string) []string {
 		log.Printf("record recent feature %s: %v", featureID, err)
 	}
 	return a.recentStore.Order()
+}
+
+func (a *atoolsApp) setPluginEnabled(featureID string, enabled bool) []string {
+	list := a.cfg.EnabledList()
+	if enabled {
+		if !slices.Contains(list, featureID) {
+			list = append(list, featureID)
+		}
+	} else {
+		list = slices.DeleteFunc(list, func(id string) bool { return id == featureID })
+	}
+	a.cfg.SetEnabledList(list)
+	if err := config.Save(a.dataDir, a.cfg); err != nil {
+		log.Printf("save enabled plugins: %v", err)
+	}
+	return a.cfg.EnabledList()
 }
 
 func (a *atoolsApp) show() {

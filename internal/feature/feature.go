@@ -6,6 +6,28 @@ import (
 	"strings"
 )
 
+// MarketID is the reserved system feature ID for the built-in Plugin Market view.
+const MarketID = "market"
+
+var marketIconSVG = []byte(
+	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16l-1.5 11h-13z"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/><path d="M9 14h6"/></svg>`,
+)
+
+// MarketMetadata returns metadata for the always-available Plugin Market entry.
+func MarketMetadata(ver string) Metadata {
+	return Metadata{
+		ID:            MarketID,
+		Name:          "插件市场",
+		Description:   "管理并启用内置官方小工具",
+		Version:       ver,
+		Keywords:      []string{"插件市场", "插件", "市场", "应用市场", "商店", "plugin", "plugins", "market", "store", "cj"},
+		Placeholder:   "搜索内置插件…",
+		IconSVG:       marketIconSVG,
+		Color:         "#6366F1",
+		BuiltInSystem: true,
+	}
+}
+
 // ResultKind defines how the launcher handles activating a Result.
 type ResultKind string
 
@@ -16,22 +38,43 @@ const (
 	ResultAction ResultKind = "action"
 )
 
-// Metadata describes a registered ATools mini-tool.
+// Metadata describes a registered ATools plugin / mini-tool.
+// Structured with ID, Name, Description, Icon, Version, and enablement flags so
+// external plugin packages can later plug into the same catalog model.
 type Metadata struct {
-	ID          string
-	Name        string
-	Keywords    []string
-	Placeholder string
-	IconSVG     []byte
-	Color       string // Hex color for the rounded tool icon badge, e.g. "#3B82F6"
+	ID             string
+	Name           string
+	Description    string
+	Version        string
+	Keywords       []string
+	Placeholder    string
+	IconSVG        []byte
+	Color          string // Hex color for the rounded tool icon badge, e.g. "#3B82F6"
+	DefaultEnabled bool
+	BuiltInSystem  bool
 }
 
 // Equal compares Metadata by rendered identity and display properties.
 func (m Metadata) Equal(other Metadata) bool {
 	return m.ID == other.ID &&
 		m.Name == other.Name &&
+		m.Description == other.Description &&
+		m.Version == other.Version &&
 		m.Placeholder == other.Placeholder &&
-		m.Color == other.Color
+		m.Color == other.Color &&
+		m.DefaultEnabled == other.DefaultEnabled &&
+		m.BuiltInSystem == other.BuiltInSystem
+}
+
+// CatalogEntry combines a plugin's Metadata with its live enabled state for the Plugin Market.
+type CatalogEntry struct {
+	Meta    Metadata
+	Enabled bool
+}
+
+// Equal compares two catalog entries.
+func (c CatalogEntry) Equal(other CatalogEntry) bool {
+	return c.Enabled == other.Enabled && c.Meta.Equal(other.Meta)
 }
 
 // Result is one candidate row displayed by the launcher list (root search or scoped tool view).
@@ -67,14 +110,12 @@ func (r Result) Equal(other Result) bool {
 type Feature interface {
 	Meta() Metadata
 	// Match produces instant candidate results for non-empty root search queries.
-	// Features do NOT need to return their own keyword entry unless adding custom
-	// metadata; Registry automatically matches feature names/keywords as well.
 	Match(query string) []Result
 	// MatchScoped produces results when the user has entered this feature's view.
 	MatchScoped(query string) []Result
 }
 
-// MatchKeywords scores how well query matches a feature's Name or Keywords.
+// MatchKeywords scores how well query matches a feature's Name, Keywords, or Description.
 func MatchKeywords(meta Metadata, query string) (int, bool) {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" {
@@ -119,24 +160,39 @@ func EnterResult(meta Metadata, metaText string, score int) Result {
 	}
 }
 
-// Registry manages registered features, MRU ordering, and root/scoped search.
+// Registry manages registered features, MRU ordering, plugin enablement, and search.
 type Registry struct {
 	features []Feature
 	byID     map[string]Feature
+	market   Metadata
 }
 
-// NewRegistry creates an empty feature registry.
+// NewRegistry creates an empty feature registry with the built-in Plugin Market metadata.
 func NewRegistry() *Registry {
 	return &Registry{
-		byID: map[string]Feature{},
+		byID:   map[string]Feature{},
+		market: MarketMetadata(""),
 	}
 }
 
-// Register adds a feature to the registry. Panics if its ID is empty or duplicate.
+// SetMarketVersion updates the displayed version on the Plugin Market entry.
+func (r *Registry) SetMarketVersion(ver string) {
+	r.market = MarketMetadata(ver)
+}
+
+// MarketMeta returns the Plugin Market metadata.
+func (r *Registry) MarketMeta() Metadata {
+	return r.market
+}
+
+// Register adds a feature to the registry. Panics if its ID is empty, reserved, or duplicate.
 func (r *Registry) Register(f Feature) {
 	meta := f.Meta()
 	if meta.ID == "" {
 		panic("feature: empty feature ID")
+	}
+	if meta.ID == MarketID {
+		panic("feature: reserved feature ID " + MarketID)
 	}
 	if _, exists := r.byID[meta.ID]; exists {
 		panic("feature: duplicate feature ID " + meta.ID)
@@ -151,18 +207,60 @@ func (r *Registry) Get(id string) (Feature, bool) {
 	return f, ok
 }
 
+// MetaByID returns Metadata for either the built-in Plugin Market or a registered feature.
+func (r *Registry) MetaByID(id string) (Metadata, bool) {
+	if id == MarketID {
+		return r.market, true
+	}
+	f, ok := r.byID[id]
+	if !ok {
+		return Metadata{}, false
+	}
+	return f.Meta(), true
+}
+
 // All returns all registered features in registration order.
 func (r *Registry) All() []Feature {
 	return slices.Clone(r.features)
 }
 
-// HomeTools returns all registered tools ordered by recentIDs (MRU first),
-// followed by any remaining tools in registration order.
-func (r *Registry) HomeTools(recentIDs []string) []Metadata {
-	out := make([]Metadata, 0, len(r.features))
-	added := make(map[string]struct{}, len(r.features))
+// Catalog returns all toggleable plugins for the Plugin Market, filtered by query.
+func (r *Registry) Catalog(enabledIDs []string, query string) []CatalogEntry {
+	enabled := toSet(enabledIDs)
+	q := strings.ToLower(strings.TrimSpace(query))
 
+	out := make([]CatalogEntry, 0, len(r.features))
+	for _, f := range r.features {
+		meta := f.Meta()
+		if meta.BuiltInSystem {
+			continue
+		}
+		if q != "" {
+			_, kwMatch := MatchKeywords(meta, q)
+			descMatch := strings.Contains(strings.ToLower(meta.Description), q)
+			if !kwMatch && !descMatch {
+				continue
+			}
+		}
+		_, isEnabled := enabled[meta.ID]
+		out = append(out, CatalogEntry{Meta: meta, Enabled: isEnabled})
+	}
+	return out
+}
+
+// HomeTools returns the tools displayed on the home screen:
+// Plugin Market first, followed by enabled tools ordered by recentIDs (MRU first),
+// then any remaining enabled tools in registration order. Disabled tools are excluded.
+func (r *Registry) HomeTools(recentIDs, enabledIDs []string) []Metadata {
+	enabled := toSet(enabledIDs)
+	out := make([]Metadata, 0, len(r.features)+1)
+	out = append(out, r.market)
+
+	added := map[string]struct{}{MarketID: {}}
 	for _, id := range recentIDs {
+		if _, ok := enabled[id]; !ok {
+			continue
+		}
 		if f, ok := r.byID[id]; ok {
 			if _, seen := added[id]; !seen {
 				added[id] = struct{}{}
@@ -172,6 +270,9 @@ func (r *Registry) HomeTools(recentIDs []string) []Metadata {
 	}
 	for _, f := range r.features {
 		meta := f.Meta()
+		if _, ok := enabled[meta.ID]; !ok {
+			continue
+		}
 		if _, seen := added[meta.ID]; !seen {
 			added[meta.ID] = struct{}{}
 			out = append(out, meta)
@@ -180,9 +281,17 @@ func (r *Registry) HomeTools(recentIDs []string) []Metadata {
 	return out
 }
 
-// Search queries either a single scoped feature or all registered features for a root query.
-func (r *Registry) Search(activeFeatureID, query string) []Result {
+// Search queries either a single scoped feature or all enabled features (plus Plugin Market)
+// for a root query. Disabled features never appear in root or scoped search.
+func (r *Registry) Search(activeFeatureID, query string, enabledIDs []string) []Result {
+	enabled := toSet(enabledIDs)
 	if activeFeatureID != "" {
+		if activeFeatureID == MarketID {
+			return nil
+		}
+		if _, ok := enabled[activeFeatureID]; !ok {
+			return nil
+		}
 		f, ok := r.byID[activeFeatureID]
 		if !ok {
 			return nil
@@ -196,8 +305,15 @@ func (r *Registry) Search(activeFeatureID, query string) []Result {
 	}
 
 	var all []Result
+	if score, ok := MatchKeywords(r.market, trimmed); ok {
+		all = append(all, EnterResult(r.market, "内置", score+55))
+	}
+
 	for _, f := range r.features {
 		meta := f.Meta()
+		if _, ok := enabled[meta.ID]; !ok {
+			continue
+		}
 		matches := f.Match(trimmed)
 		hasEntry := slices.ContainsFunc(matches, func(res Result) bool {
 			return res.Kind == ResultEnter && res.FeatureID == meta.ID
@@ -213,4 +329,12 @@ func (r *Registry) Search(activeFeatureID, query string) []Result {
 		return cmp.Compare(b.Score, a.Score)
 	})
 	return all
+}
+
+func toSet(ids []string) map[string]struct{} {
+	m := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		m[id] = struct{}{}
+	}
+	return m
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"atools/internal/feature"
+	"atools/internal/version"
 )
 
 const (
@@ -37,6 +38,8 @@ func (f *Feature) Meta() feature.Metadata {
 	return feature.Metadata{
 		ID:          FeatureID,
 		Name:        "随机数生成",
+		Description: "生成随机整数、6 位验证码、UUID 与强密码",
+		Version:     version.Current,
 		Keywords:    []string{"随机数", "随机数生成", "随机", "密码", "uuid", "random", "rand", "pwd", "password", "sjs"},
 		Placeholder: "输入范围（如 1-100），或 uuid / pwd 16 / hex 32…",
 		IconSVG:     diceIconSVG,

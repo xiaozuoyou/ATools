@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"atools/internal/feature"
+	"atools/internal/version"
 )
 
 const (
@@ -39,6 +40,8 @@ func (f *Feature) Meta() feature.Metadata {
 	return feature.Metadata{
 		ID:          FeatureID,
 		Name:        "时间戳转换",
+		Description: "Unix 秒/毫秒时间戳与日期时间双向互转",
+		Version:     version.Current,
 		Keywords:    []string{"时间戳", "时间戳转换", "时间", "日期", "timestamp", "time", "ts", "unix", "sjc"},
 		Placeholder: "输入 Unix 时间戳或日期时间（如 2026-12-27 12:00:00）…",
 		IconSVG:     clockIconSVG,

@@ -46,52 +46,65 @@ func TestMatchKeywordsScoresExactPrefixContains(t *testing.T) {
 	}
 }
 
-func TestRegistryHomeToolsOrdersByRecentThenRegistration(t *testing.T) {
+func TestRegistryHomeToolsFiltersDisabledAndOrdersRecent(t *testing.T) {
 	reg := NewRegistry()
 	reg.Register(stubFeature{meta: Metadata{ID: "clipboard", Name: "剪贴板"}})
 	reg.Register(stubFeature{meta: Metadata{ID: "timestamp", Name: "时间戳"}})
 	reg.Register(stubFeature{meta: Metadata{ID: "urlencode", Name: "URL"}})
 
-	tools := reg.HomeTools([]string{"urlencode", "unknown", "clipboard"})
+	// "timestamp" is disabled even though it was in recentIDs; must NOT appear.
+	tools := reg.HomeTools([]string{"timestamp", "urlencode", "clipboard"}, []string{"clipboard", "urlencode"})
 	var got []string
 	for _, m := range tools {
 		got = append(got, m.ID)
 	}
-	want := []string{"urlencode", "clipboard", "timestamp"}
+	want := []string{MarketID, "urlencode", "clipboard"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("HomeTools = %v, want %v", got, want)
 	}
 }
 
-func TestRegistrySearchRanksRootAndRoutesScoped(t *testing.T) {
+func TestRegistrySearchExcludesDisabledFeaturesAndIncludesMarket(t *testing.T) {
 	reg := NewRegistry()
 	reg.Register(stubFeature{
 		meta: Metadata{ID: "a", Name: "Alpha", Keywords: []string{"al"}},
 		matchFn: func(string) []Result {
-			return []Result{{ID: "a1", FeatureID: "a", Score: 50, Title: "low"}}
+			return []Result{{ID: "a1", FeatureID: "a", Score: 50, Title: "alpha-hit"}}
 		},
 		matchScoped: func(q string) []Result {
 			return []Result{{ID: "as1", FeatureID: "a", Title: "scoped:" + q}}
 		},
 	})
 	reg.Register(stubFeature{
-		meta: Metadata{ID: "b", Name: "Beta"},
+		meta: Metadata{ID: "b", Name: "Beta", Keywords: []string{"al"}},
 		matchFn: func(string) []Result {
-			return []Result{{ID: "b1", FeatureID: "b", Score: 90, Title: "high"}}
+			return []Result{{ID: "b1", FeatureID: "b", Score: 90, Title: "beta-hit"}}
 		},
 	})
 
-	if empty := reg.Search("", ""); len(empty) != 0 {
-		t.Fatalf("empty root query should return nil, got %+v", empty)
+	// Only "a" is enabled; "b" must be excluded from both root and scoped search.
+	enabled := []string{"a"}
+	root := reg.Search("", "al", enabled)
+	if len(root) != 2 || root[0].FeatureID != "a" || root[1].ID != "a1" {
+		t.Fatalf("root search with disabled b = %+v", root)
+	}
+	if scopedDisabled := reg.Search("b", "x", enabled); len(scopedDisabled) != 0 {
+		t.Fatalf("scoped search for disabled feature should be empty, got %+v", scopedDisabled)
 	}
 
-	root := reg.Search("", "al")
-	if len(root) != 3 || root[0].Kind != ResultEnter || root[0].FeatureID != "a" || root[1].ID != "b1" || root[2].ID != "a1" {
-		t.Fatalf("root ranking = %+v", root)
+	// Plugin Market itself is searchable in root even when all plugins are disabled.
+	marketRes := reg.Search("", "插件", nil)
+	if len(marketRes) != 1 || marketRes[0].FeatureID != MarketID {
+		t.Fatalf("market search = %+v", marketRes)
 	}
 
-	scoped := reg.Search("a", "hello")
-	if len(scoped) != 1 || scoped[0].Title != "scoped:hello" {
-		t.Fatalf("scoped results = %+v", scoped)
+	// Catalog lists all plugins with accurate enabled flags and supports filtering.
+	cat := reg.Catalog(enabled, "")
+	if len(cat) != 2 || !cat[0].Enabled || cat[1].Enabled {
+		t.Fatalf("Catalog = %+v", cat)
+	}
+	catFiltered := reg.Catalog(enabled, "beta")
+	if len(catFiltered) != 1 || catFiltered[0].Meta.ID != "b" {
+		t.Fatalf("filtered Catalog = %+v", catFiltered)
 	}
 }

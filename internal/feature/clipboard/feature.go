@@ -7,6 +7,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/history"
+	"atools/internal/version"
 )
 
 const (
@@ -42,12 +43,15 @@ func New(store *history.Store, writeBack func(history.Item) error) *Feature {
 // Meta describes the clipboard history tool.
 func (f *Feature) Meta() feature.Metadata {
 	return feature.Metadata{
-		ID:          FeatureID,
-		Name:        "剪贴板",
-		Keywords:    []string{"剪贴板", "剪贴板历史", "历史", "复制", "clipboard", "clip", "cb", "jqb"},
-		Placeholder: "搜索剪贴板历史…",
-		IconSVG:     clipboardIconSVG,
-		Color:       accentColor,
+		ID:             FeatureID,
+		Name:           "剪贴板",
+		Description:    "记录并搜索纯文本与图片剪贴板历史，一键写回",
+		Version:        version.Current,
+		Keywords:       []string{"剪贴板", "剪贴板历史", "历史", "复制", "clipboard", "clip", "cb", "jqb"},
+		Placeholder:    "搜索剪贴板历史…",
+		IconSVG:        clipboardIconSVG,
+		Color:          accentColor,
+		DefaultEnabled: true,
 	}
 }
 

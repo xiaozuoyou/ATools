@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -17,20 +18,40 @@ const (
 	fileName            = "config.json"
 )
 
+// DefaultEnabledPlugins lists built-in plugins enabled on first launch.
+var DefaultEnabledPlugins = []string{"clipboard"}
+
 // Config holds persisted user settings for ATools.
 type Config struct {
-	TriggerMode  string `json:"trigger_mode"`
-	DoubleCtrlMs int    `json:"double_ctrl_ms"`
-	MaxItems     int    `json:"max_items"`
+	TriggerMode    string    `json:"trigger_mode"`
+	DoubleCtrlMs   int       `json:"double_ctrl_ms"`
+	MaxItems       int       `json:"max_items"`
+	EnabledPlugins *[]string `json:"enabled_plugins,omitempty"`
 }
 
 // Default returns the default ATools configuration.
 func Default() Config {
+	enabled := slices.Clone(DefaultEnabledPlugins)
 	return Config{
-		TriggerMode:  DefaultTriggerMode,
-		DoubleCtrlMs: DefaultDoubleCtrlMs,
-		MaxItems:     DefaultMaxItems,
+		TriggerMode:    DefaultTriggerMode,
+		DoubleCtrlMs:   DefaultDoubleCtrlMs,
+		MaxItems:       DefaultMaxItems,
+		EnabledPlugins: &enabled,
 	}
+}
+
+// EnabledList returns a copy of the enabled plugin IDs.
+func (c Config) EnabledList() []string {
+	if c.EnabledPlugins == nil {
+		return slices.Clone(DefaultEnabledPlugins)
+	}
+	return slices.Clone(*c.EnabledPlugins)
+}
+
+// SetEnabledList replaces the enabled plugin IDs with a deduplicated copy.
+func (c *Config) SetEnabledList(ids []string) {
+	cleaned := dedupeIDs(ids)
+	c.EnabledPlugins = &cleaned
 }
 
 // Path returns the path to config.json inside dir.
@@ -88,7 +109,31 @@ func normalize(cfg Config) Config {
 	if cfg.MaxItems <= 0 {
 		cfg.MaxItems = DefaultMaxItems
 	}
+	if cfg.EnabledPlugins == nil {
+		def := slices.Clone(DefaultEnabledPlugins)
+		cfg.EnabledPlugins = &def
+	} else {
+		cleaned := dedupeIDs(*cfg.EnabledPlugins)
+		cfg.EnabledPlugins = &cleaned
+	}
 	return cfg
+}
+
+func dedupeIDs(ids []string) []string {
+	out := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
 }
 
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {

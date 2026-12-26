@@ -31,14 +31,16 @@ type Options struct {
 	Registry            *feature.Registry
 	TriggerHint         string
 	InitialRecent       []string
+	InitialEnabled      []string
 	OnRecordRecent      func(featureID string) []string
+	OnSetPluginEnabled  func(featureID string, enabled bool) []string
 	OnHide              func()
 	OnQuit              func()
 	OnRequestPermission func()
 	OnRecheckPermission func()
 }
 
-// Panel holds reactive UI state for the uTools-style launcher.
+// Panel holds reactive UI state for the uTools-style launcher and built-in Plugin Market.
 // All signal mutations must occur on the main thread (or via App.WhenReady).
 type Panel struct {
 	registry    *feature.Registry
@@ -49,17 +51,23 @@ type Panel struct {
 	revision         *ui.Signal[uint64]
 	permissionNeeded *ui.Signal[bool]
 	recentIDs        *ui.Signal[[]string]
-	homeTools        *ui.Memo[[]feature.Metadata]
-	homeChosen       *ui.Signal[string]
-	results          *ui.Memo[[]feature.Result]
-	chosen           *ui.Signal[string]
+	enabledIDs       *ui.Signal[[]string]
 
-	list   *ui.ListElement[feature.Result, string]
-	input  ui.Element
-	thumbs map[string]*ui.Bitmap
-	svgs   map[string]*ui.SVG
+	homeTools    *ui.Memo[[]feature.Metadata]
+	homeChosen   *ui.Signal[string]
+	marketItems  *ui.Memo[[]feature.CatalogEntry]
+	marketChosen *ui.Signal[string]
+	results      *ui.Memo[[]feature.Result]
+	chosen       *ui.Signal[string]
+
+	list       *ui.ListElement[feature.Result, string]
+	marketList *ui.ListElement[feature.CatalogEntry, string]
+	input      ui.Element
+	thumbs     map[string]*ui.Bitmap
+	svgs       map[string]*ui.SVG
 
 	onRecordRecent      func(featureID string) []string
+	onSetPluginEnabled  func(featureID string, enabled bool) []string
 	onHide              func()
 	onQuit              func()
 	onRequestPermission func()
@@ -72,6 +80,10 @@ func resultsEqual(a, b []feature.Result) bool {
 
 func metasEqual(a, b []feature.Metadata) bool {
 	return slices.EqualFunc(a, b, feature.Metadata.Equal)
+}
+
+func catalogEqual(a, b []feature.CatalogEntry) bool {
+	return slices.EqualFunc(a, b, feature.CatalogEntry.Equal)
 }
 
 // NewPanel creates a uTools-style launcher panel backed by a feature Registry.
@@ -92,11 +104,14 @@ func NewPanel(opts Options) *Panel {
 		revision:            ui.NewSignal[uint64](0),
 		permissionNeeded:    ui.NewSignal(false),
 		recentIDs:           ui.NewSignalFunc(slices.Clone(opts.InitialRecent), slices.Equal),
+		enabledIDs:          ui.NewSignalFunc(slices.Clone(opts.InitialEnabled), slices.Equal),
 		homeChosen:          ui.NewSignal(""),
+		marketChosen:        ui.NewSignal(""),
 		chosen:              ui.NewSignal(""),
 		thumbs:              map[string]*ui.Bitmap{},
 		svgs:                map[string]*ui.SVG{},
 		onRecordRecent:      opts.OnRecordRecent,
+		onSetPluginEnabled:  opts.OnSetPluginEnabled,
 		onHide:              opts.OnHide,
 		onQuit:              opts.OnQuit,
 		onRequestPermission: opts.OnRequestPermission,
@@ -112,6 +127,11 @@ func (p *Panel) Refresh() {
 // SetRecentOrder updates the MRU feature order displayed on the home screen.
 func (p *Panel) SetRecentOrder(ids []string) {
 	p.recentIDs.Set(slices.Clone(ids))
+}
+
+// SetEnabledPlugins updates the enabled plugin IDs displayed on the home screen and search.
+func (p *Panel) SetEnabledPlugins(ids []string) {
+	p.enabledIDs.Set(slices.Clone(ids))
 }
 
 // SetPermissionNeeded toggles the macOS Input Monitoring permission guidance banner.
@@ -204,6 +224,41 @@ var (
 	tileGlyphStyle = s.Of(s.FontSize(26), s.TextColor(s.RGB(255, 255, 255)))
 	tileNameStyle  = s.Of(s.FontSize(12), s.SingleLine(true), s.TextAlign(s.Center), s.Width(s.Fill))
 
+	// Plugin Market styles
+	marketRowBase = s.Of(
+		s.Direction(s.Horizontal),
+		s.Padding(10, 14),
+		s.Gap(12),
+		s.Align(s.Center),
+		s.Radius(10),
+		s.Width(s.Fill),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+	)
+	marketRowSelected = s.Of(
+		s.Direction(s.Horizontal),
+		s.Padding(10, 14),
+		s.Gap(12),
+		s.Align(s.Center),
+		s.Radius(10),
+		s.Width(s.Fill),
+		s.Background(s.Palette.SurfaceHover),
+	)
+	marketIconBox = s.Of(
+		s.Width(40),
+		s.Height(40),
+		s.NoShrink(true),
+		s.Radius(10),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+	)
+	marketGlyphStyle   = s.Of(s.FontSize(20), s.TextColor(s.RGB(255, 255, 255)))
+	marketHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8))
+	marketTitleStyle   = s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true))
+	marketVersionStyle = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+	marketDescStyle    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	marketActionRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true))
+	marketStatusAdded  = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+
 	// Search & tool list styles
 	resultsStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 	listStyle    = s.Of(s.Grow(1), s.Padding(6), s.Background(s.Transparent))
@@ -271,12 +326,16 @@ var (
 func (p *Panel) View() {
 	c := ui.Current()
 	p.homeTools = ui.NewMemoFunc(func() []feature.Metadata {
-		return p.registry.HomeTools(p.recentIDs.Get())
+		return p.registry.HomeTools(p.recentIDs.Get(), p.enabledIDs.Get())
 	}, metasEqual)
+
+	p.marketItems = ui.NewMemoFunc(func() []feature.CatalogEntry {
+		return p.registry.Catalog(p.enabledIDs.Get(), p.query.Get())
+	}, catalogEqual)
 
 	p.results = ui.NewMemoFunc(func() []feature.Result {
 		_ = p.revision.Get()
-		return p.registry.Search(p.activeFeature.Get(), p.query.Get())
+		return p.registry.Search(p.activeFeature.Get(), p.query.Get(), p.enabledIDs.Get())
 	}, resultsEqual)
 
 	ui.WatchFunc(p.homeTools.Get, func(tools, _ []feature.Metadata) {
@@ -290,6 +349,18 @@ func (p *Panel) View() {
 		}
 		p.homeChosen.Set(tools[0].ID)
 	}, metasEqual)
+
+	ui.WatchFunc(p.marketItems.Get, func(entries, _ []feature.CatalogEntry) {
+		if len(entries) == 0 {
+			p.marketChosen.Set("")
+			return
+		}
+		cur := p.marketChosen.Peek()
+		if cur != "" && slices.ContainsFunc(entries, func(e feature.CatalogEntry) bool { return e.Meta.ID == cur }) {
+			return
+		}
+		p.marketChosen.Set(entries[0].Meta.ID)
+	}, catalogEqual)
 
 	ui.WatchFunc(p.results.Get, func(res, _ []feature.Result) {
 		p.pruneThumbnails(res)
@@ -325,16 +396,22 @@ func (p *Panel) View() {
 		}
 	})
 	ui.Shortcut(0, ui.KeyDown, func() {
-		if p.isHomeGridPeek() {
+		switch {
+		case p.isHomeGridPeek():
 			p.moveHome(homeCols)
-		} else {
+		case p.isMarketPeek():
+			p.moveMarket(1)
+		default:
 			p.moveList(1)
 		}
 	})
 	ui.Shortcut(0, ui.KeyUp, func() {
-		if p.isHomeGridPeek() {
+		switch {
+		case p.isHomeGridPeek():
 			p.moveHome(-homeCols)
-		} else {
+		case p.isMarketPeek():
+			p.moveMarket(-1)
+		default:
 			p.moveList(-1)
 		}
 	})
@@ -360,8 +437,8 @@ func (p *Panel) View() {
 					OnClick(p.exitFeature).
 					Children(func() {
 						ui.Text(func() string {
-							if f, ok := p.registry.Get(p.activeFeature.Get()); ok {
-								return f.Meta().Name + " ×"
+							if m, ok := p.registry.MetaByID(p.activeFeature.Get()); ok {
+								return m.Name + " ×"
 							}
 							return ""
 						}).Style(chipTextStyle)
@@ -370,8 +447,8 @@ func (p *Panel) View() {
 			p.input = ui.TextInput(p.query).
 				Placeholder(func() string {
 					if id := p.activeFeature.Get(); id != "" {
-						if f, ok := p.registry.Get(id); ok && f.Meta().Placeholder != "" {
-							return f.Meta().Placeholder
+						if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {
+							return m.Placeholder
 						}
 					}
 					return "搜索功能 / 输入时间戳或 URL…"
@@ -426,26 +503,40 @@ func (p *Panel) View() {
 					})
 				})
 			}, func() {
-				ui.Box().Style(resultsStyle).Children(func() {
-					p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
-						Select(p.chosen).
-						KeepOffset(true).
-						RowLabel(func(r feature.Result) string { return r.Title }).
-						RowStyle(rowOuter).
-						Style(listStyle)
-					ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
-						ui.Text(func() string {
-							if p.query.Get() == "" {
-								switch p.activeFeature.Get() {
-								case "clipboard":
-									return "暂无剪贴板记录"
-								case "urlencode":
-									return "输入或粘贴文本开始编解码"
+				ui.Show(p.isMarket, func() {
+					ui.Box().Style(resultsStyle).Children(func() {
+						p.marketList = ui.List(p.marketItems, func(e feature.CatalogEntry) string { return e.Meta.ID }, p.renderMarketRow).
+							Select(p.marketChosen).
+							KeepOffset(true).
+							RowLabel(func(e feature.CatalogEntry) string { return e.Meta.Name }).
+							RowStyle(rowOuter).
+							Style(listStyle)
+						ui.Show(func() bool { return len(p.marketItems.Get()) == 0 }, func() {
+							ui.Text("无匹配插件").Style(emptyStyle)
+						})
+					})
+				}, func() {
+					ui.Box().Style(resultsStyle).Children(func() {
+						p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
+							Select(p.chosen).
+							KeepOffset(true).
+							RowLabel(func(r feature.Result) string { return r.Title }).
+							RowStyle(rowOuter).
+							Style(listStyle)
+						ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
+							ui.Text(func() string {
+								if p.query.Get() == "" {
+									switch p.activeFeature.Get() {
+									case "clipboard":
+										return "暂无剪贴板记录"
+									case "urlencode":
+										return "输入或粘贴文本开始编解码"
+									}
+									return "暂无内容"
 								}
-								return "暂无内容"
-							}
-							return "无匹配结果"
-						}).Style(emptyStyle)
+								return "无匹配结果"
+							}).Style(emptyStyle)
+						})
 					})
 				})
 			})
@@ -464,10 +555,14 @@ func (p *Panel) View() {
 				return status
 			}).Style(hintStyle, s.Grow(1))
 			ui.Text(func() string {
-				if p.isHomeGrid() {
+				switch {
+				case p.isHomeGrid():
 					return "←→ 选择   ↵ 进入   Esc 隐藏"
+				case p.isMarket():
+					return "↑↓ 选择   ↵ 切换启用   Esc 隐藏"
+				default:
+					return "↑↓ 选择   ↵ 执行   Esc 隐藏"
 				}
-				return "↑↓ 选择   ↵ 执行   Esc 隐藏"
 			}).Style(hintStyle)
 		})
 	})
@@ -479,6 +574,14 @@ func (p *Panel) isHomeGrid() bool {
 
 func (p *Panel) isHomeGridPeek() bool {
 	return p.activeFeature.Peek() == "" && strings.TrimSpace(p.query.Peek()) == ""
+}
+
+func (p *Panel) isMarket() bool {
+	return p.activeFeature.Get() == feature.MarketID
+}
+
+func (p *Panel) isMarketPeek() bool {
+	return p.activeFeature.Peek() == feature.MarketID
 }
 
 func (p *Panel) renderToolTile(meta feature.Metadata) {
@@ -503,6 +606,50 @@ func (p *Panel) renderToolTile(meta feature.Metadata) {
 					}
 				})
 			ui.Text(meta.Name).Style(tileNameStyle)
+		})
+}
+
+func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
+	ui.Row().
+		Style(s.Dynamic(func() s.Attr {
+			if r.Selected() {
+				return marketRowSelected
+			}
+			return marketRowBase
+		})).
+		Children(func() {
+			ui.Box().
+				Style(marketIconBox, s.Background(badgeColor(entry.Meta.Color))).
+				Children(func() {
+					if svg := p.svgOf(entry.Meta.IconSVG); svg != nil {
+						ui.Icon(svg).Style(marketGlyphStyle)
+					}
+				})
+
+			ui.Column().Style(bodyColStyle).Children(func() {
+				ui.Row().Style(marketHeaderRow).Children(func() {
+					ui.Text(entry.Meta.Name).Style(marketTitleStyle)
+					if entry.Meta.Version != "" {
+						ui.Text(entry.Meta.Version).Style(marketVersionStyle)
+					}
+				})
+				if entry.Meta.Description != "" {
+					ui.Text(entry.Meta.Description).Style(marketDescStyle)
+				}
+			})
+
+			ui.Row().Style(marketActionRow).Children(func() {
+				if entry.Enabled {
+					ui.Text("已添加").Style(marketStatusAdded)
+					ui.Button("移除").
+						Label("移除 " + entry.Meta.Name).
+						OnClick(func() { p.togglePlugin(entry.Meta.ID, false) })
+				} else {
+					ui.PrimaryButton("添加").
+						Label("添加 " + entry.Meta.Name).
+						OnClick(func() { p.togglePlugin(entry.Meta.ID, true) })
+				}
+			})
 		})
 }
 
@@ -570,6 +717,23 @@ func (p *Panel) moveHome(delta int) {
 	p.homeChosen.Set(tools[idx].ID)
 }
 
+func (p *Panel) moveMarket(delta int) {
+	entries := p.marketItems.Peek()
+	if len(entries) == 0 {
+		return
+	}
+	idx := slices.IndexFunc(entries, func(e feature.CatalogEntry) bool { return e.Meta.ID == p.marketChosen.Peek() })
+	if idx < 0 {
+		idx = 0
+	} else {
+		idx = max(0, min(idx+delta, len(entries)-1))
+	}
+	p.marketChosen.Set(entries[idx].Meta.ID)
+	if p.marketList != nil && p.marketList.Valid() {
+		p.marketList.ScrollTo(idx, 0)
+	}
+}
+
 func (p *Panel) moveList(delta int) {
 	res := p.results.Peek()
 	if len(res) == 0 {
@@ -601,6 +765,19 @@ func (p *Panel) confirmSelected() {
 		return
 	}
 
+	if p.isMarketPeek() {
+		entries := p.marketItems.Peek()
+		if len(entries) == 0 {
+			return
+		}
+		idx := slices.IndexFunc(entries, func(e feature.CatalogEntry) bool { return e.Meta.ID == p.marketChosen.Peek() })
+		if idx < 0 {
+			idx = 0
+		}
+		p.togglePlugin(entries[idx].Meta.ID, !entries[idx].Enabled)
+		return
+	}
+
 	res := p.results.Peek()
 	if len(res) == 0 {
 		return
@@ -613,7 +790,22 @@ func (p *Panel) confirmSelected() {
 }
 
 func (p *Panel) enterFeature(featureID string) {
+	if featureID == feature.MarketID {
+		p.activeFeature.Set(feature.MarketID)
+		p.query.Set("")
+		if p.marketList != nil && p.marketList.Valid() {
+			p.marketList.ScrollTo(0, s.Start)
+		}
+		if p.input.Valid() {
+			p.input.Focus()
+		}
+		return
+	}
+
 	if _, ok := p.registry.Get(featureID); !ok {
+		return
+	}
+	if !slices.Contains(p.enabledIDs.Peek(), featureID) {
 		return
 	}
 	p.recordRecent(featureID)
@@ -628,12 +820,30 @@ func (p *Panel) enterFeature(featureID string) {
 	}
 }
 
+func (p *Panel) togglePlugin(featureID string, enabled bool) {
+	if p.onSetPluginEnabled != nil {
+		if updated := p.onSetPluginEnabled(featureID, enabled); updated != nil {
+			p.enabledIDs.Set(slices.Clone(updated))
+			return
+		}
+	}
+	cur := slices.Clone(p.enabledIDs.Peek())
+	if enabled {
+		if !slices.Contains(cur, featureID) {
+			cur = append(cur, featureID)
+		}
+	} else {
+		cur = slices.DeleteFunc(cur, func(id string) bool { return id == featureID })
+	}
+	p.enabledIDs.Set(cur)
+}
+
 func (p *Panel) activate(res feature.Result) {
 	switch res.Kind {
 	case feature.ResultEnter:
 		p.enterFeature(res.FeatureID)
 	case feature.ResultAction:
-		if res.FeatureID != "" {
+		if res.FeatureID != "" && res.FeatureID != feature.MarketID {
 			p.recordRecent(res.FeatureID)
 		}
 		if res.Execute != nil {
@@ -644,7 +854,7 @@ func (p *Panel) activate(res feature.Result) {
 }
 
 func (p *Panel) recordRecent(featureID string) {
-	if featureID == "" || p.onRecordRecent == nil {
+	if featureID == "" || featureID == feature.MarketID || p.onRecordRecent == nil {
 		return
 	}
 	if updated := p.onRecordRecent(featureID); updated != nil {

@@ -3,10 +3,11 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
-func TestLoadCreatesDefaultConfig(t *testing.T) {
+func TestLoadCreatesDefaultConfigWithDefaultPlugins(t *testing.T) {
 	dir := t.TempDir()
 
 	cfg, err := Load(dir)
@@ -22,30 +23,54 @@ func TestLoadCreatesDefaultConfig(t *testing.T) {
 	if cfg.MaxItems != DefaultMaxItems {
 		t.Fatalf("MaxItems = %d, want %d", cfg.MaxItems, DefaultMaxItems)
 	}
+	if got := cfg.EnabledList(); !slices.Equal(got, DefaultEnabledPlugins) {
+		t.Fatalf("EnabledList = %v, want %v", got, DefaultEnabledPlugins)
+	}
 	if _, err := os.Stat(Path(dir)); err != nil {
 		t.Fatalf("expected config.json to be created: %v", err)
 	}
 }
 
-func TestLoadPreservesCustomValuesAndNormalizesLegacyOrInvalidFields(t *testing.T) {
+func TestLoadPreservesCustomValuesAndEmptyEnabledPlugins(t *testing.T) {
 	dir := t.TempDir()
+
+	// Legacy config without enabled_plugins falls back to defaults.
 	raw := `{"shortcut":"Alt+Space","double_ctrl_ms":260,"max_items":0}`
 	if err := os.WriteFile(filepath.Join(dir, fileName), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
 	cfg, err := Load(dir)
 	if err != nil {
-		t.Fatalf("Load failed: %v", err)
+		t.Fatalf("Load legacy failed: %v", err)
 	}
-	if cfg.TriggerMode != DefaultTriggerMode {
-		t.Fatalf("TriggerMode = %q, want %q", cfg.TriggerMode, DefaultTriggerMode)
+	if cfg.DoubleCtrlMs != 260 || cfg.MaxItems != DefaultMaxItems || !slices.Equal(cfg.EnabledList(), DefaultEnabledPlugins) {
+		t.Fatalf("unexpected legacy normalized cfg: %+v", cfg)
 	}
-	if cfg.DoubleCtrlMs != 260 {
-		t.Fatalf("DoubleCtrlMs = %d, want 260", cfg.DoubleCtrlMs)
+
+	// Explicitly saving an empty list must persist as empty across restart.
+	cfg.SetEnabledList([]string{})
+	if err := Save(dir, cfg); err != nil {
+		t.Fatalf("Save empty plugins: %v", err)
 	}
-	if cfg.MaxItems != DefaultMaxItems {
-		t.Fatalf("MaxItems = %d, want %d", cfg.MaxItems, DefaultMaxItems)
+	reloaded, err := Load(dir)
+	if err != nil {
+		t.Fatalf("reload empty plugins: %v", err)
+	}
+	if got := reloaded.EnabledList(); len(got) != 0 {
+		t.Fatalf("expected empty enabled list after reload, got %v", got)
+	}
+
+	// Saving custom enabled plugins deduplicates and persists across restart.
+	reloaded.SetEnabledList([]string{"clipboard", "timestamp", "clipboard"})
+	if err := Save(dir, reloaded); err != nil {
+		t.Fatalf("Save custom plugins: %v", err)
+	}
+	reloaded2, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded2.EnabledList(); !slices.Equal(got, []string{"clipboard", "timestamp"}) {
+		t.Fatalf("EnabledList = %v, want [clipboard timestamp]", got)
 	}
 }
 
@@ -73,7 +98,7 @@ func TestLoadInvalidJSONReturnsErrorWithDefaults(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid JSON")
 	}
-	if cfg != Default() {
+	if cfg.TriggerMode != DefaultTriggerMode || !slices.Equal(cfg.EnabledList(), DefaultEnabledPlugins) {
 		t.Fatalf("unexpected fallback cfg: %+v", cfg)
 	}
 }
