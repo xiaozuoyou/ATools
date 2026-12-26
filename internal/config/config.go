@@ -9,22 +9,27 @@ import (
 )
 
 const (
-	DefaultShortcut = "Alt+Space"
-	DefaultMaxItems = 200
-	fileName        = "config.json"
+	DefaultTriggerMode  = "double_ctrl"
+	DefaultDoubleCtrlMs = 300
+	MinDoubleCtrlMs     = 120
+	MaxDoubleCtrlMs     = 1000
+	DefaultMaxItems     = 200
+	fileName            = "config.json"
 )
 
 // Config holds persisted user settings for ATools.
 type Config struct {
-	Shortcut string `json:"shortcut"`
-	MaxItems int    `json:"max_items"`
+	TriggerMode  string `json:"trigger_mode"`
+	DoubleCtrlMs int    `json:"double_ctrl_ms"`
+	MaxItems     int    `json:"max_items"`
 }
 
 // Default returns the default ATools configuration.
 func Default() Config {
 	return Config{
-		Shortcut: DefaultShortcut,
-		MaxItems: DefaultMaxItems,
+		TriggerMode:  DefaultTriggerMode,
+		DoubleCtrlMs: DefaultDoubleCtrlMs,
+		MaxItems:     DefaultMaxItems,
 	}
 }
 
@@ -69,9 +74,16 @@ func Save(dir string, cfg Config) error {
 }
 
 func normalize(cfg Config) Config {
-	cfg.Shortcut = strings.TrimSpace(cfg.Shortcut)
-	if cfg.Shortcut == "" {
-		cfg.Shortcut = DefaultShortcut
+	cfg.TriggerMode = strings.TrimSpace(cfg.TriggerMode)
+	if cfg.TriggerMode == "" {
+		cfg.TriggerMode = DefaultTriggerMode
+	}
+	if cfg.DoubleCtrlMs <= 0 {
+		cfg.DoubleCtrlMs = DefaultDoubleCtrlMs
+	} else if cfg.DoubleCtrlMs < MinDoubleCtrlMs {
+		cfg.DoubleCtrlMs = MinDoubleCtrlMs
+	} else if cfg.DoubleCtrlMs > MaxDoubleCtrlMs {
+		cfg.DoubleCtrlMs = MaxDoubleCtrlMs
 	}
 	if cfg.MaxItems <= 0 {
 		cfg.MaxItems = DefaultMaxItems

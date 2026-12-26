@@ -2,21 +2,28 @@ package main
 
 import (
 	"bytes"
-	"fmt"
+	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/png"
 	"log"
 	"runtime"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/appview"
 	"atools/internal/clipboard"
 	"atools/internal/config"
+	"atools/internal/feature"
+	clipboardfeature "atools/internal/feature/clipboard"
 	"atools/internal/history"
+	"atools/internal/hotkey"
 )
 
 const appName = "ATools"
@@ -26,11 +33,18 @@ type atoolsApp struct {
 	cfg      config.Config
 	store    *history.Store
 	coord    *clipboard.Coordinator
+	registry *feature.Registry
 	panel    *appview.Panel
 	win      *mygo.Window
 	tray     *mygo.Tray
-	shortcut string
+	listener *hotkey.Listener
 	stopClip func()
+
+	permMu       sync.Mutex
+	permNeeded   bool
+	permWatching bool
+	cancelCtx    context.Context
+	cancelFn     context.CancelFunc
 }
 
 func main() {
@@ -38,7 +52,12 @@ func main() {
 		return
 	}
 
-	app := &atoolsApp{}
+	ctx, cancel := context.WithCancel(context.Background())
+	app := &atoolsApp{
+		cancelCtx: ctx,
+		cancelFn:  cancel,
+	}
+
 	mygo.App.SetName(appName)
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.OnWindowAllClosed(func() {})
@@ -69,18 +88,21 @@ func (a *atoolsApp) ready() {
 	}
 	a.store = store
 
-	a.panel = appview.NewPanel(appview.Options{
-		Shortcut:  cfg.Shortcut,
-		OnSelect:  a.selectItem,
-		OnHide:    a.hide,
-		OnQuit:    mygo.App.Quit,
-		LoadImage: store.ReadImage,
-	})
-	a.panel.SetItems(store.Items())
+	a.registry = feature.NewRegistry()
+	a.registry.Register(clipboardfeature.New(store, a.selectClipboardItem))
 
-	a.coord = clipboard.NewCoordinator(clipboard.MyGoSystem{}, store, func(items []history.Item) {
+	a.panel = appview.NewPanel(appview.Options{
+		Registry:            a.registry,
+		TriggerHint:         "双击 Ctrl",
+		OnHide:              a.hide,
+		OnQuit:              mygo.App.Quit,
+		OnRequestPermission: a.requestInputPermission,
+		OnRecheckPermission: a.tryStartDoubleCtrl,
+	})
+
+	a.coord = clipboard.NewCoordinator(clipboard.MyGoSystem{}, store, func([]history.Item) {
 		if a.win != nil {
-			a.win.Update(func() { a.panel.SetItems(items) })
+			a.win.Update(func() { a.panel.Refresh() })
 		}
 	})
 
@@ -113,26 +135,136 @@ func (a *atoolsApp) ready() {
 		}
 	})
 
-	if err := mygo.GlobalShortcut.Register(cfg.Shortcut, a.toggle); err != nil {
-		log.Printf("register global shortcut %q failed: %v", cfg.Shortcut, err)
-	} else {
-		a.shortcut = cfg.Shortcut
+	interval := time.Duration(cfg.DoubleCtrlMs) * time.Millisecond
+	a.listener = hotkey.NewListener(interval, a.toggle)
+	a.setupTray()
+	a.tryStartDoubleCtrl()
+
+	// If double-Ctrl permission is missing on a user-initiated launch, open the
+	// panel so the user immediately sees the permission guide instead of silent failure.
+	if a.isPermissionNeeded() && !mygo.App.WasOpenedAtLogin() {
+		a.show()
 	}
 
-	a.setupTray()
-
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		if a.cancelFn != nil {
+			a.cancelFn()
+		}
+		if a.listener != nil {
+			a.listener.Stop()
+		}
 		if a.stopClip != nil {
 			a.stopClip()
 		}
-		mygo.GlobalShortcut.UnregisterAll()
 		if a.tray != nil {
 			a.tray.Destroy()
 		}
 	})
 }
 
-func (a *atoolsApp) selectItem(item history.Item) error {
+func (a *atoolsApp) tryStartDoubleCtrl() {
+	if a.listener == nil || a.listener.Active() {
+		a.setPermissionNeeded(false)
+		return
+	}
+	err := a.listener.Start()
+	if err == nil {
+		a.setPermissionNeeded(false)
+		return
+	}
+	if errors.Is(err, hotkey.ErrPermissionDenied) {
+		a.setPermissionNeeded(true)
+		a.ensurePermissionWatcher()
+		return
+	}
+	if !errors.Is(err, hotkey.ErrUnsupported) {
+		log.Printf("start double-ctrl listener: %v", err)
+	}
+}
+
+func (a *atoolsApp) requestInputPermission() {
+	go func() {
+		ctx, cancel := context.WithTimeout(a.cancelCtx, 5*time.Second)
+		defer cancel()
+
+		st, err := permissionflow.Request(ctx, permissionflow.InputMonitoring)
+		if err != nil && !errors.Is(err, errors.ErrUnsupported) {
+			log.Printf("request input monitoring permission: %v", err)
+		}
+		if st != permissionflow.Granted {
+			if err := permissionflow.OpenSettings(permissionflow.InputMonitoring); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+				log.Printf("open input monitoring settings: %v", err)
+			}
+		}
+		if a.win != nil {
+			a.win.Update(a.tryStartDoubleCtrl)
+		}
+	}()
+}
+
+func (a *atoolsApp) ensurePermissionWatcher() {
+	a.permMu.Lock()
+	if a.permWatching {
+		a.permMu.Unlock()
+		return
+	}
+	a.permWatching = true
+	a.permMu.Unlock()
+
+	go func() {
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		defer func() {
+			a.permMu.Lock()
+			a.permWatching = false
+			a.permMu.Unlock()
+		}()
+
+		for {
+			select {
+			case <-a.cancelCtx.Done():
+				return
+			case <-ticker.C:
+				if !a.isPermissionNeeded() {
+					return
+				}
+				// Re-attempt listener activation once macOS reports Input Monitoring or Accessibility granted.
+				inputOK := permissionflow.Allowed(permissionflow.InputMonitoring)
+				axOK := permissionflow.Allowed(permissionflow.Accessibility)
+				if inputOK || axOK {
+					if a.win != nil {
+						a.win.Update(a.tryStartDoubleCtrl)
+					}
+					if a.listener != nil && a.listener.Active() {
+						return
+					}
+				}
+			}
+		}
+	}()
+}
+
+func (a *atoolsApp) setPermissionNeeded(needed bool) {
+	a.permMu.Lock()
+	changed := a.permNeeded != needed
+	a.permNeeded = needed
+	a.permMu.Unlock()
+
+	if a.panel != nil {
+		a.panel.SetPermissionNeeded(needed)
+	}
+	if changed {
+		a.refreshTrayMenu()
+	}
+}
+
+func (a *atoolsApp) isPermissionNeeded() bool {
+	a.permMu.Lock()
+	defer a.permMu.Unlock()
+	return a.permNeeded
+}
+
+func (a *atoolsApp) selectClipboardItem(item history.Item) error {
 	if err := a.coord.WriteBack(item); err != nil {
 		log.Printf("write back clipboard item %s: %v", item.ID, err)
 		return err
@@ -147,7 +279,7 @@ func (a *atoolsApp) show() {
 	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	w, h := a.win.Size()
 	x := d.WorkArea.X + (d.WorkArea.Width-w)/2
-	y := d.WorkArea.Y + (d.WorkArea.Height-h)/2
+	y := d.WorkArea.Y + (d.WorkArea.Height-h)/3
 	a.win.SetPosition(x, y)
 	a.panel.PrepareShow()
 	a.win.Show()
@@ -172,46 +304,58 @@ func (a *atoolsApp) toggle() {
 }
 
 func (a *atoolsApp) setupTray() {
-	tooltip := appName
-	if a.shortcut != "" {
-		tooltip = fmt.Sprintf("%s (%s)", appName, appview.FormatShortcut(a.shortcut))
-	}
-
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:             "atools-tray",
 		Icon:           trayIconPNG(),
 		IconIsTemplate: true,
-		ToolTip:        tooltip,
+		ToolTip:        "ATools（双击 Ctrl）",
 	})
 	if err != nil {
 		log.Printf("create tray icon failed: %v", err)
 		return
 	}
 	a.tray = tray
+	a.refreshTrayMenu()
+}
 
-	openLabel := "打开剪贴板历史"
-	if a.shortcut == "" {
-		openLabel = fmt.Sprintf("打开剪贴板历史（快捷键 %s 注册失败）", appview.FormatShortcut(a.cfg.Shortcut))
+func (a *atoolsApp) refreshTrayMenu() {
+	if a.tray == nil {
+		return
 	}
 
-	menu := mygo.NewMenu([]*mygo.MenuItem{
+	permNeeded := a.isPermissionNeeded()
+	openLabel := "打开 ATools（双击 Ctrl）"
+	if permNeeded {
+		openLabel = "打开 ATools（双击 Ctrl 需授权）"
+	}
+
+	items := []*mygo.MenuItem{
 		{
-			Label:       openLabel,
-			Accelerator: a.shortcut,
-			Click:       func(*mygo.MenuItem, *mygo.Window) { a.show() },
+			Label: openLabel,
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.show() },
 		},
+	}
+
+	if permNeeded {
+		items = append(items, &mygo.MenuItem{
+			Label: "前往授权「输入监控」…",
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.requestInputPermission() },
+		})
+	}
+
+	items = append(items,
 		mygo.Separator(),
-		{
-			Label: "清空历史记录",
+		&mygo.MenuItem{
+			Label: "清空剪贴板历史",
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				if err := a.store.Clear(); err != nil {
 					log.Printf("clear history: %v", err)
 					return
 				}
-				a.panel.SetItems(nil)
+				a.panel.Refresh()
 			},
 		},
-		{
+		&mygo.MenuItem{
 			Label: "打开数据目录",
 			Click: func(*mygo.MenuItem, *mygo.Window) {
 				if err := mygo.Shell.OpenPath(a.dataDir); err != nil {
@@ -220,7 +364,7 @@ func (a *atoolsApp) setupTray() {
 			},
 		},
 		mygo.Separator(),
-		{
+		&mygo.MenuItem{
 			Label:   "登录时启动",
 			Type:    mygo.MenuItemCheckbox,
 			ID:      "open-at-login",
@@ -232,12 +376,13 @@ func (a *atoolsApp) setupTray() {
 			},
 		},
 		mygo.Separator(),
-		{Label: "退出 ATools", Role: mygo.RoleQuit},
-	})
-	tray.SetMenu(menu)
+		&mygo.MenuItem{Label: "退出 ATools", Role: mygo.RoleQuit},
+	)
+
+	a.tray.SetMenu(mygo.NewMenu(items))
 }
 
-// trayIconPNG draws a crisp 32x32 clipboard glyph (black template for macOS).
+// trayIconPNG draws a crisp 32x32 geometric "A" launcher glyph (black template for macOS).
 func trayIconPNG() []byte {
 	const size = 32
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
@@ -249,18 +394,21 @@ func trayIconPNG() []byte {
 		draw.Draw(img, image.Rect(x0, y0, x1, y1), image.NewUniform(ink), image.Point{}, draw.Src)
 	}
 
-	// Clipboard outer border
-	fill(7, 7, 25, 9)   // top edge
-	fill(7, 26, 25, 28) // bottom edge
-	fill(7, 7, 9, 28)   // left edge
-	fill(23, 7, 25, 28) // right edge
+	// Outer launcher frame
+	fill(5, 5, 27, 7)
+	fill(5, 25, 27, 27)
+	fill(5, 5, 7, 27)
+	fill(25, 5, 27, 27)
 
-	// Top clip tab
-	fill(12, 4, 20, 9)
-
-	// Two content lines inside
-	fill(11, 14, 21, 16)
-	fill(11, 19, 18, 21)
+	// Stylized "A" chevron + crossbar inside
+	for y := 10; y <= 22; y++ {
+		t := float64(y-10) / 12.0
+		lx := int(16.0 - t*6.0)
+		rx := int(16.0 + t*6.0)
+		fill(lx-1, y, lx+1, y+1)
+		fill(rx-1, y, rx+1, y+1)
+	}
+	fill(12, 17, 20, 19)
 
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, img)

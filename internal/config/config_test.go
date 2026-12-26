@@ -13,8 +13,11 @@ func TestLoadCreatesDefaultConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
-	if cfg.Shortcut != DefaultShortcut {
-		t.Fatalf("Shortcut = %q, want %q", cfg.Shortcut, DefaultShortcut)
+	if cfg.TriggerMode != DefaultTriggerMode {
+		t.Fatalf("TriggerMode = %q, want %q", cfg.TriggerMode, DefaultTriggerMode)
+	}
+	if cfg.DoubleCtrlMs != DefaultDoubleCtrlMs {
+		t.Fatalf("DoubleCtrlMs = %d, want %d", cfg.DoubleCtrlMs, DefaultDoubleCtrlMs)
 	}
 	if cfg.MaxItems != DefaultMaxItems {
 		t.Fatalf("MaxItems = %d, want %d", cfg.MaxItems, DefaultMaxItems)
@@ -24,9 +27,9 @@ func TestLoadCreatesDefaultConfig(t *testing.T) {
 	}
 }
 
-func TestLoadPreservesCustomValuesAndNormalizesMissingFields(t *testing.T) {
+func TestLoadPreservesCustomValuesAndNormalizesLegacyOrInvalidFields(t *testing.T) {
 	dir := t.TempDir()
-	raw := `{"shortcut":"CmdOrCtrl+Shift+V","max_items":0}`
+	raw := `{"shortcut":"Alt+Space","double_ctrl_ms":260,"max_items":0}`
 	if err := os.WriteFile(filepath.Join(dir, fileName), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -35,11 +38,28 @@ func TestLoadPreservesCustomValuesAndNormalizesMissingFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
-	if cfg.Shortcut != "CmdOrCtrl+Shift+V" {
-		t.Fatalf("Shortcut = %q, want CmdOrCtrl+Shift+V", cfg.Shortcut)
+	if cfg.TriggerMode != DefaultTriggerMode {
+		t.Fatalf("TriggerMode = %q, want %q", cfg.TriggerMode, DefaultTriggerMode)
+	}
+	if cfg.DoubleCtrlMs != 260 {
+		t.Fatalf("DoubleCtrlMs = %d, want 260", cfg.DoubleCtrlMs)
 	}
 	if cfg.MaxItems != DefaultMaxItems {
 		t.Fatalf("MaxItems = %d, want %d", cfg.MaxItems, DefaultMaxItems)
+	}
+}
+
+func TestLoadClampsDoubleCtrlMs(t *testing.T) {
+	dir := t.TempDir()
+	if err := Save(dir, Config{DoubleCtrlMs: 50, MaxItems: 100}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DoubleCtrlMs != MinDoubleCtrlMs {
+		t.Fatalf("DoubleCtrlMs = %d, want %d", cfg.DoubleCtrlMs, MinDoubleCtrlMs)
 	}
 }
 
@@ -53,7 +73,7 @@ func TestLoadInvalidJSONReturnsErrorWithDefaults(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for invalid JSON")
 	}
-	if cfg.Shortcut != DefaultShortcut || cfg.MaxItems != DefaultMaxItems {
+	if cfg != Default() {
 		t.Fatalf("unexpected fallback cfg: %+v", cfg)
 	}
 }

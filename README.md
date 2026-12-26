@@ -1,74 +1,86 @@
 # ATools
 
-轻量级桌面工具（第一版：剪贴板历史），基于纯 Go 桌面框架 [MyGo](https://github.com/egoist/mygo) 与其原生 UI（无 WebView、无 cgo）实现。
+轻量级桌面效率启动器（替代 uTools 的纯 Go 实现），基于 [MyGo](https://github.com/egoist/mygo) 原生 UI（无 WebView、无 cgo）构建。
+
+当前已建立 uTools 风格的万能输入框与可扩展功能框架，并将 **剪贴板历史** 作为首个内置功能接入；后续翻译、时间戳转换、图片压缩、随机数生成等工具将按统一 `feature.Feature` 接口扩展。
 
 ## 功能特性
 
-- **后台常驻**：以菜单栏托盘图标运行（macOS 下默认隐藏 Dock 图标）。
-- **全局呼出**：默认 `Option+Space`（配置文件中为 `Alt+Space`）在当前鼠标所在屏幕居中弹出搜索面板，无需辅助功能权限。
-- **实时搜索与键盘操作**：输入关键字即时过滤（支持多关键字空格分隔，支持输入 `图片` / `image` / 分辨率筛选图片）；`↑` / `↓` 选择，`Enter` 或单击写回系统剪贴板并隐藏窗口，`Esc` 或失焦隐藏。
-- **文本与图片持久化**：
-  - 记录纯文本和图片（图片以 PNG 格式落盘，记录中保存相对路径）。
-  - 纯文本和图片均自动去重，再次复制相同内容会置顶更新。
-  - 默认保留最近 200 条，超出自动淘汰并清理对应旧图片文件。
-  - 数据保存在应用数据目录（macOS：`~/Library/Application Support/ATools`），重启后历史保留。
-- **防自写循环**：从 ATools 写回系统剪贴板时会自动抑制回环监听，不会重复写入历史；同时自动跳过密码管理器标记的保密剪贴板内容。
+- **uTools 风格万能输入框**：居中无边框玻璃面板；空输入时展示可用功能入口和最近剪贴板记录，输入关键词实时筛选，支持进入单个功能标签（如 `剪贴板历史 ×`）并在该功能内搜索。
+- **双击 Ctrl 呼出与隐藏**：默认连续按两次 `Ctrl`（左右 Ctrl 均可，间隔默认 300ms 内）在当前屏幕弹出或隐藏面板；自动忽略 `Ctrl+C` 等组合键和长按。
+- **菜单栏后台常驻**：macOS 默认隐藏 Dock 图标（`LSUIElement`），支持托盘打开、权限引导、清空剪贴板历史、打开数据目录与登录时启动。
+- **可扩展功能框架（`internal/feature`）**：每个功能统一声明名称、关键词/别名、图标与根搜索/功能内搜索匹配逻辑，按分值排序并路由执行。
+- **内置功能：剪贴板历史（`internal/feature/clipboard`）**：
+  - 自动记录纯文本与图片（图片以 PNG 落盘并持久化在应用数据目录，macOS 位于 `~/Library/Application Support/ATools`）。
+  - 纯文本和图片均自动去重置顶，默认保留最近 200 条，淘汰时自动清理旧 PNG。
+  - 支持多关键字检索（可输入 `图片` / `image` / 分辨率筛选图片），回车或单击写回系统剪贴板并隐藏。
+  - 内置防自写循环抑制窗口，自动跳过密码管理器的保密剪贴板内容。
 
-## 环境要求
+## 呼出方式与 macOS 权限说明
 
-- Go 1.27+（模块声明 `go 1.27.3`）
-- macOS（当前主目标平台；核心模块已抽象平台接口，便于后续扩展到 Windows / Linux）
+### 呼出与操作
 
-## 开发与构建
+- **全局呼出 / 隐藏**：连续按两次 `Ctrl`（左右 Ctrl 均可，间隔 ≤ 300ms）。
+- **进入功能**：空输入时选择「剪贴板历史」，或输入 `剪贴板` / `clip` / `cb` / `jqb` 后按回车。
+- **退出当前功能**：在空输入状态下按 `Backspace`，或点击搜索框内的功能标签（如 `剪贴板历史 ×`）。
+- **执行与隐藏**：`↑` / `↓` 选择，`Enter` 或单击执行，`Esc` 或点击窗口外部隐藏。
 
-### 运行测试与静态检查
+### macOS「输入监控」权限（双击 Ctrl 必需）
 
-```bash
-CGO_ENABLED=0 go test -v ./...
-CGO_ENABLED=0 go tool mygo vet .
-```
+macOS 限制后台应用全局监听按键事件，因此 ATools 使用只读 `CGEventTap`（`kCGEventTapOptionListenOnly`）监听双击 `Ctrl`，需要开启 **系统设置 → 隐私与安全性 → 输入监控（Input Monitoring）**（开启「辅助功能」也可生效）：
 
-### 本地直接运行
+1. 首次启动若未授权，ATools 会自动弹出主面板并在顶部显示权限引导条，菜单栏也会提示「前往授权「输入监控」…」。
+2. 点击 **前往授权** 触发系统提示并打开系统设置，勾选 **ATools**。
+3. 授权后程序会自动轮询检测（每 2 秒）或点击 **重新检查** 激活；若 macOS 提示需要重启应用才能生效，退出后重新打开 ATools 即可。
+4. 即使暂未授权，仍可随时通过菜单栏图标打开和使用全部功能。
 
-```bash
-CGO_ENABLED=0 go run .
-```
+## 配置
 
-或使用 MyGo 开发模式（热重载）：
-
-```bash
-go tool mygo dev
-```
-
-### 构建二进制 / macOS `.app` 包
-
-构建纯 Go 单二进制：
-
-```bash
-CGO_ENABLED=0 go build -o build/atools .
-```
-
-使用 MyGo 打包标准 macOS `.app`（输出到 `build/darwin-arm64/ATools.app`）：
-
-```bash
-# 仅生成 .app（快速）
-CGO_ENABLED=0 go tool mygo build -skip-dmg
-
-# 生成 .app 与 .dmg 安装镜像
-CGO_ENABLED=0 go tool mygo build
-```
-
-## 快捷键与配置
-
-首次运行会在应用数据目录生成 `config.json`（macOS 位于 `~/Library/Application Support/ATools/config.json`）：
+首次运行会在应用数据目录生成 `config.json`（macOS：`~/Library/Application Support/ATools/config.json`）：
 
 ```json
 {
-  "shortcut": "Alt+Space",
+  "trigger_mode": "double_ctrl",
+  "double_ctrl_ms": 300,
   "max_items": 200
 }
 ```
 
-- `shortcut`：全局呼出快捷键，默认 `Alt+Space`（macOS 即 `Option+Space`）。若与其他软件冲突，可修改为如 `Alt+Shift+Space` 或 `CmdOrCtrl+Shift+V` 后重启应用。
-- `max_items`：历史保留上限，默认 `200`。
-- 菜单栏图标 →「打开数据目录」可快速定位配置文件、`history.json` 和 `images/` 目录。
+- `double_ctrl_ms`：双击 Ctrl 判定间隔（毫秒），默认 `300`，合法范围 `120` ~ `1000`。
+- `max_items`：剪贴板历史保留条数上限，默认 `200`。
+
+## 开发与构建
+
+### 环境要求
+
+- Go 1.27+（模块声明 `go 1.27.3`）
+- macOS（当前主目标平台；核心模块与 CI 已兼容 Linux 构建和测试）
+
+### 测试与静态检查
+
+```bash
+CGO_ENABLED=0 go vet ./...
+CGO_ENABLED=0 go tool mygo vet .
+CGO_ENABLED=0 go test -count=1 ./...
+go test -race -count=1 ./...
+```
+
+### 运行与打包
+
+```bash
+# 本地直接运行
+CGO_ENABLED=0 go run .
+
+# 构建纯 Go 单二进制
+CGO_ENABLED=0 go build -o build/atools .
+
+# 打包 macOS .app（输出至 build/darwin-arm64/ATools.app）
+CGO_ENABLED=0 go tool mygo build -skip-dmg
+
+# 打包 macOS .app 与 .dmg
+CGO_ENABLED=0 go tool mygo build
+```
+
+## 扩展新功能
+
+实现 `internal/feature.Feature` 接口并在 `main.go` 中调用 `a.registry.Register(...)` 即可接入新功能（如翻译、时间戳转换、图片压缩、随机数生成），无需修改主面板交互逻辑。
