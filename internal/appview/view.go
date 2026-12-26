@@ -14,19 +14,16 @@ const (
 	PanelWidth  = 680
 	PanelHeight = 460
 
-	homeCols     = 7
-	tileWidth    = 76
-	tileIconSize = 42
+	homeCols       = 7
+	tileWidth      = 76
+	tileIconSize   = 42
+	headerIconSize = 20
 
 	thumbWidth  = 56
 	thumbHeight = 36
 	thumbMaxPx  = 144
 	maxThumbs   = 256
 )
-
-var searchIcon = ui.MustParseSVG([]byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>`,
-))
 
 // Options configures the uTools-style launcher Panel.
 type Options struct {
@@ -160,22 +157,66 @@ func (p *Panel) PrepareShow() {
 }
 
 var (
-	pageStyle   = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	searchStyle = s.Of(s.Direction(s.Horizontal), s.Padding(14, 18), s.Gap(10), s.Align(s.Center))
-	glassStyle  = s.Of(s.FontSize(18), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-	chipStyle   = s.Of(
+	headerPillBg       = s.LightDark(s.Hex("#ECEEF2"), s.Hex("#2C3038"))
+	headerCloseHoverBg = s.LightDark(s.Hex("#DDE1E8"), s.Hex("#3C424D"))
+
+	pageStyle          = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	searchStyle        = s.Of(s.Direction(s.Horizontal), s.Padding(10, 16), s.Gap(8), s.Align(s.Center), s.Width(s.Fill))
+	headerBarHomeStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(2, 2))
+	headerPillFull     = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Grow(1),
+		s.MinWidth(0),
+		s.Gap(6),
+		s.Padding(4, 6, 4, 6),
+		s.Radius(10),
+		s.Background(headerPillBg),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+	)
+	headerPillCompact = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Width(380),
+		s.Gap(6),
+		s.Padding(4, 6, 4, 6),
+		s.Radius(10),
+		s.Background(headerPillBg),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+	)
+	headerToolMetaStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Gap(6),
-		s.Padding(4, 10),
-		s.Radius(8),
 		s.NoShrink(true),
-		s.Background(s.Palette.Accent.Alpha(0.16)),
-		s.TextColor(s.Palette.Accent),
-		s.Hover(s.Background(s.Palette.Accent.Alpha(0.24))),
 	)
-	chipTextStyle = s.Of(s.FontSize(13), s.FontWeight(s.Semibold))
-	inputStyle    = s.Of(s.Grow(1), s.FontSize(20), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Focused(s.BorderColor(s.Transparent)))
+	headerIconBoxStyle = s.Of(
+		s.Width(headerIconSize),
+		s.Height(headerIconSize),
+		s.Radius(5),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+	)
+	headerGlyphStyle = s.Of(s.FontSize(11), s.TextColor(s.RGB(255, 255, 255)))
+	headerNameStyle  = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.NoShrink(true))
+	headerSlashStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, 2), s.NoShrink(true))
+	headerCloseStyle = s.Of(
+		s.Width(22),
+		s.Height(22),
+		s.Radius(6),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(headerCloseHoverBg)),
+	)
+	headerCloseTextStyle = s.Of(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+
+	inputHomeStyle   = s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(19), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Focused(s.BorderColor(s.Transparent)))
+	inputScopedStyle = s.Of(s.Grow(1), s.MinWidth(60), s.FontSize(13), s.Padding(2, 4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Focused(s.BorderColor(s.Transparent)))
 
 	permBarStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -392,6 +433,9 @@ func (p *Panel) View() {
 		}
 	})
 	ui.Shortcut(0, ui.KeyDown, func() {
+		if p.isCustomViewPeek() {
+			return
+		}
 		switch {
 		case p.isHomeGridPeek():
 			p.moveHome(homeCols)
@@ -402,6 +446,9 @@ func (p *Panel) View() {
 		}
 	})
 	ui.Shortcut(0, ui.KeyUp, func() {
+		if p.isCustomViewPeek() {
+			return
+		}
 		switch {
 		case p.isHomeGridPeek():
 			p.moveHome(-homeCols)
@@ -411,8 +458,16 @@ func (p *Panel) View() {
 			p.moveList(-1)
 		}
 	})
-	ui.Shortcut(0, ui.KeyEnter, p.confirmSelected)
+	ui.Shortcut(0, ui.KeyEnter, func() {
+		if p.isCustomViewPeek() {
+			return
+		}
+		p.confirmSelected()
+	})
 	ui.Shortcut(0, ui.KeyBackspace, func() {
+		if p.isCustomViewPeek() {
+			return
+		}
 		if p.activeFeature.Peek() != "" && p.query.Peek() == "" {
 			p.exitFeature()
 		}
@@ -425,51 +480,91 @@ func (p *Panel) View() {
 
 	ui.Column().Style(pageStyle).DragWindow().OnWindowDoubleClick(func() {}).Children(func() {
 		ui.Row().Style(searchStyle).Children(func() {
-			ui.Icon(searchIcon).Style(glassStyle)
-			ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
-				ui.Row().
-					Style(chipStyle).
-					Label("返回首页").
-					OnClick(p.exitFeature).
-					Children(func() {
-						ui.Text(func() string {
-							if m, ok := p.registry.MetaByID(p.activeFeature.Get()); ok {
-								return m.Name + " ×"
+			ui.Row().
+				Label("顶部输入栏").
+				Style(s.Dynamic(func() s.Attr {
+					if p.activeFeature.Get() == "" {
+						return headerBarHomeStyle
+					}
+					if p.isCustomView() {
+						return headerPillCompact
+					}
+					return headerPillFull
+				})).
+				Children(func() {
+					ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
+						ui.DynamicOn(p.activeFeature.Get, func(id string) {
+							meta, ok := p.registry.MetaByID(id)
+							if !ok {
+								return
 							}
-							return ""
-						}).Style(chipTextStyle)
+							ui.Row().Style(headerToolMetaStyle).Children(func() {
+								ui.Box().
+									Label("工具顶栏图标").
+									Style(headerIconBoxStyle, s.Background(badgeColor(meta.Color))).
+									Children(func() {
+										if svg := p.svgOf(meta.IconSVG); svg != nil {
+											ui.Icon(svg).Style(headerGlyphStyle)
+										}
+									})
+								ui.Text(meta.Name).Style(headerNameStyle)
+								ui.Text("/").Style(headerSlashStyle)
+							})
+						})
 					})
-			})
-			p.input = ui.TextInput(p.query).
-				Placeholder(func() string {
-					if id := p.activeFeature.Get(); id != "" {
-						if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {
-							return m.Placeholder
-						}
-					}
-					return "搜索功能 / 输入时间戳或 URL…"
-				}).
-				OnSubmit(p.confirmSelected).
-				Label("万能搜索框").
-				OnKey(func(ev ui.KeyEvent) bool {
-					if ev.Key == ui.KeyBackspace && p.activeFeature.Peek() != "" && p.query.Peek() == "" {
-						p.exitFeature()
-						return true
-					}
-					if !p.isHomeGridPeek() {
-						return false
-					}
-					switch ev.Key {
-					case ui.KeyLeft:
-						p.moveHome(-1)
-						return true
-					case ui.KeyRight:
-						p.moveHome(1)
-						return true
-					}
-					return false
-				}).
-				Style(inputStyle)
+
+					p.input = ui.TextInput(p.query).
+						Placeholder(func() string {
+							if id := p.activeFeature.Get(); id != "" {
+								if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {
+									return m.Placeholder
+								}
+								return ""
+							}
+							return "搜索功能 / 输入时间戳或 URL…"
+						}).
+						OnSubmit(func() {
+							if p.isCustomViewPeek() {
+								return
+							}
+							p.confirmSelected()
+						}).
+						Label("万能搜索框").
+						OnKey(func(ev ui.KeyEvent) bool {
+							if ev.Key == ui.KeyBackspace && p.activeFeature.Peek() != "" && p.query.Peek() == "" {
+								p.exitFeature()
+								return true
+							}
+							if !p.isHomeGridPeek() {
+								return false
+							}
+							switch ev.Key {
+							case ui.KeyLeft:
+								p.moveHome(-1)
+								return true
+							case ui.KeyRight:
+								p.moveHome(1)
+								return true
+							}
+							return false
+						}).
+						Style(s.Dynamic(func() s.Attr {
+							if p.activeFeature.Get() == "" {
+								return inputHomeStyle
+							}
+							return inputScopedStyle
+						}))
+
+					ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
+						ui.Box().
+							Label("返回首页").
+							Style(headerCloseStyle).
+							OnClick(p.exitFeature).
+							Children(func() {
+								ui.Text("×").Style(headerCloseTextStyle)
+							})
+					})
+				})
 		})
 		ui.Divider()
 
@@ -512,26 +607,39 @@ func (p *Panel) View() {
 						})
 					})
 				}, func() {
-					ui.Box().Style(resultsStyle).Children(func() {
-						p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
-							Select(p.chosen).
-							KeepOffset(true).
-							RowLabel(func(r feature.Result) string { return r.Title }).
-							RowStyle(rowOuter).
-							Style(listStyle)
-						ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
-							ui.Text(func() string {
-								if p.query.Get() == "" {
-									switch p.activeFeature.Get() {
-									case "clipboard":
-										return "暂无剪贴板记录"
-									case "urlencode":
-										return "输入或粘贴文本开始编解码"
+					ui.Show(p.isCustomView, func() {
+						ui.DynamicOn(p.activeFeature.Get, func(id string) {
+							cf, ok := p.customFeatureByID(id)
+							if !ok {
+								return
+							}
+							cf.RenderView(feature.ViewHost{
+								Query: p.query,
+								Hide:  p.hide,
+							})
+						})
+					}, func() {
+						ui.Box().Style(resultsStyle).Children(func() {
+							p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
+								Select(p.chosen).
+								KeepOffset(true).
+								RowLabel(func(r feature.Result) string { return r.Title }).
+								RowStyle(rowOuter).
+								Style(listStyle)
+							ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
+								ui.Text(func() string {
+									if p.query.Get() == "" {
+										switch p.activeFeature.Get() {
+										case "clipboard":
+											return "暂无剪贴板记录"
+										case "urlencode":
+											return "输入或粘贴文本开始编解码"
+										}
+										return "暂无内容"
 									}
-									return "暂无内容"
-								}
-								return "无匹配结果"
-							}).Style(emptyStyle)
+									return "无匹配结果"
+								}).Style(emptyStyle)
+							})
 						})
 					})
 				})
@@ -546,7 +654,7 @@ func (p *Panel) View() {
 					status += " · 需授权"
 				}
 				if p.activeFeature.Get() != "" {
-					return status + " · 点标签返回"
+					return status + " · 点 × 返回"
 				}
 				return status
 			}).Style(hintStyle, s.Grow(1))
@@ -556,6 +664,8 @@ func (p *Panel) View() {
 					return "←→ 选择   ↵ 进入   Esc 隐藏"
 				case p.isMarket():
 					return "↑↓ 选择   ↵ 切换启用   Esc 隐藏"
+				case p.isCustomView():
+					return "点 × 返回   Esc 隐藏"
 				default:
 					return "↑↓ 选择   ↵ 执行   Esc 隐藏"
 				}
@@ -578,6 +688,28 @@ func (p *Panel) isMarket() bool {
 
 func (p *Panel) isMarketPeek() bool {
 	return p.activeFeature.Peek() == feature.MarketID
+}
+
+func (p *Panel) customFeatureByID(id string) (feature.CustomViewFeature, bool) {
+	if id == "" || id == feature.MarketID {
+		return nil, false
+	}
+	f, ok := p.registry.Get(id)
+	if !ok {
+		return nil, false
+	}
+	cf, ok := f.(feature.CustomViewFeature)
+	return cf, ok
+}
+
+func (p *Panel) isCustomView() bool {
+	_, ok := p.customFeatureByID(p.activeFeature.Get())
+	return ok
+}
+
+func (p *Panel) isCustomViewPeek() bool {
+	_, ok := p.customFeatureByID(p.activeFeature.Peek())
+	return ok
 }
 
 func (p *Panel) renderToolTile(meta feature.Metadata) {

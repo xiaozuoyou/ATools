@@ -134,7 +134,7 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 		t.Fatalf("click 插件市场: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("插件市场 ×") || !tt.HasText("URL 编解码") || !tt.HasText("时间戳转换") || !tt.HasText("已添加") {
+	if !tt.HasText("插件市场") || !tt.HasText("/") || !tt.HasText("×") || !tt.HasText("URL 编解码") || !tt.HasText("时间戳转换") || !tt.HasText("已添加") {
 		t.Fatalf("market missing expected entries: %q", tt.Texts())
 	}
 
@@ -379,17 +379,17 @@ func TestWindowDragRegionsAndInteractiveExclusions(t *testing.T) {
 		t.Fatalf("click 剪贴板 after drag: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("剪贴板 ×") || !tt.HasText("drag test entry") {
+	if !tt.HasText("剪贴板") || !tt.HasText("/") || !tt.HasText("drag test entry") {
 		t.Fatalf("expected clipboard view after click, texts=%q", tt.Texts())
 	}
 
-	// Inside a tool view, the back chip and list rows must remain interactive (not drag regions).
+	// Inside a tool view, the back close button and list rows must remain interactive (not drag regions).
 	chipBox, ok := tt.Find("返回首页")
 	if !ok {
-		t.Fatal("missing back chip in clipboard view")
+		t.Fatal("missing back close button in clipboard view")
 	}
 	if tt.DragRegionAt(ui.Point{X: chipBox.X + chipBox.W/2, Y: chipBox.Y + chipBox.H/2}) {
-		t.Fatal("back chip must not be a drag region")
+		t.Fatal("back close button must not be a drag region")
 	}
 	rowBox, ok := tt.Find("drag test entry")
 	if !ok {
@@ -397,5 +397,110 @@ func TestWindowDragRegionsAndInteractiveExclusions(t *testing.T) {
 	}
 	if tt.DragRegionAt(ui.Point{X: rowBox.X + rowBox.W/2, Y: rowBox.Y + rowBox.H/2}) {
 		t.Fatal("clipboard list row must not be a drag region")
+	}
+}
+
+func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
+	var copied []string
+	copyFn := func(s string) error {
+		copied = append(copied, s)
+		return nil
+	}
+
+	reg := feature.NewRegistry()
+	reg.Register(randomfeature.New(copyFn))
+	reg.Register(timestampfeature.New(copyFn))
+	reg.Register(urlencodefeature.New(copyFn))
+
+	panel := NewPanel(Options{
+		Registry:       reg,
+		InitialEnabled: []string{"random", "timestamp", "urlencode"},
+	})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+
+	// Home search bar has no magnifying glass icon or tool badge.
+	if _, ok := tt.Find("工具顶栏图标"); ok {
+		t.Fatal("home header should not show tool badge icon")
+	}
+	homeInput, ok := tt.Find("万能搜索框")
+	if !ok {
+		t.Fatal("missing home search input")
+	}
+	if homeInput.X > 32 {
+		t.Fatalf("expected clean home input near left edge without magnifying glass, got x=%.1f", homeInput.X)
+	}
+
+	// Enter 随机密码 / 随机数生成 custom panel.
+	if err := tt.Click("随机数生成"); err != nil {
+		t.Fatalf("click 随机数生成: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("随机密码") || !tt.HasText("小写 abc") || !tt.HasText("/") || !tt.HasText("×") {
+		t.Fatalf("expected random custom view & segmented header: %q", tt.Texts())
+	}
+	headerIcon, ok := tt.Find("工具顶栏图标")
+	if !ok || headerIcon.W != headerIconSize || headerIcon.H != headerIconSize {
+		t.Fatalf("header tool icon = %+v (ok=%v), want %dx%d", headerIcon, ok, headerIconSize, headerIconSize)
+	}
+	// Right side of compact top header remains a draggable blank area.
+	if !tt.DragRegionAt(ui.Point{X: PanelWidth - 24, Y: headerIcon.Y + headerIcon.H/2}) {
+		t.Fatal("expected blank area right of compact tool pill to be draggable")
+	}
+	if err := tt.Click("复制结果"); err != nil {
+		t.Fatalf("copy random password: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 1 || len(copied[0]) != 16 {
+		t.Fatalf("copied from random panel = %v, want 16-char password", copied)
+	}
+
+	// Close back to home via × button.
+	if err := tt.Click("返回首页"); err != nil {
+		t.Fatalf("click 返回首页: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("最近使用") {
+		t.Fatalf("expected home grid after clicking ×: %q", tt.Texts())
+	}
+
+	// Enter 时间戳转换 custom panel and verify interactive controls.
+	if err := tt.Click("时间戳转换"); err != nil {
+		t.Fatalf("click 时间戳转换: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("秒 (s)") || !tt.HasText("毫秒 (ms)") || !tt.HasText("时间戳 → 日期") || !tt.HasText("日期 → 时间戳") {
+		t.Fatalf("expected timestamp custom view controls: %q", tt.Texts())
+	}
+	if err := tt.Click("复制当前时间戳"); err != nil {
+		t.Fatalf("copy current timestamp: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 2 || copied[1] == "" {
+		t.Fatalf("copied from timestamp panel = %v", copied)
+	}
+
+	// Return home and verify URL encode/decode still uses generic scoped list.
+	if err := tt.Click("返回首页"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("URL 编解码"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("a%20b")
+	tt.Frame()
+	if !tt.HasText("a b") {
+		t.Fatalf("expected urlencode scoped list result: %q", tt.Texts())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
 	}
 }

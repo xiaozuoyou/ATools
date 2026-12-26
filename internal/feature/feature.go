@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // MarketID is the reserved system feature ID for the built-in Plugin Market view.
@@ -113,6 +115,19 @@ type Feature interface {
 	Match(query string) []Result
 	// MatchScoped produces results when the user has entered this feature's view.
 	MatchScoped(query string) []Result
+}
+
+// ViewHost exposes minimal launcher services to a CustomViewFeature.
+type ViewHost struct {
+	Query *ui.Signal[string]
+	Hide  func()
+}
+
+// CustomViewFeature is an optional interface for tools that render an interactive
+// native UI panel instead of the generic result list once entered.
+type CustomViewFeature interface {
+	Feature
+	RenderView(host ViewHost)
 }
 
 // MatchKeywords scores how well query matches a feature's Name, Keywords, or Description.

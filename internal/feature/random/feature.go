@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"math/big"
 	"strconv"
 	"strings"
@@ -15,7 +16,181 @@ import (
 const (
 	FeatureID   = "random"
 	accentColor = "#8B5CF6"
+
+	lowerChars  = "abcdefghijklmnopqrstuvwxyz"
+	lowerClean  = "abcdefghjkmnpqrstuvwxyz"
+	upperChars  = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	upperClean  = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+	digitChars  = "0123456789"
+	digitClean  = "23456789"
+	symbolChars = "!@#$%^&*()-_=+[]{}?"
+	symbolClean = "!@#$%&*-_+=?"
 )
+
+// PasswordOptions controls interactive random password generation.
+type PasswordOptions struct {
+	Length         int
+	Lower          bool
+	Upper          bool
+	Digits         bool
+	Symbols        bool
+	ExcludeSimilar bool
+}
+
+// DefaultPasswordOptions returns balanced defaults for password generation.
+func DefaultPasswordOptions() PasswordOptions {
+	return PasswordOptions{
+		Length:         16,
+		Lower:          true,
+		Upper:          true,
+		Digits:         true,
+		Symbols:        true,
+		ExcludeSimilar: true,
+	}
+}
+
+// StrengthInfo summarizes estimated password strength from entropy bits.
+type StrengthInfo struct {
+	Level int // 1=弱, 2=中, 3=强, 4=极强
+	Label string
+	Bits  int
+}
+
+func charPools(opts PasswordOptions) []string {
+	var pools []string
+	if opts.Lower {
+		if opts.ExcludeSimilar {
+			pools = append(pools, lowerClean)
+		} else {
+			pools = append(pools, lowerChars)
+		}
+	}
+	if opts.Upper {
+		if opts.ExcludeSimilar {
+			pools = append(pools, upperClean)
+		} else {
+			pools = append(pools, upperChars)
+		}
+	}
+	if opts.Digits {
+		if opts.ExcludeSimilar {
+			pools = append(pools, digitClean)
+		} else {
+			pools = append(pools, digitChars)
+		}
+	}
+	if opts.Symbols {
+		if opts.ExcludeSimilar {
+			pools = append(pools, symbolClean)
+		} else {
+			pools = append(pools, symbolChars)
+		}
+	}
+	if len(pools) == 0 {
+		pools = append(pools, lowerClean, digitClean)
+	}
+	return pools
+}
+
+// GeneratePassword builds a cryptographically random password honoring opts.
+func GeneratePassword(opts PasswordOptions) string {
+	length := max(4, min(opts.Length, 128))
+	pools := charPools(opts)
+	combined := strings.Join(pools, "")
+
+	out := make([]byte, 0, length)
+	// Guarantee at least one character from each selected character class when length allows.
+	if length >= len(pools) {
+		for _, pool := range pools {
+			out = append(out, pickByte(pool))
+		}
+	}
+	for len(out) < length {
+		out = append(out, pickByte(combined))
+	}
+	shuffleBytes(out)
+	return string(out)
+}
+
+// EvaluateStrength estimates password entropy and maps it to a 4-level strength badge.
+func EvaluateStrength(opts PasswordOptions) StrengthInfo {
+	length := max(4, min(opts.Length, 128))
+	poolSize := 0
+	for _, p := range charPools(opts) {
+		poolSize += len(p)
+	}
+	bits := 0
+	if poolSize > 1 {
+		bits = int(math.Round(float64(length) * math.Log2(float64(poolSize))))
+	}
+	switch {
+	case bits < 40:
+		return StrengthInfo{Level: 1, Label: "弱", Bits: bits}
+	case bits < 60:
+		return StrengthInfo{Level: 2, Label: "中", Bits: bits}
+	case bits < 85:
+		return StrengthInfo{Level: 3, Label: "强", Bits: bits}
+	default:
+		return StrengthInfo{Level: 4, Label: "极强", Bits: bits}
+	}
+}
+
+// GenerateIntList generates count random integers within [low, high].
+func GenerateIntList(low, high int64, count int) string {
+	if low > high {
+		low, high = high, low
+	}
+	count = max(1, min(count, 20))
+	if count == 1 {
+		return strconv.FormatInt(randIntRange(low, high), 10)
+	}
+	parts := make([]string, count)
+	for i := range count {
+		parts[i] = strconv.FormatInt(randIntRange(low, high), 10)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// GenerateUUID generates a UUID v4 with optional uppercase and dash removal.
+func GenerateUUID(upper, noDash bool) string {
+	v := newUUIDv4()
+	if noDash {
+		v = strings.ReplaceAll(v, "-", "")
+	}
+	if upper {
+		v = strings.ToUpper(v)
+	}
+	return v
+}
+
+// GenerateHex generates a random hex string of exact character length.
+func GenerateHex(chars int, upper bool) string {
+	chars = max(2, min(chars, 128))
+	val := randomHex((chars + 1) / 2)[:chars]
+	if upper {
+		val = strings.ToUpper(val)
+	}
+	return val
+}
+
+func pickByte(pool string) byte {
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(len(pool))))
+	if err != nil {
+		return pool[0]
+	}
+	return pool[n.Int64()]
+}
+
+func shuffleBytes(b []byte) {
+	for i := len(b) - 1; i > 0; i-- {
+		n, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			continue
+		}
+		j := int(n.Int64())
+		b[i], b[j] = b[j], b[i]
+	}
+}
 
 var diceIconSVG = []byte(
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
@@ -41,7 +216,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Description: "生成随机整数、6 位验证码、UUID 与强密码",
 		Version:     version.Current,
 		Keywords:    []string{"随机数", "随机数生成", "随机", "密码", "uuid", "random", "rand", "pwd", "password", "sjs"},
-		Placeholder: "输入范围（如 1-100），或 uuid / pwd 16 / hex 32…",
+		Placeholder: "范围如 1-100 / uuid / pwd",
 		IconSVG:     diceIconSVG,
 		Color:       accentColor,
 	}

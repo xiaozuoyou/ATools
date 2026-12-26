@@ -35,7 +35,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Description: "快速进行 URL Query / Path 编码与百分号解码",
 		Version:     version.Current,
 		Keywords:    []string{"url", "url解码", "url编码", "编解码", "解码", "编码", "encode", "decode", "urlencode", "urldecode", "jm"},
-		Placeholder: "输入或粘贴 URL / 文本进行解码或编码…",
+		Placeholder: "输入或粘贴 URL / 文本",
 		IconSVG:     linkIconSVG,
 		Color:       accentColor,
 	}

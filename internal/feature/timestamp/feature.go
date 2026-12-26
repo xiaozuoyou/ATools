@@ -15,6 +15,125 @@ const (
 	accentColor = "#F59E0B"
 )
 
+// Unit identifies the Unix timestamp precision selected in the converter UI.
+type Unit int
+
+const (
+	UnitSeconds Unit = iota
+	UnitMilliseconds
+	UnitNanoseconds
+)
+
+// TimezoneOption describes one selectable timezone in the converter UI.
+type TimezoneOption struct {
+	Key        string
+	Label      string
+	FallbackTZ string
+	OffsetSec  int
+}
+
+var timezoneOptions = []TimezoneOption{
+	{Key: "Asia/Shanghai", Label: "北京时间 (UTC+8)", FallbackTZ: "CST", OffsetSec: 8 * 3600},
+	{Key: "local", Label: "本地时区"},
+	{Key: "UTC", Label: "UTC (UTC+0)", FallbackTZ: "UTC", OffsetSec: 0},
+	{Key: "Asia/Tokyo", Label: "东京 (UTC+9)", FallbackTZ: "JST", OffsetSec: 9 * 3600},
+	{Key: "America/New_York", Label: "纽约 (EST/EDT)", FallbackTZ: "EST", OffsetSec: -5 * 3600},
+	{Key: "America/Los_Angeles", Label: "洛杉矶 (PST/PDT)", FallbackTZ: "PST", OffsetSec: -8 * 3600},
+	{Key: "Europe/London", Label: "伦敦 (GMT/BST)", FallbackTZ: "GMT", OffsetSec: 0},
+}
+
+// TimezoneKeys returns all supported timezone keys in display order.
+func TimezoneKeys() []string {
+	out := make([]string, len(timezoneOptions))
+	for i, opt := range timezoneOptions {
+		out[i] = opt.Key
+	}
+	return out
+}
+
+// TimezoneLabel returns the display name for a timezone key.
+func TimezoneLabel(key string) string {
+	for _, opt := range timezoneOptions {
+		if opt.Key == key {
+			return opt.Label
+		}
+	}
+	return key
+}
+
+// LoadTimezone resolves key into a *time.Location, falling back to a fixed offset if tzdata is missing.
+func LoadTimezone(key string, localFallback *time.Location) *time.Location {
+	if key == "local" {
+		if localFallback != nil {
+			return localFallback
+		}
+		return time.Local
+	}
+	if key == "UTC" {
+		return time.UTC
+	}
+	if loc, err := time.LoadLocation(key); err == nil {
+		return loc
+	}
+	for _, opt := range timezoneOptions {
+		if opt.Key == key {
+			return time.FixedZone(opt.FallbackTZ, opt.OffsetSec)
+		}
+	}
+	if localFallback != nil {
+		return localFallback
+	}
+	return time.Local
+}
+
+// FormatTimestamp formats t as a Unix timestamp in unit.
+func FormatTimestamp(t time.Time, unit Unit) string {
+	switch unit {
+	case UnitMilliseconds:
+		return strconv.FormatInt(t.UnixMilli(), 10)
+	case UnitNanoseconds:
+		return strconv.FormatInt(t.UnixNano(), 10)
+	default:
+		return strconv.FormatInt(t.Unix(), 10)
+	}
+}
+
+// FormatDateTimeForUnit formats t in loc with precision matching unit.
+func FormatDateTimeForUnit(t time.Time, loc *time.Location, unit Unit) string {
+	if loc == nil {
+		loc = time.Local
+	}
+	lt := t.In(loc)
+	switch unit {
+	case UnitMilliseconds:
+		return lt.Format("2006-01-02 15:04:05.000")
+	case UnitNanoseconds:
+		return lt.Format("2006-01-02 15:04:05.000000000")
+	default:
+		return lt.Format("2006-01-02 15:04:05")
+	}
+}
+
+// ParseTimestampWithUnit parses a numeric Unix timestamp strictly in the chosen unit.
+func ParseTimestampWithUnit(raw string, unit Unit) (time.Time, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, false
+	}
+	val, err := strconv.ParseInt(trimmed, 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	switch unit {
+	case UnitMilliseconds:
+		return time.UnixMilli(val), true
+	case UnitNanoseconds:
+		return time.Unix(0, val), true
+	default:
+		return time.Unix(val, 0), true
+	}
+}
+
 var clockIconSVG = []byte(
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
 )
@@ -43,7 +162,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Description: "Unix 秒/毫秒时间戳与日期时间双向互转",
 		Version:     version.Current,
 		Keywords:    []string{"时间戳", "时间戳转换", "时间", "日期", "timestamp", "time", "ts", "unix", "sjc"},
-		Placeholder: "输入 Unix 时间戳或日期时间（如 2026-12-27 12:00:00）…",
+		Placeholder: "粘贴时间戳或日期快捷填入",
 		IconSVG:     clockIconSVG,
 		Color:       accentColor,
 	}
