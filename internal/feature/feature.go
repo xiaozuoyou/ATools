@@ -79,6 +79,43 @@ func (c CatalogEntry) Equal(other CatalogEntry) bool {
 	return c.Enabled == other.Enabled && c.Meta.Equal(other.Meta)
 }
 
+// InputKind classifies content entered or pasted on the home launcher.
+type InputKind string
+
+const (
+	InputNone  InputKind = ""
+	InputText  InputKind = "text"
+	InputImage InputKind = "image"
+)
+
+// InputPayload carries typed/pasted text or an attached image from the home screen
+// into a matched tool so the tool can prefill or process it immediately.
+type InputPayload struct {
+	Kind      InputKind
+	Text      string
+	ImageData []byte
+	ImageName string
+	ImageW    int
+	ImageH    int
+	ImageKey  string
+	Action    string // optional action hint such as "to-timestamp", "to-date", "compress"
+}
+
+// Equal compares two InputPayloads by identity and display fields.
+func (p *InputPayload) Equal(other *InputPayload) bool {
+	if p == nil || other == nil {
+		return p == other
+	}
+	return p.Kind == other.Kind &&
+		p.Text == other.Text &&
+		p.ImageName == other.ImageName &&
+		p.ImageW == other.ImageW &&
+		p.ImageH == other.ImageH &&
+		p.ImageKey == other.ImageKey &&
+		p.Action == other.Action &&
+		len(p.ImageData) == len(other.ImageData)
+}
+
 // Result is one candidate row displayed by the launcher list (root search or scoped tool view).
 type Result struct {
 	ID        string
@@ -92,6 +129,7 @@ type Result struct {
 	ImageKey  string
 	LoadImage func() ([]byte, error)
 	Score     int
+	Payload   *InputPayload
 	Execute   func() error
 }
 
@@ -105,7 +143,8 @@ func (r Result) Equal(other Result) bool {
 		r.Meta == other.Meta &&
 		r.IconColor == other.IconColor &&
 		r.ImageKey == other.ImageKey &&
-		r.Score == other.Score
+		r.Score == other.Score &&
+		r.Payload.Equal(other.Payload)
 }
 
 // Feature is the unified extension interface for all ATools capabilities.
@@ -117,10 +156,18 @@ type Feature interface {
 	MatchScoped(query string) []Result
 }
 
+// ContextMatcher is an optional interface implemented by features that inspect
+// typed/pasted text or images on the home launcher and propose contextual entry actions.
+type ContextMatcher interface {
+	Feature
+	MatchInput(input InputPayload) []Result
+}
+
 // ViewHost exposes minimal launcher services to a CustomViewFeature.
 type ViewHost struct {
-	Query *ui.Signal[string]
-	Hide  func()
+	Query        *ui.Signal[string]
+	InitialInput *InputPayload
+	Hide         func()
 }
 
 // CustomViewFeature is an optional interface for tools that render an interactive
@@ -297,8 +344,19 @@ func (r *Registry) HomeTools(recentIDs, enabledIDs []string) []Metadata {
 }
 
 // Search queries either a single scoped feature or all enabled features (plus Plugin Market)
-// for a root query. Disabled features never appear in root or scoped search.
+// for a text query. Disabled features never appear in root or scoped search.
 func (r *Registry) Search(activeFeatureID, query string, enabledIDs []string) []Result {
+	var input InputPayload
+	if strings.TrimSpace(query) != "" {
+		input = InputPayload{Kind: InputText, Text: query}
+	}
+	return r.SearchInput(activeFeatureID, input, query, enabledIDs)
+}
+
+// SearchInput queries either a single scoped feature or all enabled features using
+// typed text and/or an attached contextual payload (such as a pasted image).
+// Disabled features never appear in suggestions or search results.
+func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query string, enabledIDs []string) []Result {
 	enabled := toSet(enabledIDs)
 	if activeFeatureID != "" {
 		if activeFeatureID == MarketID {
@@ -315,8 +373,41 @@ func (r *Registry) Search(activeFeatureID, query string, enabledIDs []string) []
 	}
 
 	trimmed := strings.TrimSpace(query)
-	if trimmed == "" {
+	if input.Kind == InputNone && trimmed == "" {
 		return nil
+	}
+
+	if input.Kind == InputImage {
+		var all []Result
+		for _, f := range r.features {
+			meta := f.Meta()
+			if _, ok := enabled[meta.ID]; !ok {
+				continue
+			}
+			cm, ok := f.(ContextMatcher)
+			if !ok {
+				continue
+			}
+			for _, res := range cm.MatchInput(input) {
+				if trimmed != "" {
+					_, kwOK := MatchKeywords(meta, trimmed)
+					titleOK := strings.Contains(strings.ToLower(res.Title), strings.ToLower(trimmed))
+					if !kwOK && !titleOK {
+						continue
+					}
+				}
+				all = append(all, res)
+			}
+		}
+		slices.SortStableFunc(all, func(a, b Result) int {
+			return cmp.Compare(b.Score, a.Score)
+		})
+		return all
+	}
+
+	textPayload := input
+	if textPayload.Kind == InputNone {
+		textPayload = InputPayload{Kind: InputText, Text: trimmed}
 	}
 
 	var all []Result
@@ -329,11 +420,16 @@ func (r *Registry) Search(activeFeatureID, query string, enabledIDs []string) []
 		if _, ok := enabled[meta.ID]; !ok {
 			continue
 		}
-		matches := f.Match(trimmed)
-		hasEntry := slices.ContainsFunc(matches, func(res Result) bool {
-			return res.Kind == ResultEnter && res.FeatureID == meta.ID
+		var matches []Result
+		if cm, ok := f.(ContextMatcher); ok {
+			matches = cm.MatchInput(textPayload)
+		} else {
+			matches = f.Match(trimmed)
+		}
+		hasPlainEntry := slices.ContainsFunc(matches, func(res Result) bool {
+			return res.Kind == ResultEnter && res.FeatureID == meta.ID && res.Payload == nil
 		})
-		if !hasEntry {
+		if !hasPlainEntry {
 			if score, ok := MatchKeywords(meta, trimmed); ok {
 				all = append(all, EnterResult(meta, "功能", score+50))
 			}

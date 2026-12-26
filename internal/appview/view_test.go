@@ -8,11 +8,13 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/config"
 	"atools/internal/feature"
 	clipboardfeature "atools/internal/feature/clipboard"
+	imgcompressfeature "atools/internal/feature/imgcompress"
 	randomfeature "atools/internal/feature/random"
 	timestampfeature "atools/internal/feature/timestamp"
 	urlencodefeature "atools/internal/feature/urlencode"
@@ -166,19 +168,25 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 		t.Fatalf("home did not reflect updated plugins: %q", tt.Texts())
 	}
 
-	// Now typing encoded URL in root search works and copies decoded text.
+	// Now typing encoded URL in root search suggests URL 解码 with preview;
+	// pressing Enter carries it into URL 编解码, and pressing Enter again copies the decoded text.
 	if err := tt.Focus("万能搜索框"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("hello%20world")
 	tt.Frame()
-	if !tt.HasText("hello world") {
-		t.Fatalf("enabled urlencode tool should match in root search: %q", tt.Texts())
+	if !tt.HasText("URL 解码") || !tt.HasText("hello world") {
+		t.Fatalf("enabled urlencode tool should suggest URL 解码 with preview: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !tt.HasText("URL 编解码") || !tt.HasText("hello world") {
+		t.Fatalf("expected to enter urlencode tool with prefilled query: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
 	if len(copiedTexts) != 1 || copiedTexts[0] != "hello world" || hidden != 1 {
-		t.Fatalf("after root URL decode execute: copied=%v hidden=%d", copiedTexts, hidden)
+		t.Fatalf("after URL decode execute: copied=%v hidden=%d", copiedTexts, hidden)
 	}
 
 	// Re-enable clipboard, open it, and verify image writeback still works.
@@ -612,6 +620,7 @@ func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
 	}
 
 	// Verify scoped search/tool list ("剪贴板") also uses dark readable text on selected row and keeps focus.
+	// Verify scoped search/tool list ("剪贴板") also uses dark readable text on selected row and keeps focus.
 	if err := tt.Click("返回首页"); err != nil {
 		t.Fatal(err)
 	}
@@ -706,5 +715,139 @@ func TestDarkThemeSelectionReadability(t *testing.T) {
 	}
 	if darkSelectedBgPixels == 0 {
 		t.Fatalf("expected soft dark neutral selection background in dark theme (lightText=%d)", lightTextPixels)
+	}
+}
+
+func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
+	var copiedImages [][]byte
+	var savedNames []string
+
+	reg := feature.NewRegistry()
+	reg.SetMarketVersion("v26.1227.1")
+	reg.Register(timestampfeature.New(nil))
+	reg.Register(urlencodefeature.New(nil))
+	reg.Register(imgcompressfeature.New(
+		func(pngData []byte) error {
+			copiedImages = append(copiedImages, bytes.Clone(pngData))
+			return nil
+		},
+		func(defaultName string, _ []byte, done func(string, error)) {
+			savedNames = append(savedNames, defaultName)
+			done("/tmp/"+defaultName, nil)
+		},
+	))
+
+	// Start with NO enabled tools to verify disabled tools never produce context suggestions.
+	panel := NewPanel(Options{
+		Registry:       reg,
+		InitialEnabled: []string{},
+	})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("2026-12-27 10:00:00")
+	tt.Frame()
+	if tt.HasText("转换为时间戳") {
+		t.Fatalf("disabled timestamp tool must not suggest 转换为时间戳: %q", tt.Texts())
+	}
+
+	// Paste image while imgcompress is disabled: image chip shows, but no 图片压缩 suggestion.
+	panel.PrepareShow()
+	tt.Frame()
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	pngBytes := samplePNG(t)
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes))))
+	tt.Command("paste")
+	tt.Frame()
+	if !tt.HasText("剪贴板图片.png · 64×32") {
+		t.Fatalf("expected attached image chip after paste: %q", tt.Texts())
+	}
+	if tt.HasText("压缩 PNG / JPEG") {
+		t.Fatalf("disabled imgcompress must not appear in image suggestions: %q", tt.Texts())
+	}
+	// Clearing the image via Backspace restores home grid.
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if !tt.HasText("最近使用") {
+		t.Fatalf("expected home grid after Backspace clears image: %q", tt.Texts())
+	}
+
+	// Enable timestamp + imgcompress + urlencode.
+	panel.SetEnabledPlugins([]string{"timestamp", "imgcompress", "urlencode"})
+	tt.Frame()
+
+	// 1) Datetime text -> suggests "转换为时间戳" -> Enter prefills timestamp converter.
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("2026-12-27 10:00:00")
+	tt.Frame()
+	if !tt.HasText("转换为时间戳") || !tt.HasText("1798336800") {
+		t.Fatalf("expected datetime suggestion with preview: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !tt.HasText("日期 → 时间戳") || !tt.HasText("1798336800") {
+		t.Fatalf("expected timestamp panel prefilled with datetime conversion: %q", tt.Texts())
+	}
+
+	// 2) 13-digit ms timestamp -> suggests "转换为时间" -> Enter switches to ms and converts.
+	if err := tt.Click("返回首页"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("1798331400123")
+	tt.Frame()
+	if !tt.HasText("转换为时间") || !tt.HasText("2026-12-27 08:30:00.123") {
+		t.Fatalf("expected ms timestamp suggestion with preview: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !tt.HasText("时间戳 → 日期") || !tt.HasText("2026-12-27 08:30:00.123") {
+		t.Fatalf("expected timestamp panel prefilled with ms conversion: %q", tt.Texts())
+	}
+
+	// 3) Paste image -> suggests "图片压缩" -> Enter carries image into compressor panel.
+	if err := tt.Click("返回首页"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes))))
+	tt.Command("paste")
+	tt.Frame()
+	if !tt.HasText("剪贴板图片.png · 64×32") || !tt.HasText("图片压缩") || !tt.HasText("压缩 PNG / JPEG") {
+		t.Fatalf("expected image chip and 图片压缩 suggestion: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !tt.HasText("64×32") || !tt.HasText("保存文件") || !tt.HasText("复制图片") {
+		t.Fatalf("expected compressor panel with carried image: %q", tt.Texts())
+	}
+	if err := tt.Click("复制图片"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("保存文件"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(copiedImages) != 1 || len(savedNames) != 1 || savedNames[0] != "剪贴板图片-compressed.jpg" {
+		t.Fatalf("compressor actions: copied=%d saved=%v", len(copiedImages), savedNames)
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
 	}
 }

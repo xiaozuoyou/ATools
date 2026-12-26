@@ -56,6 +56,68 @@ func (f *Feature) Match(query string) []feature.Result {
 	}
 }
 
+var _ feature.ContextMatcher = (*Feature)(nil)
+
+// MatchInput recognizes percent-encoded text and HTTP(S) URLs on the home launcher
+// and proposes entering the URL encode/decode tool with the content prefilled.
+func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
+	if input.Kind != feature.InputText {
+		return nil
+	}
+	trimmed := strings.TrimSpace(input.Text)
+	if trimmed == "" {
+		return nil
+	}
+
+	var out []feature.Result
+	if strings.Contains(trimmed, "%") {
+		decoded, err := url.QueryUnescape(trimmed)
+		if err != nil || decoded == trimmed {
+			decoded, err = url.PathUnescape(trimmed)
+		}
+		if err == nil && decoded != trimmed {
+			out = append(out, feature.Result{
+				ID:        FeatureID + ":ctx:decode",
+				FeatureID: FeatureID,
+				Kind:      feature.ResultEnter,
+				Title:     "URL 解码",
+				Subtitle:  decoded,
+				Meta:      "URL 编解码",
+				IconSVG:   linkIconSVG,
+				IconColor: accentColor,
+				Score:     145,
+				Payload: &feature.InputPayload{
+					Kind:   feature.InputText,
+					Text:   trimmed,
+					Action: "decode",
+				},
+			})
+		}
+	}
+
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		out = append(out, feature.Result{
+			ID:        FeatureID + ":ctx:encode",
+			FeatureID: FeatureID,
+			Kind:      feature.ResultEnter,
+			Title:     "URL 编码",
+			Subtitle:  url.QueryEscape(trimmed),
+			Meta:      "URL 编解码",
+			IconSVG:   linkIconSVG,
+			IconColor: accentColor,
+			Score:     135,
+			Payload: &feature.InputPayload{
+				Kind:   feature.InputText,
+				Text:   trimmed,
+				Action: "encode",
+			},
+		})
+	}
+
+	return out
+}
+
 // MatchScoped computes decoded and encoded variants of query.
 func (f *Feature) MatchScoped(query string) []feature.Result {
 	if query == "" {

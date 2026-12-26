@@ -11,9 +11,13 @@ import (
 	"image/draw"
 	"image/png"
 	"log"
+	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -25,6 +29,7 @@ import (
 	"atools/internal/config"
 	"atools/internal/feature"
 	clipboardfeature "atools/internal/feature/clipboard"
+	imgcompressfeature "atools/internal/feature/imgcompress"
 	randomfeature "atools/internal/feature/random"
 	timestampfeature "atools/internal/feature/timestamp"
 	urlencodefeature "atools/internal/feature/urlencode"
@@ -61,6 +66,7 @@ type atoolsApp struct {
 	permNeeded   bool
 	permWatching bool
 	positioned   bool
+	dialogOpen   atomic.Bool
 	cancelCtx    context.Context
 	cancelFn     context.CancelFunc
 }
@@ -136,6 +142,7 @@ func (a *atoolsApp) ready() {
 	a.registry.Register(timestampfeature.New(a.copyToolText))
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
+	a.registry.Register(imgcompressfeature.New(a.copyCompressedImage, a.saveCompressedImage))
 
 	var initialRecent []string
 	if a.recentStore != nil {
@@ -221,7 +228,12 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 			a.positioned = false
 		}
 	})
-	w.OnBlur(a.hide)
+	w.OnBlur(func() {
+		if a.dialogOpen.Load() {
+			return
+		}
+		a.hide()
+	})
 
 	a.win = w
 	return w
@@ -361,6 +373,39 @@ func (a *atoolsApp) copyToolText(text string) error {
 		return err
 	}
 	return nil
+}
+
+func (a *atoolsApp) copyCompressedImage(pngData []byte) error {
+	if err := a.coord.WriteImageBytes(pngData); err != nil {
+		log.Printf("write compressed image to clipboard: %v", err)
+		return err
+	}
+	return nil
+}
+
+func (a *atoolsApp) saveCompressedImage(defaultName string, data []byte, done func(string, error)) {
+	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(defaultName)), ".")
+	var filters []mygo.FileFilter
+	if ext != "" {
+		filters = []mygo.FileFilter{{Name: strings.ToUpper(ext), Extensions: []string{ext}}}
+	}
+	parent := a.win
+	a.dialogOpen.Store(true)
+	go func() {
+		defer a.dialogOpen.Store(false)
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent:      parent,
+			Title:       "保存压缩后的图片",
+			DefaultPath: defaultName,
+			Filters:     filters,
+		})
+		if err == nil && path != "" {
+			err = os.WriteFile(path, data, 0o644)
+		}
+		if done != nil {
+			a.postMain(func() { done(path, err) })
+		}
+	}()
 }
 
 func (a *atoolsApp) recordRecentFeature(featureID string) []string {

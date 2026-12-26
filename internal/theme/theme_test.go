@@ -61,9 +61,11 @@ func TestPaletteContrastWCAG(t *testing.T) {
 				{"TextMuted on BgWindow", p.TextMuted, p.BgWindow, 4.5},
 				{"TextMuted on BgSelected", p.TextMuted, p.BgSelected, 4.0},
 
-				// Button states.
+				// Button & delta feedback states.
 				{"TextOnAccent on Accent", p.TextOnAccent, p.Accent, 4.5},
 				{"SuccessText on SuccessBg", p.SuccessText, p.SuccessBg, 4.5},
+				{"SuccessText on BgSurface", p.SuccessText, p.BgSurface, 4.5},
+				{"WarningText on BgSurface", p.WarningText, p.BgSurface, 4.5},
 				{"DangerText on BgDangerHover", p.DangerText, p.BgDangerHover, 4.5},
 			}
 

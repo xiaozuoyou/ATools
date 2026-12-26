@@ -65,13 +65,35 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	defaultTZKey := "Asia/Shanghai"
 	defaultLoc := LoadTimezone(defaultTZKey, f.location())
 
-	unitIdx := ui.NewSignal(int(UnitSeconds))
+	initialUnit := UnitSeconds
+	initialTS := FormatTimestamp(initialNow, UnitSeconds)
+	initialDate := FormatDateTimeForUnit(initialNow, defaultLoc, UnitSeconds)
+
+	if host.InitialInput != nil && host.InitialInput.Kind == feature.InputText {
+		raw := strings.TrimSpace(host.InitialInput.Text)
+		if raw != "" {
+			if parsed, unitName, ok := parseUnixTimestamp(raw); ok && host.InitialInput.Action != "to-timestamp" {
+				initialUnit = unitFromLabel(unitName)
+				if unitName == "微秒" {
+					// Microseconds are converted to milliseconds so the 3-unit UI displays cleanly.
+					initialUnit = UnitMilliseconds
+					initialTS = FormatTimestamp(parsed, UnitMilliseconds)
+				} else {
+					initialTS = raw
+				}
+			} else if _, ok := parseDateTime(raw, defaultLoc); ok {
+				initialDate = raw
+			}
+		}
+	}
+
+	unitIdx := ui.NewSignal(int(initialUnit))
 	tzKey := ui.NewSignal(defaultTZKey)
 	liveNow := ui.NewSignalFunc(initialNow, func(a, b time.Time) bool { return a.Equal(b) })
 	paused := ui.NewSignal(false)
 
-	tsInput := ui.NewSignal(FormatTimestamp(initialNow, UnitSeconds))
-	dateInput := ui.NewSignal(FormatDateTimeForUnit(initialNow, defaultLoc, UnitSeconds))
+	tsInput := ui.NewSignal(initialTS)
+	dateInput := ui.NewSignal(initialDate)
 
 	copiedTag := ui.NewSignal("") // "", "now", "date", "ts"
 	var cancelCopyTimer func()
@@ -122,9 +144,16 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	// Keep tsInput scale aligned when the user switches seconds/ms/ns if tsInput holds a valid value.
-	ui.Watch(unitIdx.Get, func(next, prev int) {
-		if t, ok := ParseTimestampWithUnit(tsInput.Peek(), Unit(prev)); ok {
-			tsInput.Set(FormatTimestamp(t, Unit(next)))
+	lastUnit := initialUnit
+	ui.Watch(unitIdx.Get, func(next, _ int) {
+		nextUnit := Unit(next)
+		if nextUnit == lastUnit {
+			return
+		}
+		prevUnit := lastUnit
+		lastUnit = nextUnit
+		if t, ok := ParseTimestampWithUnit(tsInput.Peek(), prevUnit); ok {
+			tsInput.Set(FormatTimestamp(t, nextUnit))
 		}
 	})
 

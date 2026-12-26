@@ -182,3 +182,34 @@ func TestTimestampCustomViewInteractive(t *testing.T) {
 		t.Errorf("static effects: %v", st)
 	}
 }
+
+func TestTimestampContextMatcherAndInitialPayload(t *testing.T) {
+	shanghai := time.FixedZone("CST", 8*3600)
+	f := New(nil)
+	f.now = func() time.Time { return time.Date(2026, 12, 27, 8, 30, 0, 0, shanghai) }
+	f.loc = shanghai
+
+	// Datetime string suggests "转换为时间戳" with preview.
+	dtMatches := f.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: "2026-12-27 10:00:00"})
+	if len(dtMatches) != 1 || dtMatches[0].Title != "转换为时间戳" || dtMatches[0].Kind != feature.ResultEnter || dtMatches[0].Payload == nil {
+		t.Fatalf("datetime context match = %+v", dtMatches)
+	}
+
+	// Slash date format also matches.
+	if slashMatches := f.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: "2026/12/27"}); len(slashMatches) != 1 || slashMatches[0].Title != "转换为时间戳" {
+		t.Fatalf("slash date match = %+v", slashMatches)
+	}
+
+	// 13-digit ms timestamp suggests "转换为时间" and prefills ms unit when passed to RenderView.
+	tsMatches := f.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: "1798331400123"})
+	if len(tsMatches) != 1 || tsMatches[0].Title != "转换为时间" || tsMatches[0].Payload == nil {
+		t.Fatalf("ms timestamp context match = %+v", tsMatches)
+	}
+
+	tt := ui.NewTester(func() {
+		f.RenderView(feature.ViewHost{InitialInput: tsMatches[0].Payload})
+	}, 680, 380)
+	if !tt.HasText("2026-12-27 08:30:00.123") {
+		t.Fatalf("expected prefilled ms conversion result: %q", tt.Texts())
+	}
+}

@@ -106,6 +106,23 @@ func (c *Coordinator) WriteBack(item history.Item) error {
 	}
 }
 
+// WriteImageBytes writes encoded PNG bytes to the system clipboard while suppressing
+// self-write feedback loops into clipboard history.
+func (c *Coordinator) WriteImageBytes(pngData []byte) error {
+	if len(pngData) == 0 {
+		return errors.New("clipboard: empty image data")
+	}
+	c.armSuppression(history.KindImage, history.HashBytes(pngData))
+	if err := c.sys.WriteImage(pngData); err != nil {
+		c.clearSuppression()
+		return err
+	}
+	if err := c.sys.Flush(); err != nil && !errors.Is(err, mygo.ErrClipboardPersistence) {
+		return err
+	}
+	return nil
+}
+
 // HandleChange inspects the current system clipboard and records new plain text
 // or PNG image content into the history store.
 func (c *Coordinator) HandleChange() (bool, error) {

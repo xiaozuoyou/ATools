@@ -1,10 +1,21 @@
 package appview
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
@@ -47,7 +58,10 @@ type Panel struct {
 	triggerHint string
 
 	activeFeature    *ui.Signal[string]
+	enterSeq         *ui.Signal[uint64]
 	query            *ui.Signal[string]
+	attachedImage    *ui.Signal[*feature.InputPayload]
+	enteredPayload   *feature.InputPayload
 	revision         *ui.Signal[uint64]
 	permissionNeeded *ui.Signal[bool]
 	recentIDs        *ui.Signal[[]string]
@@ -100,7 +114,9 @@ func NewPanel(opts Options) *Panel {
 		registry:            reg,
 		triggerHint:         hint,
 		activeFeature:       ui.NewSignal(""),
+		enterSeq:            ui.NewSignal[uint64](0),
 		query:               ui.NewSignal(""),
+		attachedImage:       ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
 		revision:            ui.NewSignal[uint64](0),
 		permissionNeeded:    ui.NewSignal(false),
 		recentIDs:           ui.NewSignalFunc(slices.Clone(opts.InitialRecent), slices.Equal),
@@ -143,6 +159,8 @@ func (p *Panel) SetPermissionNeeded(needed bool) {
 func (p *Panel) PrepareShow() {
 	p.activeFeature.Set("")
 	p.query.Set("")
+	p.attachedImage.Set(nil)
+	p.enteredPayload = nil
 	p.Refresh()
 	if p.homeTools != nil {
 		tools := p.homeTools.Peek()
@@ -246,6 +264,27 @@ var (
 		s.Hover(s.BorderColor(s.Transparent)),
 		s.Focused(s.BorderColor(s.Transparent)),
 	)
+
+	attachPillStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(theme.SpaceSM),
+		s.Padding(3, theme.SpaceSM, 3, theme.SpaceXS),
+		s.Radius(theme.RadiusMD),
+		s.NoShrink(true),
+		s.Background(theme.BgSurfaceStrong),
+		s.BorderWidth(1),
+		s.BorderColor(theme.BorderSubtle),
+	)
+	attachThumbStyle = s.Of(
+		s.Width(24),
+		s.Height(24),
+		s.Radius(theme.RadiusIconSM),
+		s.Overflow(s.Clip),
+		s.NoShrink(true),
+		s.Background(theme.BgSurface),
+	)
+	attachLabelStyle = s.Of(s.FontSize(theme.FontSizeSub), s.FontWeight(s.Medium), s.TextColor(theme.TextPrimary), s.SingleLine(true), s.MaxWidth(210))
 
 	permBarStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -417,7 +456,17 @@ func (p *Panel) View() {
 
 	p.results = ui.NewMemoFunc(func() []feature.Result {
 		_ = p.revision.Get()
-		return p.registry.Search(p.activeFeature.Get(), p.query.Get(), p.enabledIDs.Get())
+		active := p.activeFeature.Get()
+		q := p.query.Get()
+		var input feature.InputPayload
+		if active == "" {
+			if img := p.attachedImage.Get(); img != nil {
+				input = *img
+			} else if strings.TrimSpace(q) != "" {
+				input = feature.InputPayload{Kind: feature.InputText, Text: q}
+			}
+		}
+		return p.registry.SearchInput(active, input, q, p.enabledIDs.Get())
 	}, resultsEqual)
 
 	ui.WatchFunc(p.homeTools.Get, func(tools, _ []feature.Metadata) {
@@ -523,7 +572,16 @@ func (p *Panel) View() {
 		}
 	})
 
-	ui.Column().Style(pageStyle).DragWindow().OnWindowDoubleClick(func() {}).Children(func() {
+	ui.Column().
+		Style(pageStyle).
+		DragWindow().
+		OnWindowDoubleClick(func() {}).
+		OnFileDrop(func(files []string) {
+			if p.activeFeature.Peek() == "" {
+				p.attachImageFromFiles(files)
+			}
+		}).
+		Children(func() {
 		ui.Row().Style(searchStyle).Children(func() {
 			ui.Row().
 				Label("顶部输入栏").
@@ -560,6 +618,42 @@ func (p *Panel) View() {
 						})
 					})
 
+					ui.Show(func() bool { return p.activeFeature.Get() == "" && p.attachedImage.Get() != nil }, func() {
+						ui.DynamicOn(func() string {
+							if img := p.attachedImage.Get(); img != nil {
+								return img.ImageKey
+							}
+							return ""
+						}, func(_ string) {
+							img := p.attachedImage.Peek()
+							if img == nil {
+								return
+							}
+							ui.Row().Label("已粘贴图片").Style(attachPillStyle).Children(func() {
+								if bm := p.bitmapFromBytes(img.ImageKey, img.ImageData); bm != nil {
+									ui.Box().Style(attachThumbStyle).Children(func() {
+										ui.Image(bm).Fit(ui.Cover).Style(thumbFill)
+									})
+								}
+								label := img.ImageName
+								if label == "" {
+									label = "剪贴板图片.png"
+								}
+								if img.ImageW > 0 && img.ImageH > 0 {
+									label = fmt.Sprintf("%s · %d×%d", label, img.ImageW, img.ImageH)
+								}
+								ui.Text(label).Style(attachLabelStyle)
+								ui.Box().
+									Label("清除图片").
+									Style(headerCloseStyle).
+									OnClick(func() { p.attachedImage.Set(nil) }).
+									Children(func() {
+										ui.Text("×").Style(headerCloseTextStyle)
+									})
+							})
+						})
+					})
+
 					p.input = ui.TextInput(p.query).
 						Placeholder(func() string {
 							if id := p.activeFeature.Get(); id != "" {
@@ -568,7 +662,16 @@ func (p *Panel) View() {
 								}
 								return ""
 							}
-							return "搜索功能 / 输入时间戳或 URL…"
+							if p.attachedImage.Get() != nil {
+								return "筛选图片工具或按回车处理…"
+							}
+							return "搜索功能 / 粘贴文本或图片…"
+						}).
+						OnPaste(func(text string) bool {
+							if p.activeFeature.Peek() != "" {
+								return false
+							}
+							return p.tryPasteImage(c, text)
 						}).
 						OnSubmit(func() {
 							if p.isCustomViewPeek() {
@@ -578,9 +681,15 @@ func (p *Panel) View() {
 						}).
 						Label("万能搜索框").
 						OnKey(func(ev ui.KeyEvent) bool {
-							if ev.Key == ui.KeyBackspace && p.activeFeature.Peek() != "" && p.query.Peek() == "" {
-								p.exitFeature()
-								return true
+							if ev.Key == ui.KeyBackspace && p.query.Peek() == "" {
+								if p.activeFeature.Peek() != "" {
+									p.exitFeature()
+									return true
+								}
+								if p.attachedImage.Peek() != nil {
+									p.attachedImage.Set(nil)
+									return true
+								}
 							}
 							if !p.isHomeGridPeek() {
 								return false
@@ -597,6 +706,9 @@ func (p *Panel) View() {
 						}).
 						Style(s.Dynamic(func() s.Attr {
 							if p.activeFeature.Get() == "" {
+								if p.attachedImage.Get() != nil {
+									return inputScopedStyle
+								}
 								return inputHomeStyle
 							}
 							return inputScopedStyle
@@ -660,14 +772,17 @@ func (p *Panel) View() {
 					})
 				}, func() {
 					ui.Show(p.isCustomView, func() {
-						ui.DynamicOn(p.activeFeature.Get, func(id string) {
-							cf, ok := p.customFeatureByID(id)
+						ui.DynamicOn(func() string {
+							return fmt.Sprintf("%s#%d", p.activeFeature.Get(), p.enterSeq.Get())
+						}, func(_ string) {
+							cf, ok := p.customFeatureByID(p.activeFeature.Peek())
 							if !ok {
 								return
 							}
 							cf.RenderView(feature.ViewHost{
-								Query: p.query,
-								Hide:  p.hide,
+								Query:        p.query,
+								InitialInput: p.enteredPayload,
+								Hide:         p.hide,
 							})
 						})
 					}, func() {
@@ -684,6 +799,9 @@ func (p *Panel) View() {
 							p.list.FocusRing(false)
 							ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
 								ui.Text(func() string {
+									if p.activeFeature.Get() == "" && p.attachedImage.Get() != nil {
+										return "暂无已启用的图片工具，可在插件市场添加「图片压缩」"
+									}
 									if p.query.Get() == "" {
 										switch p.activeFeature.Get() {
 										case "clipboard":
@@ -731,11 +849,11 @@ func (p *Panel) View() {
 }
 
 func (p *Panel) isHomeGrid() bool {
-	return p.activeFeature.Get() == "" && strings.TrimSpace(p.query.Get()) == ""
+	return p.activeFeature.Get() == "" && strings.TrimSpace(p.query.Get()) == "" && p.attachedImage.Get() == nil
 }
 
 func (p *Panel) isHomeGridPeek() bool {
-	return p.activeFeature.Peek() == "" && strings.TrimSpace(p.query.Peek()) == ""
+	return p.activeFeature.Peek() == "" && strings.TrimSpace(p.query.Peek()) == "" && p.attachedImage.Peek() == nil
 }
 
 func (p *Panel) isMarket() bool {
@@ -998,7 +1116,13 @@ func (p *Panel) confirmSelected() {
 }
 
 func (p *Panel) enterFeature(featureID string) {
+	p.enterFeatureWithPayload(featureID, nil)
+}
+
+func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.InputPayload) {
+	p.attachedImage.Set(nil)
 	if featureID == feature.MarketID {
+		p.enteredPayload = nil
 		p.activeFeature.Set(feature.MarketID)
 		p.query.Set("")
 		if p.marketList != nil && p.marketList.Valid() {
@@ -1017,8 +1141,15 @@ func (p *Panel) enterFeature(featureID string) {
 		return
 	}
 	p.recordRecent(featureID)
+	p.enteredPayload = payload
+	_, isCustom := p.customFeatureByID(featureID)
 	p.activeFeature.Set(featureID)
-	p.query.Set("")
+	p.enterSeq.Update(func(v uint64) uint64 { return v + 1 })
+	if !isCustom && payload != nil && payload.Kind == feature.InputText {
+		p.query.Set(payload.Text)
+	} else {
+		p.query.Set("")
+	}
 	p.Refresh()
 	if p.list != nil && p.list.Valid() {
 		p.list.ScrollTo(0, s.Start)
@@ -1049,7 +1180,7 @@ func (p *Panel) togglePlugin(featureID string, enabled bool) {
 func (p *Panel) activate(res feature.Result) {
 	switch res.Kind {
 	case feature.ResultEnter:
-		p.enterFeature(res.FeatureID)
+		p.enterFeatureWithPayload(res.FeatureID, res.Payload)
 	case feature.ResultAction:
 		if res.FeatureID != "" && res.FeatureID != feature.MarketID {
 			p.recordRecent(res.FeatureID)
@@ -1059,6 +1190,73 @@ func (p *Panel) activate(res feature.Result) {
 		}
 		p.hide()
 	}
+}
+
+func (p *Panel) tryPasteImage(c *ui.Context, text string) bool {
+	data := c.Clipboard().Data(transfer.FileList, transfer.PNG)
+	if files, err := data.Files(); err == nil && len(files) > 0 {
+		if p.attachImageFromFiles(files) {
+			return true
+		}
+	}
+	if strings.TrimSpace(text) == "" {
+		if pngBytes, err := data.Read(transfer.PNG); err == nil && len(pngBytes) > 0 {
+			return p.attachImageBytes(pngBytes, "剪贴板图片.png")
+		}
+	}
+	return false
+}
+
+func (p *Panel) attachImageFromFiles(files []string) bool {
+	for _, path := range files {
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".png", ".jpg", ".jpeg", ".gif":
+		default:
+			continue
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		if p.attachImageBytes(raw, filepath.Base(path)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Panel) attachImageBytes(raw []byte, name string) bool {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return false
+	}
+	sum := sha256.Sum256(raw)
+	key := "attach:" + hex.EncodeToString(sum[:8])
+	p.attachedImage.Set(&feature.InputPayload{
+		Kind:      feature.InputImage,
+		ImageData: bytes.Clone(raw),
+		ImageName: name,
+		ImageW:    cfg.Width,
+		ImageH:    cfg.Height,
+		ImageKey:  key,
+	})
+	p.query.Set("")
+	return true
+}
+
+func (p *Panel) bitmapFromBytes(key string, raw []byte) *ui.Bitmap {
+	if len(raw) == 0 {
+		return nil
+	}
+	if bm, ok := p.thumbs[key]; ok {
+		return bm
+	}
+	bm, err := ui.DecodeBitmapScaled(raw, thumbMaxPx)
+	if err != nil {
+		return nil
+	}
+	p.thumbs[key] = bm
+	return bm
 }
 
 func (p *Panel) recordRecent(featureID string) {
@@ -1072,6 +1270,8 @@ func (p *Panel) recordRecent(featureID string) {
 
 func (p *Panel) exitFeature() {
 	p.activeFeature.Set("")
+	p.enteredPayload = nil
+	p.attachedImage.Set(nil)
 	p.query.Set("")
 	if p.homeTools != nil {
 		if tools := p.homeTools.Peek(); len(tools) > 0 {

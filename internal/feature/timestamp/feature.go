@@ -183,6 +183,84 @@ func (f *Feature) Match(query string) []feature.Result {
 	return nil
 }
 
+var _ feature.ContextMatcher = (*Feature)(nil)
+
+// MatchInput recognizes Unix timestamps and datetime strings on the home launcher
+// and proposes contextual entry suggestions carrying the payload into the converter.
+func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
+	if input.Kind != feature.InputText {
+		return nil
+	}
+	trimmed := strings.TrimSpace(input.Text)
+	if trimmed == "" {
+		return nil
+	}
+	loc := f.defaultDisplayLocation()
+
+	if ts, unitName, ok := parseUnixTimestamp(trimmed); ok {
+		u := unitFromLabel(unitName)
+		preview := FormatDateTimeForUnit(ts, loc, u)
+		payload := &feature.InputPayload{
+			Kind:   feature.InputText,
+			Text:   trimmed,
+			Action: "to-date",
+		}
+		return []feature.Result{{
+			ID:        FeatureID + ":ctx:to-date",
+			FeatureID: FeatureID,
+			Kind:      feature.ResultEnter,
+			Title:     "转换为时间",
+			Subtitle:  fmt.Sprintf("%s（%s）", preview, unitName),
+			Meta:      "时间戳转换",
+			IconSVG:   clockIconSVG,
+			IconColor: accentColor,
+			Score:     150,
+			Payload:   payload,
+		}}
+	}
+
+	if ts, ok := parseDateTime(trimmed, loc); ok {
+		sec := strconv.FormatInt(ts.Unix(), 10)
+		payload := &feature.InputPayload{
+			Kind:   feature.InputText,
+			Text:   trimmed,
+			Action: "to-timestamp",
+		}
+		return []feature.Result{{
+			ID:        FeatureID + ":ctx:to-timestamp",
+			FeatureID: FeatureID,
+			Kind:      feature.ResultEnter,
+			Title:     "转换为时间戳",
+			Subtitle:  fmt.Sprintf("%s（秒） · %s", sec, trimmed),
+			Meta:      "时间戳转换",
+			IconSVG:   clockIconSVG,
+			IconColor: accentColor,
+			Score:     150,
+			Payload:   payload,
+		}}
+	}
+
+	return nil
+}
+
+func (f *Feature) defaultDisplayLocation() *time.Location {
+	if f.loc != nil && f.loc != time.Local {
+		return f.loc
+	}
+	return LoadTimezone("Asia/Shanghai", f.location())
+}
+
+func unitFromLabel(unitName string) Unit {
+	switch unitName {
+	case "毫秒":
+		return UnitMilliseconds
+	case "纳秒":
+		return UnitNanoseconds
+	default:
+		return UnitSeconds
+	}
+}
+
 // MatchScoped shows current timestamps when empty, or converts the entered timestamp/datetime.
 func (f *Feature) MatchScoped(query string) []feature.Result {
 	trimmed := strings.TrimSpace(query)

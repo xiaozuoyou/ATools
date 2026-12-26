@@ -43,6 +43,7 @@ type PaletteSpec struct {
 	SuccessBg   string
 	SuccessText string
 	Warning     string
+	WarningText string
 	Danger      string
 	DangerText  string
 }
@@ -82,6 +83,7 @@ var LightColors = PaletteSpec{
 	SuccessBg:   "#ECFDF3",
 	SuccessText: "#047857",
 	Warning:     "#D97706",
+	WarningText: "#B45309",
 	Danger:      "#DC2626",
 	DangerText:  "#B91C1C",
 }
@@ -121,6 +123,7 @@ var DarkColors = PaletteSpec{
 	SuccessBg:   "#132D21",
 	SuccessText: "#34D399",
 	Warning:     "#F59E0B",
+	WarningText: "#FBBF24",
 	Danger:      "#EF4444",
 	DangerText:  "#FCA5A5",
 }
@@ -165,6 +168,7 @@ var (
 	SuccessBg   = ld(LightColors.SuccessBg, DarkColors.SuccessBg)
 	SuccessText = ld(LightColors.SuccessText, DarkColors.SuccessText)
 	Warning     = ld(LightColors.Warning, DarkColors.Warning)
+	WarningText = ld(LightColors.WarningText, DarkColors.WarningText)
 	Danger      = ld(LightColors.Danger, DarkColors.Danger)
 	DangerText  = ld(LightColors.DangerText, DarkColors.DangerText)
 )
