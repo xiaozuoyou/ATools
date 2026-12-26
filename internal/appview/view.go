@@ -423,7 +423,7 @@ func (p *Panel) View() {
 		}
 	})
 
-	ui.Column().Style(pageStyle).Children(func() {
+	ui.Column().Style(pageStyle).DragWindow().OnWindowDoubleClick(func() {}).Children(func() {
 		ui.Row().Style(searchStyle).Children(func() {
 			ui.Icon(searchIcon).Style(glassStyle)
 			ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {

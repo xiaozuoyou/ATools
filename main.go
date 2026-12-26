@@ -59,6 +59,7 @@ type atoolsApp struct {
 	permMu       sync.Mutex
 	permNeeded   bool
 	permWatching bool
+	positioned   bool
 	cancelCtx    context.Context
 	cancelFn     context.CancelFunc
 }
@@ -216,6 +217,7 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 	w.OnClosed(func() {
 		if a.win == w {
 			a.win = nil
+			a.positioned = false
 		}
 	})
 	w.OnBlur(a.hide)
@@ -390,11 +392,30 @@ func (a *atoolsApp) show() {
 	w := a.ensureWindow()
 	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	ww, wh := w.Size()
+	if !a.positioned {
+		a.centerWindowOn(w, d, ww, wh)
+	} else {
+		cx, cy := w.Position()
+		winDisp := mygo.Screen.DisplayNearestPoint(mygo.Point{X: cx + ww/2, Y: cy + wh/2})
+		if winDisp.ID != d.ID {
+			a.centerWindowOn(w, d, ww, wh)
+		} else {
+			nx := max(d.WorkArea.X, min(cx, d.WorkArea.X+max(0, d.WorkArea.Width-ww)))
+			ny := max(d.WorkArea.Y, min(cy, d.WorkArea.Y+max(0, d.WorkArea.Height-wh)))
+			if nx != cx || ny != cy {
+				w.SetPosition(nx, ny)
+			}
+		}
+	}
+	a.panel.PrepareShow()
+	w.Show()
+}
+
+func (a *atoolsApp) centerWindowOn(w *mygo.Window, d mygo.Display, ww, wh int) {
 	x := d.WorkArea.X + (d.WorkArea.Width-ww)/2
 	y := d.WorkArea.Y + (d.WorkArea.Height-wh)/3
 	w.SetPosition(x, y)
-	a.panel.PrepareShow()
-	w.Show()
+	a.positioned = true
 }
 
 func (a *atoolsApp) hide() {

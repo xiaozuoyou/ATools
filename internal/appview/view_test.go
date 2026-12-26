@@ -310,3 +310,92 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 		t.Fatalf("market icon size = %.0fx%.0f, want %dx%d", marketIcon.W, marketIcon.H, tileIconSize, tileIconSize)
 	}
 }
+
+func TestWindowDragRegionsAndInteractiveExclusions(t *testing.T) {
+	dir := t.TempDir()
+	store, err := history.Open(dir, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AddText("drag test entry"); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := feature.NewRegistry()
+	reg.Register(clipboardfeature.New(store, nil))
+
+	panel := NewPanel(Options{
+		Registry:       reg,
+		InitialEnabled: []string{"clipboard"},
+	})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Blank panel background, section header area, and footer must start window drags
+	// without stealing keyboard focus or triggering system title-bar double-click zoom.
+	blankBg := ui.Point{X: PanelWidth - 40, Y: PanelHeight / 2}
+	footerPt := ui.Point{X: PanelWidth / 2, Y: PanelHeight - 12}
+	if !tt.DragRegionAt(blankBg) {
+		t.Fatal("expected blank home background to be a window drag region")
+	}
+	if !tt.DragRegionAt(footerPt) {
+		t.Fatal("expected footer bar to be a window drag region")
+	}
+	tt.ClickAt(blankBg)
+	tt.ClickCount(blankBg, 2)
+	if tt.WindowDrags() == 0 {
+		t.Fatal("expected pressing blank background to trigger WindowDrag")
+	}
+	if tt.TitleBarDoubleClicks() != 0 {
+		t.Fatalf("double-clicking blank area should not trigger TitleBarDoubleClick, got %d", tt.TitleBarDoubleClicks())
+	}
+	if !tt.Focused("万能搜索框") {
+		t.Fatal("window drag press should keep keyboard focus in search input")
+	}
+
+	// Interactive controls (search input and tool tiles) must NOT be swallowed by window drag.
+	inputBox, ok := tt.Find("万能搜索框")
+	if !ok {
+		t.Fatal("missing search input")
+	}
+	inputCenter := ui.Point{X: inputBox.X + inputBox.W/2, Y: inputBox.Y + inputBox.H/2}
+	if tt.DragRegionAt(inputCenter) {
+		t.Fatal("search input must not be a drag region")
+	}
+
+	tileBox, ok := tt.Find("剪贴板")
+	if !ok {
+		t.Fatal("missing clipboard tile")
+	}
+	tileCenter := ui.Point{X: tileBox.X + tileBox.W/2, Y: tileBox.Y + tileBox.H/2}
+	if tt.DragRegionAt(tileCenter) {
+		t.Fatal("clickable tool tile must not be a drag region")
+	}
+
+	// Clicking the tile still enters clipboard view cleanly.
+	if err := tt.Click("剪贴板"); err != nil {
+		t.Fatalf("click 剪贴板 after drag: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("剪贴板 ×") || !tt.HasText("drag test entry") {
+		t.Fatalf("expected clipboard view after click, texts=%q", tt.Texts())
+	}
+
+	// Inside a tool view, the back chip and list rows must remain interactive (not drag regions).
+	chipBox, ok := tt.Find("返回首页")
+	if !ok {
+		t.Fatal("missing back chip in clipboard view")
+	}
+	if tt.DragRegionAt(ui.Point{X: chipBox.X + chipBox.W/2, Y: chipBox.Y + chipBox.H/2}) {
+		t.Fatal("back chip must not be a drag region")
+	}
+	rowBox, ok := tt.Find("drag test entry")
+	if !ok {
+		t.Fatal("missing clipboard list row")
+	}
+	if tt.DragRegionAt(ui.Point{X: rowBox.X + rowBox.W/2, Y: rowBox.Y + rowBox.H/2}) {
+		t.Fatal("clipboard list row must not be a drag region")
+	}
+}

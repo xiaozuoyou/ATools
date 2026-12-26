@@ -82,6 +82,7 @@ func TestWindowCloseHidesAndDoubleCtrlReopensWithoutQuitting(t *testing.T) {
 	origWin := app.win
 
 	// Closing the window (e.g. close button / Cmd+W / Window.Close) must hide and reuse it, NOT destroy or quit.
+	app.win.SetPosition(120, 140)
 	app.win.Close()
 	if origWin.IsDestroyed() {
 		t.Fatal("window was destroyed on Close instead of hidden")
@@ -93,11 +94,14 @@ func TestWindowCloseHidesAndDoubleCtrlReopensWithoutQuitting(t *testing.T) {
 		t.Fatal("tray or double-Ctrl listener unexpectedly stopped after window Close")
 	}
 
-	// Double-Ctrl again reopens the reused window.
+	// Double-Ctrl again reopens the reused window and remembers dragged position on the same display.
 	fake.onToggle()
 	runOnMain(func() {})
 	if app.win != origWin || !app.win.IsVisible() {
 		t.Fatalf("expected same window to reappear on double-Ctrl (same=%v visible=%v)", app.win == origWin, app.win.IsVisible())
+	}
+	if x, y := app.win.Position(); x != 120 || y != 140 {
+		t.Fatalf("reopened position = (%d, %d), want preserved (120, 140)", x, y)
 	}
 
 	// Double-Ctrl while visible hides it cleanly.
