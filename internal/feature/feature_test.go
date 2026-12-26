@@ -1,6 +1,9 @@
 package feature
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 type stubFeature struct {
 	meta        Metadata
@@ -8,14 +11,24 @@ type stubFeature struct {
 	matchScoped func(string) []Result
 }
 
-func (s stubFeature) Meta() Metadata               { return s.meta }
-func (s stubFeature) Match(q string) []Result      { return s.matchFn(q) }
-func (s stubFeature) MatchScoped(q string) []Result { return s.matchScoped(q) }
+func (s stubFeature) Meta() Metadata { return s.meta }
+func (s stubFeature) Match(q string) []Result {
+	if s.matchFn == nil {
+		return nil
+	}
+	return s.matchFn(q)
+}
+func (s stubFeature) MatchScoped(q string) []Result {
+	if s.matchScoped == nil {
+		return nil
+	}
+	return s.matchScoped(q)
+}
 
 func TestMatchKeywordsScoresExactPrefixContains(t *testing.T) {
 	meta := Metadata{
 		ID:       "clipboard",
-		Name:     "剪贴板历史",
+		Name:     "剪贴板",
 		Keywords: []string{"clip", "cb", "jqb"},
 	}
 
@@ -33,10 +46,27 @@ func TestMatchKeywordsScoresExactPrefixContains(t *testing.T) {
 	}
 }
 
+func TestRegistryHomeToolsOrdersByRecentThenRegistration(t *testing.T) {
+	reg := NewRegistry()
+	reg.Register(stubFeature{meta: Metadata{ID: "clipboard", Name: "剪贴板"}})
+	reg.Register(stubFeature{meta: Metadata{ID: "timestamp", Name: "时间戳"}})
+	reg.Register(stubFeature{meta: Metadata{ID: "urlencode", Name: "URL"}})
+
+	tools := reg.HomeTools([]string{"urlencode", "unknown", "clipboard"})
+	var got []string
+	for _, m := range tools {
+		got = append(got, m.ID)
+	}
+	want := []string{"urlencode", "clipboard", "timestamp"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("HomeTools = %v, want %v", got, want)
+	}
+}
+
 func TestRegistrySearchRanksRootAndRoutesScoped(t *testing.T) {
 	reg := NewRegistry()
 	reg.Register(stubFeature{
-		meta: Metadata{ID: "a", Name: "Alpha"},
+		meta: Metadata{ID: "a", Name: "Alpha", Keywords: []string{"al"}},
 		matchFn: func(string) []Result {
 			return []Result{{ID: "a1", FeatureID: "a", Score: 50, Title: "low"}}
 		},
@@ -49,11 +79,14 @@ func TestRegistrySearchRanksRootAndRoutesScoped(t *testing.T) {
 		matchFn: func(string) []Result {
 			return []Result{{ID: "b1", FeatureID: "b", Score: 90, Title: "high"}}
 		},
-		matchScoped: func(string) []Result { return nil },
 	})
 
-	root := reg.Search("", "test")
-	if len(root) != 2 || root[0].ID != "b1" || root[1].ID != "a1" {
+	if empty := reg.Search("", ""); len(empty) != 0 {
+		t.Fatalf("empty root query should return nil, got %+v", empty)
+	}
+
+	root := reg.Search("", "al")
+	if len(root) != 3 || root[0].Kind != ResultEnter || root[0].FeatureID != "a" || root[1].ID != "b1" || root[2].ID != "a1" {
 		t.Fatalf("root ranking = %+v", root)
 	}
 

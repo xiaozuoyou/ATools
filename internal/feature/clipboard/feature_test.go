@@ -40,21 +40,14 @@ func TestClipboardFeatureRootEmptyAndKeywordAndScoped(t *testing.T) {
 		return nil
 	})
 
-	// Empty query shows feature entry first + recent items.
-	emptyRes := feat.Match("")
-	if len(emptyRes) != 3 {
-		t.Fatalf("empty Match len = %d, want 3", len(emptyRes))
-	}
-	if emptyRes[0].Kind != feature.ResultEnter || emptyRes[0].Title != "剪贴板历史" || emptyRes[0].Meta != "2 条" {
-		t.Fatalf("entry = %+v", emptyRes[0])
-	}
-	if emptyRes[1].Kind != feature.ResultAction || emptyRes[1].Title != "图片 · 32×24" || emptyRes[1].LoadImage == nil {
-		t.Fatalf("recent image = %+v", emptyRes[1])
+	// Empty query returns nil so home screen stays pure tool navigation.
+	if emptyRes := feat.Match(""); len(emptyRes) != 0 {
+		t.Fatalf("empty Match len = %d, want 0", len(emptyRes))
 	}
 
-	// Keyword query matches feature entry.
+	// Keyword query matches feature entry with count badge.
 	kwRes := feat.Match("jqb")
-	if len(kwRes) != 1 || kwRes[0].Kind != feature.ResultEnter {
+	if len(kwRes) != 1 || kwRes[0].Kind != feature.ResultEnter || kwRes[0].Meta != "2 条" {
 		t.Fatalf("keyword Match = %+v", kwRes)
 	}
 
@@ -70,9 +63,13 @@ func TestClipboardFeatureRootEmptyAndKeywordAndScoped(t *testing.T) {
 		t.Fatalf("wrote = %+v", wrote)
 	}
 
-	// Scoped search returns matching items without the feature entry row.
-	scoped := feat.MatchScoped("图片")
-	if len(scoped) != 1 || scoped[0].Title != "图片 · 32×24" {
-		t.Fatalf("scoped = %+v", scoped)
+	// Scoped search returns all matching clipboard items (text + image).
+	allScoped := feat.MatchScoped("")
+	if len(allScoped) != 2 || allScoped[0].Title != "图片 · 32×24" || allScoped[1].Title != "hello golang" {
+		t.Fatalf("all scoped = %+v", allScoped)
+	}
+	imgScoped := feat.MatchScoped("图片")
+	if len(imgScoped) != 1 || imgScoped[0].Title != "图片 · 32×24" {
+		t.Fatalf("image scoped = %+v", imgScoped)
 	}
 }

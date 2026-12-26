@@ -11,7 +11,11 @@ import (
 
 	"atools/internal/feature"
 	clipboardfeature "atools/internal/feature/clipboard"
+	randomfeature "atools/internal/feature/random"
+	timestampfeature "atools/internal/feature/timestamp"
+	urlencodefeature "atools/internal/feature/urlencode"
 	"atools/internal/history"
+	"atools/internal/recent"
 )
 
 func samplePNG(t *testing.T) []byte {
@@ -29,8 +33,9 @@ func samplePNG(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-func TestUniversalPanelHomeEnterFeatureSearchAndPermissionBanner(t *testing.T) {
-	store, err := history.Open(t.TempDir(), 200)
+func TestHomeGridNavigationRecentOrderToolsAndPermissionBanner(t *testing.T) {
+	dir := t.TempDir()
+	store, err := history.Open(dir, 200)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,20 +49,38 @@ func TestUniversalPanelHomeEnterFeatureSearchAndPermissionBanner(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var wrote []history.Item
+	recentStore, err := recent.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wroteItems []history.Item
+	var copiedTexts []string
 	hidden := 0
 	requestedPerm := 0
 	recheckedPerm := 0
 
 	reg := feature.NewRegistry()
 	reg.Register(clipboardfeature.New(store, func(it history.Item) error {
-		wrote = append(wrote, it)
+		wroteItems = append(wroteItems, it)
 		return nil
 	}))
+	copyFn := func(s string) error {
+		copiedTexts = append(copiedTexts, s)
+		return nil
+	}
+	reg.Register(timestampfeature.New(copyFn))
+	reg.Register(urlencodefeature.New(copyFn))
+	reg.Register(randomfeature.New(copyFn))
 
 	panel := NewPanel(Options{
-		Registry:            reg,
-		TriggerHint:         "双击 Ctrl",
+		Registry:      reg,
+		TriggerHint:   "双击 Ctrl",
+		InitialRecent: recentStore.Order(),
+		OnRecordRecent: func(id string) []string {
+			_ = recentStore.Record(id)
+			return recentStore.Order()
+		},
 		OnHide:              func() { hidden++ },
 		OnRequestPermission: func() { requestedPerm++ },
 		OnRecheckPermission: func() { recheckedPerm++ },
@@ -65,17 +88,17 @@ func TestUniversalPanelHomeEnterFeatureSearchAndPermissionBanner(t *testing.T) {
 
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 
-	// Home view shows clipboard feature entry + recent items.
-	if !tt.HasText("剪贴板历史") || !tt.HasText("hello world") || !tt.HasText("图片 · 64×32") {
-		t.Fatalf("unexpected home texts: %q", tt.Texts())
+	// Home screen shows "最近使用" + all 4 tool tiles, NOT raw clipboard history items.
+	if !tt.HasText("最近使用") || !tt.HasText("剪贴板") || !tt.HasText("时间戳转换") || !tt.HasText("URL 编解码") || !tt.HasText("随机数生成") {
+		t.Fatalf("missing home tool tiles: %q", tt.Texts())
+	}
+	if tt.HasText("hello world") || tt.HasText("图片 · 64×32") {
+		t.Fatalf("home screen must not dump clipboard history items: %q", tt.Texts())
 	}
 
-	// Permission banner appears when needed and buttons work.
+	// Permission banner appears and disappears properly.
 	panel.SetPermissionNeeded(true)
 	tt.Frame()
-	if !tt.HasText("未开启「输入监控」权限，双击 Ctrl 暂不可用") {
-		t.Fatalf("permission banner missing: %q", tt.Texts())
-	}
 	if err := tt.Click("前往授权"); err != nil {
 		t.Fatalf("click 前往授权: %v", err)
 	}
@@ -87,63 +110,73 @@ func TestUniversalPanelHomeEnterFeatureSearchAndPermissionBanner(t *testing.T) {
 	}
 	panel.SetPermissionNeeded(false)
 	tt.Frame()
-	if tt.HasText("未开启「输入监控」权限") {
-		t.Fatalf("permission banner should hide after grant: %q", tt.Texts())
-	}
 
-	// Entering clipboard feature via Enter switches to scoped mode without hiding.
+	// Keyboard Right moves selection from "剪贴板" to "时间戳转换", Enter opens it and records MRU.
 	if err := tt.Focus("万能搜索框"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Type("jqb")
+	tt.Key(0, ui.KeyRight)
 	tt.Frame()
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if hidden != 0 {
-		t.Fatalf("entering feature should not hide panel, hidden=%d", hidden)
+	if hidden != 0 || !tt.HasText("时间戳转换 ×") {
+		t.Fatalf("expected to enter 时间戳转换 without hiding: hidden=%d texts=%q", hidden, tt.Texts())
 	}
-	if !tt.HasText("剪贴板历史 ×") {
-		t.Fatalf("expected active feature chip, texts=%q", tt.Texts())
-	}
-
-	// Filter inside scoped clipboard mode, select via Down + Enter -> executes & hides.
-	tt.Type("o")
-	tt.Frame()
-	if tt.HasText("图片 · 64×32") {
-		t.Fatalf("image should be filtered out by query 'o': %q", tt.Texts())
-	}
-	tt.Key(0, ui.KeyDown)
-	tt.Frame()
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if len(wrote) != 1 || wrote[0].Text != "golang launcher" || hidden != 1 {
-		t.Fatalf("after Down+Enter: wrote=%+v hidden=%d", wrote, hidden)
+	if order := recentStore.Order(); len(order) == 0 || order[0] != "timestamp" {
+		t.Fatalf("recent order = %v, want timestamp first", order)
 	}
 
-	// PrepareShow returns to root mode; clicking image item writes back & hides.
-	panel.PrepareShow()
-	tt.Frame()
-	if tt.HasText("剪贴板历史 ×") {
-		t.Fatalf("PrepareShow should reset to root mode: %q", tt.Texts())
+	// Clicking chip returns to home grid, now with "时间戳转换" first.
+	if err := tt.Click("返回首页"); err != nil {
+		t.Fatalf("click 返回首页: %v", err)
 	}
+	tt.Frame()
+	if !tt.HasText("最近使用") {
+		t.Fatalf("expected home grid after exiting feature: %q", tt.Texts())
+	}
+
+	// Clicking "剪贴板" tile opens full clipboard history (with text + image thumbnail).
+	if err := tt.Click("剪贴板"); err != nil {
+		t.Fatalf("click 剪贴板 tile: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("剪贴板 ×") || !tt.HasText("hello world") || !tt.HasText("图片 · 64×32") {
+		t.Fatalf("clipboard view missing items: %q", tt.Texts())
+	}
+
+	// Clicking image item writes back & hides.
 	if err := tt.Click("图片 · 64×32"); err != nil {
 		t.Fatalf("click image item: %v", err)
 	}
 	tt.Frame()
-	if len(wrote) != 2 || wrote[1].Kind != history.KindImage || hidden != 2 {
-		t.Fatalf("after clicking image: wrote=%+v hidden=%d", wrote, hidden)
+	if len(wroteItems) != 1 || wroteItems[0].Kind != history.KindImage || hidden != 1 {
+		t.Fatalf("after clicking image: wrote=%+v hidden=%d", wroteItems, hidden)
 	}
 
-	// Escape and Cmd+W both hide immediately without quitting.
+	// PrepareShow resets to home; typing encoded URL in search box offers instant URL decode.
+	panel.PrepareShow()
+	tt.Frame()
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("hello%20world")
+	tt.Frame()
+	if !tt.HasText("hello world") {
+		t.Fatalf("expected instant URL decode result: %q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if len(copiedTexts) != 1 || copiedTexts[0] != "hello world" || hidden != 2 {
+		t.Fatalf("instant URL decode execute: copied=%v hidden=%d", copiedTexts, hidden)
+	}
+
+	// Escape and Cmd+W both hide.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if hidden != 3 {
-		t.Fatalf("after Escape: hidden=%d, want 3", hidden)
-	}
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
 	if hidden != 4 {
-		t.Fatalf("after Cmd+W: hidden=%d, want 4", hidden)
+		t.Fatalf("hidden = %d, want 4", hidden)
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

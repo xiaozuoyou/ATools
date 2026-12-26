@@ -10,22 +10,31 @@ import (
 type ResultKind string
 
 const (
-	// ResultEnter switches the universal input box into the feature's scoped mode.
+	// ResultEnter switches the universal input box into the feature's dedicated tool view.
 	ResultEnter ResultKind = "enter"
 	// ResultAction runs the result's Execute callback and hides the launcher.
 	ResultAction ResultKind = "action"
 )
 
-// Metadata describes a registered ATools feature.
+// Metadata describes a registered ATools mini-tool.
 type Metadata struct {
 	ID          string
 	Name        string
 	Keywords    []string
 	Placeholder string
 	IconSVG     []byte
+	Color       string // Hex color for the rounded tool icon badge, e.g. "#3B82F6"
 }
 
-// Result is one candidate row displayed by the universal launcher.
+// Equal compares Metadata by rendered identity and display properties.
+func (m Metadata) Equal(other Metadata) bool {
+	return m.ID == other.ID &&
+		m.Name == other.Name &&
+		m.Placeholder == other.Placeholder &&
+		m.Color == other.Color
+}
+
+// Result is one candidate row displayed by the launcher list (root search or scoped tool view).
 type Result struct {
 	ID        string
 	FeatureID string
@@ -34,6 +43,7 @@ type Result struct {
 	Subtitle  string
 	Meta      string
 	IconSVG   []byte
+	IconColor string
 	ImageKey  string
 	LoadImage func() ([]byte, error)
 	Score     int
@@ -48,18 +58,19 @@ func (r Result) Equal(other Result) bool {
 		r.Title == other.Title &&
 		r.Subtitle == other.Subtitle &&
 		r.Meta == other.Meta &&
+		r.IconColor == other.IconColor &&
 		r.ImageKey == other.ImageKey &&
 		r.Score == other.Score
 }
 
-// Feature is the unified extension interface for all ATools capabilities
-// (clipboard history now; translation, timestamp, image compression, random
-// generation, etc. in future releases).
+// Feature is the unified extension interface for all ATools capabilities.
 type Feature interface {
 	Meta() Metadata
-	// Match produces results for root-level universal search (including empty query).
+	// Match produces instant candidate results for non-empty root search queries.
+	// Features do NOT need to return their own keyword entry unless adding custom
+	// metadata; Registry automatically matches feature names/keywords as well.
 	Match(query string) []Result
-	// MatchScoped produces results when the user has entered this feature's mode.
+	// MatchScoped produces results when the user has entered this feature's view.
 	MatchScoped(query string) []Result
 }
 
@@ -94,7 +105,21 @@ func MatchKeywords(meta Metadata, query string) (int, bool) {
 	return best, best > 0
 }
 
-// Registry manages registered features and dispatches root/scoped queries.
+// EnterResult builds a standard ResultEnter row for a feature.
+func EnterResult(meta Metadata, metaText string, score int) Result {
+	return Result{
+		ID:        "feature:" + meta.ID,
+		FeatureID: meta.ID,
+		Kind:      ResultEnter,
+		Title:     meta.Name,
+		Meta:      metaText,
+		IconSVG:   meta.IconSVG,
+		IconColor: meta.Color,
+		Score:     score,
+	}
+}
+
+// Registry manages registered features, MRU ordering, and root/scoped search.
 type Registry struct {
 	features []Feature
 	byID     map[string]Feature
@@ -131,7 +156,31 @@ func (r *Registry) All() []Feature {
 	return slices.Clone(r.features)
 }
 
-// Search queries either a single scoped feature or all registered features.
+// HomeTools returns all registered tools ordered by recentIDs (MRU first),
+// followed by any remaining tools in registration order.
+func (r *Registry) HomeTools(recentIDs []string) []Metadata {
+	out := make([]Metadata, 0, len(r.features))
+	added := make(map[string]struct{}, len(r.features))
+
+	for _, id := range recentIDs {
+		if f, ok := r.byID[id]; ok {
+			if _, seen := added[id]; !seen {
+				added[id] = struct{}{}
+				out = append(out, f.Meta())
+			}
+		}
+	}
+	for _, f := range r.features {
+		meta := f.Meta()
+		if _, seen := added[meta.ID]; !seen {
+			added[meta.ID] = struct{}{}
+			out = append(out, meta)
+		}
+	}
+	return out
+}
+
+// Search queries either a single scoped feature or all registered features for a root query.
 func (r *Registry) Search(activeFeatureID, query string) []Result {
 	if activeFeatureID != "" {
 		f, ok := r.byID[activeFeatureID]
@@ -141,9 +190,24 @@ func (r *Registry) Search(activeFeatureID, query string) []Result {
 		return f.MatchScoped(query)
 	}
 
+	trimmed := strings.TrimSpace(query)
+	if trimmed == "" {
+		return nil
+	}
+
 	var all []Result
 	for _, f := range r.features {
-		all = append(all, f.Match(query)...)
+		meta := f.Meta()
+		matches := f.Match(trimmed)
+		hasEntry := slices.ContainsFunc(matches, func(res Result) bool {
+			return res.Kind == ResultEnter && res.FeatureID == meta.ID
+		})
+		if !hasEntry {
+			if score, ok := MatchKeywords(meta, trimmed); ok {
+				all = append(all, EnterResult(meta, "功能", score+50))
+			}
+		}
+		all = append(all, matches...)
 	}
 	slices.SortStableFunc(all, func(a, b Result) int {
 		return cmp.Compare(b.Score, a.Score)

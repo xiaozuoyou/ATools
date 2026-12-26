@@ -24,8 +24,12 @@ import (
 	"atools/internal/config"
 	"atools/internal/feature"
 	clipboardfeature "atools/internal/feature/clipboard"
+	randomfeature "atools/internal/feature/random"
+	timestampfeature "atools/internal/feature/timestamp"
+	urlencodefeature "atools/internal/feature/urlencode"
 	"atools/internal/history"
 	"atools/internal/hotkey"
+	"atools/internal/recent"
 	"atools/internal/version"
 )
 
@@ -41,6 +45,7 @@ type atoolsApp struct {
 	dataDir     string
 	cfg         config.Config
 	store       *history.Store
+	recentStore *recent.Store
 	coord       *clipboard.Coordinator
 	registry    *feature.Registry
 	panel       *appview.Panel
@@ -116,12 +121,28 @@ func (a *atoolsApp) ready() {
 	}
 	a.store = store
 
+	recentStore, err := recent.Open(dataDir)
+	if err != nil {
+		log.Printf("open recent store: %v", err)
+	}
+	a.recentStore = recentStore
+
 	a.registry = feature.NewRegistry()
 	a.registry.Register(clipboardfeature.New(store, a.selectClipboardItem))
+	a.registry.Register(timestampfeature.New(a.copyToolText))
+	a.registry.Register(urlencodefeature.New(a.copyToolText))
+	a.registry.Register(randomfeature.New(a.copyToolText))
+
+	var initialRecent []string
+	if a.recentStore != nil {
+		initialRecent = a.recentStore.Order()
+	}
 
 	a.panel = appview.NewPanel(appview.Options{
 		Registry:            a.registry,
 		TriggerHint:         "双击 Ctrl",
+		InitialRecent:       initialRecent,
+		OnRecordRecent:      a.recordRecentFeature,
 		OnHide:              a.hide,
 		OnQuit:              mygo.App.Quit,
 		OnRequestPermission: a.requestInputPermission,
@@ -324,6 +345,25 @@ func (a *atoolsApp) selectClipboardItem(item history.Item) error {
 		return err
 	}
 	return nil
+}
+
+func (a *atoolsApp) copyToolText(text string) error {
+	mygo.Clipboard.WriteText(text)
+	if err := mygo.Clipboard.Flush(); err != nil && !errors.Is(err, mygo.ErrClipboardPersistence) {
+		log.Printf("flush clipboard text: %v", err)
+		return err
+	}
+	return nil
+}
+
+func (a *atoolsApp) recordRecentFeature(featureID string) []string {
+	if a.recentStore == nil {
+		return nil
+	}
+	if err := a.recentStore.Record(featureID); err != nil {
+		log.Printf("record recent feature %s: %v", featureID, err)
+	}
+	return a.recentStore.Order()
 }
 
 func (a *atoolsApp) show() {

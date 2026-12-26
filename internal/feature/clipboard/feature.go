@@ -11,8 +11,8 @@ import (
 
 const (
 	FeatureID         = "clipboard"
-	defaultRecentCap  = 6
-	defaultRootSearch = 20
+	accentColor       = "#3B82F6"
+	defaultRootSearch = 12
 )
 
 var clipboardIconSVG = []byte(
@@ -23,12 +23,11 @@ var textItemIconSVG = []byte(
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>`,
 )
 
-// Feature exposes clipboard history as a pluggable ATools feature.
+// Feature exposes clipboard history as a pluggable ATools mini-tool.
 type Feature struct {
 	store     *history.Store
 	writeBack func(history.Item) error
 	now       func() time.Time
-	recentCap int
 }
 
 // New creates the clipboard history feature backed by store.
@@ -37,40 +36,39 @@ func New(store *history.Store, writeBack func(history.Item) error) *Feature {
 		store:     store,
 		writeBack: writeBack,
 		now:       time.Now,
-		recentCap: defaultRecentCap,
 	}
 }
 
-// Meta describes the clipboard history feature.
+// Meta describes the clipboard history tool.
 func (f *Feature) Meta() feature.Metadata {
 	return feature.Metadata{
 		ID:          FeatureID,
-		Name:        "剪贴板历史",
+		Name:        "剪贴板",
 		Keywords:    []string{"剪贴板", "剪贴板历史", "历史", "复制", "clipboard", "clip", "cb", "jqb"},
 		Placeholder: "搜索剪贴板历史…",
 		IconSVG:     clipboardIconSVG,
+		Color:       accentColor,
 	}
 }
 
-// Match returns the clipboard feature entry and recent/matching items for root search.
+// Match returns tool entry + matching clipboard records for non-empty root queries.
+// Empty query returns nil so the home screen stays a clean tool-navigation grid.
 func (f *Feature) Match(query string) []feature.Result {
-	items := f.store.Items()
 	trimmed := strings.TrimSpace(query)
-	meta := f.Meta()
-
 	if trimmed == "" {
-		out := make([]feature.Result, 0, 1+min(len(items), f.recentCap))
-		out = append(out, f.entryResult(len(items), 200))
-		limit := min(len(items), f.recentCap)
-		for _, it := range items[:limit] {
-			out = append(out, f.itemResult(it, "剪贴板", 50))
-		}
-		return out
+		return nil
 	}
 
+	items := f.store.Items()
+	meta := f.Meta()
 	var out []feature.Result
+
 	if score, ok := feature.MatchKeywords(meta, trimmed); ok {
-		out = append(out, f.entryResult(len(items), score+50))
+		metaText := "暂无记录"
+		if len(items) > 0 {
+			metaText = fmt.Sprintf("%d 条", len(items))
+		}
+		out = append(out, feature.EnterResult(meta, metaText, score+60))
 	}
 
 	filtered := history.Filter(items, trimmed)
@@ -81,7 +79,7 @@ func (f *Feature) Match(query string) []feature.Result {
 	return out
 }
 
-// MatchScoped returns all matching clipboard items when inside the clipboard feature view.
+// MatchScoped returns all matching clipboard items inside the clipboard tool view.
 func (f *Feature) MatchScoped(query string) []feature.Result {
 	filtered := history.Filter(f.store.Items(), query)
 	out := make([]feature.Result, 0, len(filtered))
@@ -89,22 +87,6 @@ func (f *Feature) MatchScoped(query string) []feature.Result {
 		out = append(out, f.itemResult(it, "", 50))
 	}
 	return out
-}
-
-func (f *Feature) entryResult(total, score int) feature.Result {
-	metaText := "暂无记录"
-	if total > 0 {
-		metaText = fmt.Sprintf("%d 条", total)
-	}
-	return feature.Result{
-		ID:        "feature:" + FeatureID,
-		FeatureID: FeatureID,
-		Kind:      feature.ResultEnter,
-		Title:     "剪贴板历史",
-		Meta:      metaText,
-		IconSVG:   clipboardIconSVG,
-		Score:     score,
-	}
 }
 
 func (f *Feature) itemResult(item history.Item, subtitle string, score int) feature.Result {
