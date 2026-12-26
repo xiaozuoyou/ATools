@@ -14,7 +14,9 @@ const (
 	PanelWidth  = 680
 	PanelHeight = 460
 
-	homeCols = 6
+	homeCols     = 7
+	tileWidth    = 76
+	tileIconSize = 42
 
 	thumbWidth  = 56
 	thumbHeight = 36
@@ -186,48 +188,42 @@ var (
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
-	// Home tool-navigation grid styles (uTools style)
-	homeSectionStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12, 16), s.Gap(10))
+	// Home tool-navigation grid styles (compact uTools proportions: 42pt icon, 7 tiles/row)
+	homeSectionStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 16), s.Gap(8))
 	sectionTitle     = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4))
-	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(12), s.Width(s.Fill))
+	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(8), s.Width(s.Fill))
 	tileBaseStyle    = s.Of(
-		s.Width(96),
-		s.Padding(12, 8),
-		s.Gap(8),
+		s.Width(tileWidth),
+		s.Padding(8, 4),
+		s.Gap(6),
 		s.Align(s.Center),
-		s.Justify(s.Center),
-		s.Radius(12),
-		s.BorderWidth(1.5),
-		s.BorderColor(s.Transparent),
+		s.Radius(10),
 		s.Background(s.Transparent),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Hover(s.Background(s.Palette.SurfaceHover.Alpha(0.65))),
 	)
 	tileSelectedStyle = s.Of(
-		s.Width(96),
-		s.Padding(12, 8),
-		s.Gap(8),
+		s.Width(tileWidth),
+		s.Padding(8, 4),
+		s.Gap(6),
 		s.Align(s.Center),
-		s.Justify(s.Center),
-		s.Radius(12),
-		s.BorderWidth(1.5),
-		s.BorderColor(s.Palette.Accent.Alpha(0.55)),
-		s.Background(s.Palette.Accent.Alpha(0.14)),
+		s.Radius(10),
+		s.Background(s.Palette.SurfaceHover),
 	)
 	tileIconBase = s.Of(
-		s.Width(52),
-		s.Height(52),
-		s.Radius(14),
+		s.Width(tileIconSize),
+		s.Height(tileIconSize),
+		s.Radius(11),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	tileGlyphStyle = s.Of(s.FontSize(26), s.TextColor(s.RGB(255, 255, 255)))
-	tileNameStyle  = s.Of(s.FontSize(12), s.SingleLine(true), s.TextAlign(s.Center), s.Width(s.Fill))
+	tileGlyphStyle = s.Of(s.FontSize(21), s.TextColor(s.RGB(255, 255, 255)))
+	tileNameStyle  = s.Of(s.FontSize(11), s.MaxLines(2), s.TextAlign(s.Center), s.Width(s.Fill))
 
-	// Plugin Market styles
+	// Plugin Market styles (unified 42pt icon sizing)
 	marketRowBase = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(10, 14),
+		s.Padding(8, 12),
 		s.Gap(12),
 		s.Align(s.Center),
 		s.Radius(10),
@@ -236,7 +232,7 @@ var (
 	)
 	marketRowSelected = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(10, 14),
+		s.Padding(8, 12),
 		s.Gap(12),
 		s.Align(s.Center),
 		s.Radius(10),
@@ -244,14 +240,14 @@ var (
 		s.Background(s.Palette.SurfaceHover),
 	)
 	marketIconBox = s.Of(
-		s.Width(40),
-		s.Height(40),
+		s.Width(tileIconSize),
+		s.Height(tileIconSize),
 		s.NoShrink(true),
-		s.Radius(10),
+		s.Radius(11),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 	)
-	marketGlyphStyle   = s.Of(s.FontSize(20), s.TextColor(s.RGB(255, 255, 255)))
+	marketGlyphStyle   = s.Of(s.FontSize(21), s.TextColor(s.RGB(255, 255, 255)))
 	marketHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8))
 	marketTitleStyle   = s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true))
 	marketVersionStyle = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
@@ -599,6 +595,7 @@ func (p *Panel) renderToolTile(meta feature.Metadata) {
 		}).
 		Children(func() {
 			ui.Box().
+				Label(meta.Name + "图标").
 				Style(tileIconBase, s.Background(badgeColor(meta.Color))).
 				Children(func() {
 					if svg := p.svgOf(meta.IconSVG); svg != nil {
@@ -619,6 +616,7 @@ func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
 		})).
 		Children(func() {
 			ui.Box().
+				Label(entry.Meta.Name + "市场图标").
 				Style(marketIconBox, s.Background(badgeColor(entry.Meta.Color))).
 				Children(func() {
 					if svg := p.svgOf(entry.Meta.IconSVG); svg != nil {

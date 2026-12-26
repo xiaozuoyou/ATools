@@ -239,3 +239,74 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 		t.Errorf("static effects: %v", st)
 	}
 }
+
+type layoutStubFeature struct {
+	meta feature.Metadata
+}
+
+func (f layoutStubFeature) Meta() feature.Metadata          { return f.meta }
+func (f layoutStubFeature) Match(string) []feature.Result   { return nil }
+func (f layoutStubFeature) MatchScoped(string) []feature.Result { return nil }
+
+func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
+	reg := feature.NewRegistry()
+	names := []string{"剪贴板", "时间戳转换", "URL 编解码", "随机数生成", "工具五", "工具六"}
+	enabled := make([]string, 0, len(names))
+	for i, name := range names {
+		id := string(rune('a' + i))
+		enabled = append(enabled, id)
+		reg.Register(layoutStubFeature{meta: feature.Metadata{
+			ID:          id,
+			Name:        name,
+			Description: "测试工具",
+			Version:     "v26.1227.1",
+			Color:       "#3B82F6",
+		}})
+	}
+
+	panel := NewPanel(Options{
+		Registry:       reg,
+		InitialEnabled: enabled,
+	})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+
+	// Plugin Market + 6 enabled tools = 7 tiles must all fit on ONE horizontal row.
+	firstTile, ok := tt.Find("插件市场")
+	if !ok {
+		t.Fatal("missing 插件市场 tile")
+	}
+	if firstTile.W < 70 || firstTile.W > 80 {
+		t.Fatalf("tile width = %.1f, want compact ~76 DIP", firstTile.W)
+	}
+	for _, name := range names {
+		box, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("missing tile %q", name)
+		}
+		if box.Y != firstTile.Y {
+			t.Fatalf("tile %q wrapped onto another row (y=%.1f vs first y=%.1f); expected 7 tiles on one row", name, box.Y, firstTile.Y)
+		}
+	}
+
+	// Home icon box must be 42x42 DIP (within 40-44pt target).
+	iconBox, ok := tt.Find("剪贴板图标")
+	if !ok {
+		t.Fatal("missing home icon box")
+	}
+	if iconBox.W != tileIconSize || iconBox.H != tileIconSize {
+		t.Fatalf("home icon size = %.0fx%.0f, want %dx%d", iconBox.W, iconBox.H, tileIconSize, tileIconSize)
+	}
+
+	// Plugin Market icon box must match the same 42x42 DIP size.
+	if err := tt.Click("插件市场"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	marketIcon, ok := tt.Find("剪贴板市场图标")
+	if !ok {
+		t.Fatal("missing market icon box")
+	}
+	if marketIcon.W != tileIconSize || marketIcon.H != tileIconSize {
+		t.Fatalf("market icon size = %.0fx%.0f, want %dx%d", marketIcon.W, marketIcon.H, tileIconSize, tileIconSize)
+	}
+}
