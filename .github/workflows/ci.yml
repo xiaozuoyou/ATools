@@ -35,6 +35,9 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Check VERSION
+        run: CGO_ENABLED=0 go run ./cmd/bumpversion -check
+
       - name: Vet (go vet)
         run: CGO_ENABLED=0 go vet ./...
 
@@ -47,9 +50,21 @@ jobs:
       - name: Test (-race)
         run: go test -race -count=1 ./...
 
-      - name: Build binary
-        run: CGO_ENABLED=0 go build -o build/atools .
+      - name: Build binary and verify version
+        run: |
+          make build
+          expected="ATools $(tr -d ' \t\r\n' < VERSION)"
+          actual="$(./build/atools -version)"
+          echo "Binary version: $actual"
+          test "$actual" = "$expected"
 
-      - name: Package macOS app
+      - name: Package macOS app and verify Info.plist version
         if: runner.os == 'macOS'
-        run: CGO_ENABLED=0 go tool mygo build -skip-dmg
+        run: |
+          make build-app
+          expected="$(tr -d ' \t\r\n' < VERSION | sed 's/^v//')"
+          short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/darwin-arm64/ATools.app/Contents/Info.plist)"
+          bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' build/darwin-arm64/ATools.app/Contents/Info.plist)"
+          echo "App bundle versions: short=$short bundle=$bundle"
+          test "$short" = "$expected"
+          test "$bundle" = "$expected"

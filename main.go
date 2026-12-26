@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -24,6 +26,7 @@ import (
 	clipboardfeature "atools/internal/feature/clipboard"
 	"atools/internal/history"
 	"atools/internal/hotkey"
+	"atools/internal/version"
 )
 
 const appName = "ATools"
@@ -48,6 +51,13 @@ type atoolsApp struct {
 }
 
 func main() {
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Printf("%s %s\n", appName, version.Current)
+		return
+	}
+
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -376,6 +386,10 @@ func (a *atoolsApp) refreshTrayMenu() {
 			},
 		},
 		mygo.Separator(),
+		&mygo.MenuItem{
+			Label:    fmt.Sprintf("%s %s", appName, version.Current),
+			Disabled: true,
+		},
 		&mygo.MenuItem{Label: "退出 ATools", Role: mygo.RoleQuit},
 	)
 

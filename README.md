@@ -59,26 +59,66 @@ macOS 限制后台应用全局监听按键事件，因此 ATools 使用只读 `C
 ### 测试与静态检查
 
 ```bash
-CGO_ENABLED=0 go vet ./...
-CGO_ENABLED=0 go tool mygo vet .
-CGO_ENABLED=0 go test -count=1 ./...
-go test -race -count=1 ./...
+make vet
+make test
 ```
 
 ### 运行与打包
+
+所有构建命令均以根目录 `VERSION` 文件为单一版本来源，自动注入到程序内版本号、macOS `Info.plist`（`CFBundleShortVersionString` / `CFBundleVersion`）及安装包文件名：
 
 ```bash
 # 本地直接运行
 CGO_ENABLED=0 go run .
 
-# 构建纯 Go 单二进制
-CGO_ENABLED=0 go build -o build/atools .
+# 查看二进制版本
+make build && ./build/atools -version
 
 # 打包 macOS .app（输出至 build/darwin-arm64/ATools.app）
-CGO_ENABLED=0 go tool mygo build -skip-dmg
+make build-app
 
 # 打包 macOS .app 与 .dmg
-CGO_ENABLED=0 go tool mygo build
+make build-dmg
+```
+
+## 版本管理与发版（CalVer）
+
+本项目采用日期版本号（CalVer），格式为 `vYY.MMDD.R`（例如 `v26.1225.1`）：
+
+- `YY`：两位年份（如 `26` 表示 2026 年）
+- `MMDD`：四位月日（如 `1225` 表示 12 月 25 日）
+- `R`：当日发布序号，从 `1` 开始递增（同一天再次发版递增为 `2`、`3`…；跨天自动归回 `1`）
+
+### 单一版本来源与升级方式
+
+- 仓库根目录的 `VERSION` 是唯一版本来源（`mygo.json` 不再手写版本号）：
+  - Go 代码通过 `//go:embed VERSION` 与 `-ldflags` 自动获取版本号（`ATools -version` 与托盘菜单均读取此值）。
+  - `make build-app` / `make build-dmg` 通过 `mygo build -version $(cat VERSION)` 自动将去掉前缀 `v` 的版本号（如 `26.1227.1`）写入 `Info.plist` 与 `.dmg` 名称。
+- 升级版本号：
+
+```bash
+# 查看当前版本
+make version
+
+# 按当天日期自动升级到下一个序号版本并写回 VERSION
+make bump-version
+
+# 预览下一个版本（不写入文件）
+go run ./cmd/bumpversion -dry-run
+```
+
+### 发版步骤
+
+1. 运行 `make bump-version` 更新 `VERSION`（按需检查 `git diff VERSION`）。
+2. 运行 `make vet && make test && make build-app`（或 `make build-dmg`）完成验证与打包。
+3. 提交变更并按 `VERSION` 打 tag，确认无误后推送代码与新 tag：
+
+```bash
+VER=$(cat VERSION)
+git add VERSION
+git commit -m "发布: ${VER}"
+git tag "${VER}"
+git push origin main "${VER}"
 ```
 
 ## 扩展新功能
