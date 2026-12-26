@@ -8,49 +8,32 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
+	"atools/internal/theme"
 )
 
 var _ feature.CustomViewFeature = (*Feature)(nil)
 
 var (
-	tsCardBg     = s.LightDark(s.Hex("#F7F8FA"), s.Hex("#23262D"))
-	tsCardBorder = s.LightDark(s.Hex("#E5E8EE"), s.Hex("#343844"))
-	tsResultBg   = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#1B1E24"))
-
 	tsPanelStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
-		s.Padding(14, 18),
-		s.Gap(10),
+		s.Padding(theme.Space2XL, theme.Space4XL),
+		s.Gap(theme.SpaceLG),
 		s.Overflow(s.Scroll),
 	)
 	tsTopBarStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.SpaceBetween),
-		s.Gap(10),
+		s.Gap(theme.SpaceLG),
 		s.Width(s.Fill),
-	)
-	tsCardStyle = s.Of(
-		s.Width(s.Fill),
-		s.Padding(10, 14),
-		s.Gap(8),
-		s.Radius(10),
-		s.Background(tsCardBg),
-		s.BorderWidth(1),
-		s.BorderColor(tsCardBorder),
 	)
 	tsLiveCardStyle = s.Of(
+		theme.CardStyle,
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.SpaceBetween),
-		s.Width(s.Fill),
-		s.Padding(10, 14),
-		s.Gap(12),
-		s.Radius(10),
-		s.Background(tsCardBg),
-		s.BorderWidth(1),
-		s.BorderColor(tsCardBorder),
+		s.Gap(theme.SpaceXL),
 	)
 	tsCardHeaderStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -61,29 +44,18 @@ var (
 	tsRowStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Gap(8),
+		s.Gap(theme.SpaceMD),
 		s.Width(s.Fill),
 	)
 	tsLiveColStyle   = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
-	tsLiveValueStyle = s.Of(s.FontSize(20), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.SingleLine(true))
-	tsLiveSubStyle   = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	tsTitleStyle     = s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+	tsLiveValueStyle = s.Of(s.FontSize(theme.FontSizeDisplay), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(theme.TextPrimary), s.SingleLine(true))
+	tsLiveSubStyle   = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextMuted), s.SingleLine(true))
+	tsTitleStyle     = s.Of(s.FontSize(theme.FontSizeSub), s.FontWeight(s.Medium), s.TextColor(theme.TextMuted))
 	tsInputGrowStyle = s.Of(s.Grow(1), s.MinWidth(0), s.FontFeatures("tnum"))
-	tsResultBoxStyle = s.Of(
-		s.Grow(1),
-		s.MinWidth(0),
-		s.Padding(6, 10),
-		s.Radius(6),
-		s.Background(tsResultBg),
-		s.BorderWidth(1),
-		s.BorderColor(tsCardBorder),
-	)
-	tsResultValueStyle = s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.SingleLine(true))
-	tsResultErrorStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	tsActionsStyle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true))
+	tsResultValueStyle = s.Of(s.FontSize(theme.FontSizeControl), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.TextColor(theme.TextPrimary), s.SingleLine(true))
+	tsResultErrorStyle = s.Of(s.FontSize(theme.FontSizeControl), s.TextColor(theme.TextMuted), s.SingleLine(true))
+	tsActionsStyle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceMD), s.NoShrink(true))
 	tsSelectStyle      = s.Of(s.Width(176))
-	tsMiniBtnStyle     = s.Of(s.Height(26), s.Padding(0, 10), s.Radius(6), s.FontSize(12))
-	tsActionBtnStyle   = s.Of(s.Height(28), s.MinWidth(64), s.Padding(0, 12), s.Radius(6), s.FontSize(12.5))
 )
 
 // RenderView renders the interactive Unix timestamp <-> datetime converter panel.
@@ -238,35 +210,35 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return "继续"
 					}
 					return "暂停"
-				}).Label("暂停或继续").Style(tsActionBtnStyle).OnClick(func() {
+				}).Label("暂停或继续").Style(theme.ButtonSecondaryRegularStyle).OnClick(func() {
 					next := !paused.Peek()
 					paused.Set(next)
 					if !next {
 						liveNow.Set(f.now())
 					}
 				})
-				ui.PrimaryButton(func() string {
+				ui.Button(func() string {
 					if copiedTag.Get() == "now" {
 						return "已复制"
 					}
 					return "复制"
-				}).Label("复制当前时间戳").Style(tsActionBtnStyle).OnClick(func() {
+				}).Label("复制当前时间戳").Style(theme.ButtonPrimaryRegularStyle).OnClick(func() {
 					copyWithFeedback("now", liveTimestamp.Peek())
 				})
 			})
 		})
 
 		// Timestamp -> Datetime card
-		ui.Column().Style(tsCardStyle).Children(func() {
+		ui.Column().Style(theme.CardStyle).Children(func() {
 			ui.Row().Style(tsCardHeaderStyle).Children(func() {
 				ui.Text("时间戳 → 日期").Style(tsTitleStyle)
-				ui.Button("填入当前").Style(tsMiniBtnStyle).OnClick(func() {
+				ui.Button("填入当前").Style(theme.ButtonSecondaryCompactStyle).OnClick(func() {
 					tsInput.Set(FormatTimestamp(f.now(), Unit(unitIdx.Peek())))
 				})
 			})
 			ui.Row().Style(tsRowStyle).Children(func() {
 				ui.TextInput(tsInput).Placeholder("输入 Unix 时间戳…").Label("时间戳输入").Style(tsInputGrowStyle)
-				ui.Box().Style(tsResultBoxStyle).Children(func() {
+				ui.Box().Style(theme.ResultFieldStyle).Children(func() {
 					ui.Text(func() string {
 						if v := tsToDate.Get(); v != "" {
 							return v
@@ -287,24 +259,24 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return "已复制"
 					}
 					return "复制"
-				}).Label("复制日期结果").Style(tsActionBtnStyle).Disabled(func() bool { return tsToDate.Get() == "" }).OnClick(func() {
+				}).Label("复制日期结果").Style(theme.ButtonSecondaryRegularStyle).Disabled(func() bool { return tsToDate.Get() == "" }).OnClick(func() {
 					copyWithFeedback("date", tsToDate.Peek())
 				})
 			})
 		})
 
 		// Datetime -> Timestamp card
-		ui.Column().Style(tsCardStyle).Children(func() {
+		ui.Column().Style(theme.CardStyle).Children(func() {
 			ui.Row().Style(tsCardHeaderStyle).Children(func() {
 				ui.Text("日期 → 时间戳").Style(tsTitleStyle)
-				ui.Button("设为现在").Style(tsMiniBtnStyle).OnClick(func() {
+				ui.Button("设为现在").Style(theme.ButtonSecondaryCompactStyle).OnClick(func() {
 					loc := LoadTimezone(tzKey.Peek(), f.location())
 					dateInput.Set(FormatDateTimeForUnit(f.now(), loc, Unit(unitIdx.Peek())))
 				})
 			})
 			ui.Row().Style(tsRowStyle).Children(func() {
 				ui.TextInput(dateInput).Placeholder("YYYY-MM-DD HH:MM:SS").Label("日期输入").Style(tsInputGrowStyle)
-				ui.Box().Style(tsResultBoxStyle).Children(func() {
+				ui.Box().Style(theme.ResultFieldStyle).Children(func() {
 					ui.Text(func() string {
 						if v := dateToTs.Get(); v != "" {
 							return v
@@ -325,7 +297,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return "已复制"
 					}
 					return "复制"
-				}).Label("复制时间戳结果").Style(tsActionBtnStyle).Disabled(func() bool { return dateToTs.Get() == "" }).OnClick(func() {
+				}).Label("复制时间戳结果").Style(theme.ButtonSecondaryRegularStyle).Disabled(func() bool { return dateToTs.Get() == "" }).OnClick(func() {
 					copyWithFeedback("ts", dateToTs.Peek())
 				})
 			})

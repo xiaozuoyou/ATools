@@ -133,6 +133,7 @@ git tag "${VER}"
 git push origin main "${VER}"
 ```
 
-## 扩展新功能
+## 扩展新功能与设计规范
 
-实现 `internal/feature.Feature` 接口并在 `main.go` 中调用 `a.registry.Register(...)` 即可接入新功能（如翻译、时间戳转换、图片压缩、随机数生成），无需修改主面板交互逻辑。
+- **UI 设计规范（强制遵守）**：所有原生界面、内置工具专属面板与后续扩展模块必须遵守 [DESIGN.md](DESIGN.md)，颜色、字号、圆角、间距、图标尺寸与按钮层级统一引用 `internal/theme` 中的设计令牌（支持浅色/深色自动适配），禁止在视图内硬编码样式魔数。
+- **扩展新功能**：实现 `internal/feature.Feature`（或 `internal/feature.CustomViewFeature`）接口并在 `main.go` 中调用 `a.registry.Register(...)` 即可接入新功能（如翻译、时间戳转换、图片压缩、随机数生成），无需修改主面板交互逻辑。

@@ -1,0 +1,165 @@
+# ATools 设计规范（Design System）
+
+ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置工具（包括后续扩展模块）必须统一引用 `internal/theme` 中的设计令牌（Design Tokens），禁止在业务或视图文件中硬编码颜色（Hex/RGB/RGBA）、字号、圆角或间距魔数。**
+
+---
+
+## 1. 设计原则
+
+- **轻盈克制**：延续 uTools / macOS 原生启动器的清爽层次，用浅灰/柔和中性色区分结构，不用高饱和大色块压迫视觉。
+- **对比度优先**：所有文字与背景（含选中态、悬停态、禁用态）必须保证可读性，禁止依赖 UI 框架的默认反白配色（例如浅底白字）。
+- **单一数据源**：颜色、字体层级、圆角、间距、组件尺寸和按钮样式全部收口于 [`internal/theme/theme.go`](internal/theme/theme.go)。
+- **焦点可预期**：通用搜索列表与插件市场列表通过 `.KeepFocus()` 保留顶栏输入焦点，不抢占键盘，不绘制突兀的蓝色焦点外框。
+
+---
+
+## 2. 颜色语义体系（浅色 + 深色）
+
+代码通过 `theme.*` 语义色（底层由 `style.LightDark(light, dark)` 驱动）自动跟随系统外观。
+
+### 2.1 画布与表面层级
+
+| Token | 浅色模式 | 深色模式 | 用途 |
+| --- | --- | --- | --- |
+| `BgWindow` | `#FFFFFF` | `#18181B` | 面板基准底色 / 次按钮背景 |
+| `BgSurface` | `#F7F8FA` | `#22252C` | 工具卡片背景、空态图标底色、禁用按钮底色 |
+| `BgSurfaceSubtle` | `#F3F4F6` | `#262931` | 顶栏分段容器、禁用主按钮底色 |
+| `BgSurfaceStrong` | `#E7EAEF` | `#323742` | 顶栏左侧工具分段标签底色 |
+| `BgResultField` | `#FFFFFF` | `#1B1E24` | 卡片内只读结果展示框 |
+| `BgFooter` | `rgba(0,0,0,0.022)` | `rgba(255,255,255,0.025)` | 页脚提示条微弱背景（保留毛玻璃透感） |
+| `BgBannerWarn` | `#FFFBEB` | `#2B2312` | 权限引导横幅背景 |
+
+### 2.2 交互状态色（悬停 / 选中 / 按下 / 危险悬停）
+
+| Token | 浅色模式 | 深色模式 | 用途 |
+| --- | --- | --- | --- |
+| `BgHover` | `#F3F4F7` | `#282C35` | 磁贴、列表行、次按钮悬停底色 |
+| `BgHoverStrong` | `#DCE0E8` | `#3E4451` | 顶栏关闭按钮 `×` 悬停底色 |
+| `BgSelected` | `#EAEFF6` | `#2E3440` | 列表选中行、首页选中磁贴底色 |
+| `BgPressed` | `#E2E7F0` | `#343A47` | 次按钮按下底色 |
+| `BgDangerHover` | `#FEF2F2` | `#3A1D21` | 移除/危险次按钮悬停与按下底色 |
+
+### 2.3 边框与分割线
+
+| Token | 浅色模式 | 深色模式 | 用途 |
+| --- | --- | --- | --- |
+| `BorderDivider` | `#EAECF0` | `#2F333D` | 顶栏/内容区/页脚 1px 分割线 |
+| `BorderSubtle` | `#E5E8EE` | `#343844` | 卡片、顶栏胶囊、结果框 1px 细边框 |
+| `BorderControl` | `#D5D9E2` | `#434957` | 次按钮与输入控件边框 |
+| `BorderSelected` | `#DCE2EC` | `#3B414E` | 首页选中磁贴 1px 边框 |
+| `BorderDangerHover` | `#FCA5A5` | `#7F1D1D` | 移除/危险按钮悬停边框 |
+
+### 2.4 文字与语义状态色（对比度约束）
+
+所有正文/辅助文字在对应底色与 `BgSelected` / `BgHover` 上须满足 **WCAG AA ≥ 4.5:1**（`internal/theme/theme_test.go` 自动校验）：
+
+| Token | 浅色模式 | 深色模式 | 用途 |
+| --- | --- | --- | --- |
+| `TextPrimary` | `#18181B` | `#F4F4F5` | 主标题、选中行标题、按钮主文字（严禁在浅底上变白） |
+| `TextSecondary` | `#525866` | `#A8B0C0` | 插件简介、次级按钮辅助文字 |
+| `TextMuted` | `#6B7280` | `#8E96A4` | 副标题、版本号、表单标签、页脚提示、占位提示 |
+| `TextDisabled` | `#9CA3AF` | `#6E7685` | 禁用按钮与不可操作态文字 |
+| `TextOnAccent` | `#FFFFFF` | `#FFFFFF` | 仅用于实心 `Accent` 主按钮及彩色图标内白色 SVG |
+| `Accent` | `#2563EB` | `#2563EB` | 主按钮底色、列表选中左侧细条、密码最高强度 |
+| `AccentHover` | `#1D4ED8` | `#3B82F6` | 主按钮悬停底色 |
+| `AccentPressed` | `#1E40AF` | `#1D4ED8` | 主按钮按下底色 |
+| `Success` | `#16A34A` | `#22C55E` | 密码「强」指示条 |
+| `SuccessBg` | `#ECFDF3` | `#132D21` | 「已添加」状态徽章底色 |
+| `SuccessText` | `#047857` | `#34D399` | 「已添加」状态徽章文字 |
+| `Warning` | `#D97706` | `#F59E0B` | 密码「中」强度指示条 |
+| `Danger` | `#DC2626` | `#EF4444` | 密码「弱」强度指示条 |
+| `DangerText` | `#B91C1C` | `#FCA5A5` | 移除/危险按钮悬停文字 |
+
+---
+
+## 3. 字体与字号层级
+
+| 层级 Token | 字号 (DIP) | 推荐字重 | 使用场景 |
+| --- | --- | --- | --- |
+| `FontSizeDisplay` | `20` | Regular / Semibold | 首页万能搜索框、实时时间戳大数字、随机结果主展示 |
+| `FontSizeTitle` | `16` | Semibold | 较长随机结果（UUID / 64 位字符） |
+| `FontSizeBody` | `13.5` | Medium / Semibold | 搜索列表标题、插件市场标题 |
+| `FontSizeControl` | `13` | Regular / Semibold | 顶栏工具名与输入、标准操作按钮、转换结果框 |
+| `FontSizeSub` | `12` | Regular / Medium | 分区标题（最近使用）、插件描述、表单标签、紧凑按钮 |
+| `FontSizeMeta` | `11.5` | Regular | 首页磁贴名称、列表副标题、实时日期副文本 |
+| `FontSizeMicro` | `11` | Regular / Medium | 页脚快捷键提示、版本号、状态徽章、强度标签 |
+
+**数字对齐规则**：凡会高频跳变或列对齐的数值（实时时间戳、转换输入/输出、长度输入框、生成结果），必须附加 `style.FontFeatures("tnum")` 启用等宽数字。
+
+---
+
+## 4. 间距、圆角与组件尺寸
+
+### 4.1 间距阶梯（4pt 基准）
+
+- `SpaceXS = 4`、`SpaceSM = 6`、`SpaceMD = 8`、`SpaceLG = 10`、`SpaceXL = 12`、`Space2XL = 14`、`Space3XL = 16`、`Space4XL = 18`、`Space5XL = 20`
+- 页面主容器统一水平内边距：`18`（工具页/页脚/顶栏）或 `20`（首页磁贴网格）。
+- 卡片内部标准留白：`Padding(10, 14)` 或 `Padding(12, 14)`，卡片间距 `Gap(10)`。
+
+### 4.2 圆角规范
+
+- `RadiusXS = 2`：列表左侧选中细条、密码强度条
+- `RadiusIconSM = 5`：顶栏 `20×20` 彩色小图标
+- `RadiusSM = 6`：按钮、状态徽章、结果展示框、关闭按钮、剪贴板缩略图
+- `RadiusBadge = 7`：顶栏左侧工具分段标签
+- `RadiusMD = 8`：通用列表行、`32×32` 列表图标
+- `RadiusLG = 9`：插件市场行容器
+- `RadiusXL = 10`：顶栏分段外框、工具卡片、首页磁贴
+- `RadiusIconLG = 11`：首页与插件市场 `42×42` 工具图标
+- `RadiusWindow = 16`：主窗口圆角
+
+### 4.3 图标与标准尺寸
+
+- 顶栏工具图标：`20×20`（内嵌 SVG `11pt` 白色）
+- 列表行图标：`32×32`（内嵌 SVG `16pt`）
+- 首页磁贴 & 插件市场图标：`42×42`（内嵌 SVG `20pt` 白色）
+- 首页磁贴宽度：`76`（单行最多 `7` 列，水平间距 `14`）
+- 剪贴板图片缩略图：`56×36`
+- 按钮标准高度：列表/表单小按钮 `26`、常规按钮 `28`、底部主操作按钮 `30`
+
+---
+
+## 5. 按钮层级规范
+
+| 层级 | Style Token | 适用场景 | 样式要点 |
+| --- | --- | --- | --- |
+| **Primary（主操作）** | `ButtonPrimaryCompactStyle` / `ButtonPrimaryActionStyle` | 添加插件、复制主结果、前往授权 | `Accent` 实心底 + `TextOnAccent` 白字 + 无边框；禁用时切换 `BgSurfaceSubtle` + `TextDisabled` |
+| **Secondary（次操作）** | `ButtonSecondaryCompactStyle` / `ButtonSecondaryActionStyle` | 暂停/继续、重新生成、填入当前、重新检查 | `BgWindow` 底 + `TextPrimary` + `1px BorderControl`；悬停 `BgHover` |
+| **Danger（移除/破坏性）** | `ButtonDangerCompactStyle` | 插件市场「移除」等撤销操作 | 常态同弱化次按钮（`TextSecondary`），悬停时切换 `BgDangerHover` + `DangerText` + `BorderDangerHover` |
+| **Disabled（禁用态）** | 内置 `s.Disabled(...)` | 结果无效时禁用「复制」 | 保持 `Opacity(1)`，使用 `BgSurface` 底色 + `TextDisabled` 文字 + `BorderSubtle` 边框，清晰传达不可点击 |
+
+插件市场同一行内的「添加」与「移除」按钮必须保持完全一致的高度（`26pt`）、最小宽度（`60pt`）、字号（`12pt`）与圆角（`6pt`）。
+
+---
+
+## 6. 列表、选中态与交互规范
+
+### 6.1 列表与选中态（强制约束）
+
+使用 `ui.List` 构建任意可选列表时，**必须同时设置**：
+
+```go
+list.Select(sel).
+    SelectionColor(s.Transparent).
+    SelectionTextColor(theme.TextPrimary).
+    KeepFocus().
+    KeepOffset(true)
+list.FocusRing(false)
+```
+
+禁止省略 `SelectionColor` / `SelectionTextColor` 导致 `ui.List` 将 `AccentText`（白色）继承给浅灰行，也禁止在列表或列表行外围显示蓝色焦点框。
+
+选中与悬停反馈规则：
+- **未选中悬停**：背景切换 `BgHover`，文字保持 `TextPrimary` / `TextSecondary`。
+- **选中态（键盘与鼠标一致）**：背景切换 `BgSelected`，左侧显示 `3×18` 圆角 `Accent` 细条（未选中时用透明占位条避免文字抖动），文字显式使用 `TextPrimary` / `TextSecondary` / `TextMuted`。
+
+### 6.2 顶栏、页脚与提示条
+
+- **顶栏**：首页为极简无边框 `20pt` 搜索框（无多余放大镜）；进入工具后显示浅灰分段圆角胶囊（左侧 `BgSurfaceStrong` 承载 `20×20` 彩色图标 + 工具名，右侧 `/` + `13pt` 输入框 + `24×24` 的 `×` 返回按钮）。
+- **页脚**：顶部 `1px BorderDivider`，`BgFooter` 轻底色，左右均使用 `11pt TextMuted`，快捷键以 ` · ` 分隔，低调但清晰。
+- **权限提示条**：`BgBannerWarn` 轻暖底色 + `12pt TextPrimary` 说明 + 紧凑 `26pt` 按钮组。
+
+### 6.3 交互反馈与拖拽
+
+- 复制类操作统一展示 `1500ms` 的「已复制」即时反馈后自动恢复。
+- 窗口非交互空白区（背景、顶栏空白、页脚）支持拖拽移动，交互控件（输入框、磁贴、按钮、列表行）不得被拖拽拦截。

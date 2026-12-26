@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
+	"atools/internal/theme"
 )
 
 const (
@@ -15,12 +16,12 @@ const (
 	PanelHeight = 460
 
 	homeCols       = 7
-	tileWidth      = 76
-	tileIconSize   = 42
-	headerIconSize = 20
+	tileWidth      = theme.TileWidth
+	tileIconSize   = theme.IconSizeTile
+	headerIconSize = theme.IconSizeHeader
 
-	thumbWidth  = 56
-	thumbHeight = 36
+	thumbWidth  = theme.ThumbWidth
+	thumbHeight = theme.ThumbHeight
 	thumbMaxPx  = 144
 	maxThumbs   = 256
 )
@@ -157,108 +158,91 @@ func (p *Panel) PrepareShow() {
 }
 
 var (
-	dividerColor         = s.LightDark(s.Hex("#EAECF0"), s.Hex("#2F333D"))
-	headerPillBg         = s.LightDark(s.Hex("#F3F4F6"), s.Hex("#262931"))
-	headerPillBorder     = s.LightDark(s.Hex("#E4E7EC"), s.Hex("#353944"))
-	headerSegmentBg      = s.LightDark(s.Hex("#E7EAEF"), s.Hex("#323742"))
-	headerCloseHoverBg   = s.LightDark(s.Hex("#DCE0E8"), s.Hex("#3E4451"))
-	tileHoverBg          = s.LightDark(s.Hex("#F4F5F8"), s.Hex("#252932"))
-	tileSelectedBg       = s.LightDark(s.Hex("#EDF0F5"), s.Hex("#2C303A"))
-	tileSelectedBorder   = s.LightDark(s.Hex("#DCE2EC"), s.Hex("#3B414E"))
-	rowHoverBg           = s.LightDark(s.Hex("#F4F5F8"), s.Hex("#242830"))
-	rowSelectedBg        = s.LightDark(s.Hex("#EDF1F7"), s.Hex("#2B303B"))
-	addedBadgeBg         = s.LightDark(s.Hex("#ECFDF3"), s.Hex("#132D21"))
-	addedBadgeText       = s.LightDark(s.Hex("#047857"), s.Hex("#34D399"))
-	removeBtnHoverBg     = s.LightDark(s.Hex("#FEF2F2"), s.Hex("#3A1D21"))
-	removeBtnHoverBorder = s.LightDark(s.Hex("#FCA5A5"), s.Hex("#7F1D1D"))
-	footerBg             = s.LightDark(s.RGBA(0, 0, 0, 0.022), s.RGBA(255, 255, 255, 0.025))
-	subtleHintColor      = s.LightDark(s.Hex("#8B93A1"), s.Hex("#8E95A3"))
-	permBarBg            = s.LightDark(s.Hex("#FFFBEB"), s.Hex("#2B2312"))
-
 	pageStyle          = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	dividerStyle       = s.Of(s.Background(dividerColor))
-	searchStyle        = s.Of(s.Direction(s.Horizontal), s.Padding(11, 18), s.Gap(8), s.Align(s.Center), s.Width(s.Fill))
+	searchStyle        = s.Of(s.Direction(s.Horizontal), s.Padding(theme.SpaceLG+1, theme.Space4XL), s.Gap(theme.SpaceMD), s.Align(s.Center), s.Width(s.Fill))
 	headerBarHomeStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(2, 2))
 	headerPillFull     = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Grow(1),
 		s.MinWidth(0),
-		s.Gap(6),
-		s.Padding(4, 6, 4, 4),
-		s.Radius(10),
-		s.Background(headerPillBg),
+		s.Gap(theme.SpaceSM),
+		s.Padding(theme.SpaceXS, theme.SpaceSM, theme.SpaceXS, theme.SpaceXS),
+		s.Radius(theme.RadiusXL),
+		s.Background(theme.BgSurfaceSubtle),
 		s.BorderWidth(1),
-		s.BorderColor(headerPillBorder),
+		s.BorderColor(theme.BorderSubtle),
 	)
 	headerPillCompact = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(380),
-		s.Gap(6),
-		s.Padding(4, 6, 4, 4),
-		s.Radius(10),
-		s.Background(headerPillBg),
+		s.Gap(theme.SpaceSM),
+		s.Padding(theme.SpaceXS, theme.SpaceSM, theme.SpaceXS, theme.SpaceXS),
+		s.Radius(theme.RadiusXL),
+		s.Background(theme.BgSurfaceSubtle),
 		s.BorderWidth(1),
-		s.BorderColor(headerPillBorder),
+		s.BorderColor(theme.BorderSubtle),
 	)
 	headerToolMetaStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Gap(4),
+		s.Gap(theme.SpaceXS),
 		s.NoShrink(true),
 	)
 	headerToolBadgeStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Gap(6),
-		s.Padding(3, 8, 3, 5),
-		s.Radius(7),
-		s.Background(headerSegmentBg),
+		s.Gap(theme.SpaceSM),
+		s.Padding(3, theme.SpaceMD, 3, 5),
+		s.Radius(theme.RadiusBadge),
+		s.Background(theme.BgSurfaceStrong),
 		s.NoShrink(true),
 	)
 	headerIconBoxStyle = s.Of(
 		s.Width(headerIconSize),
 		s.Height(headerIconSize),
-		s.Radius(5),
+		s.Radius(theme.RadiusIconSM),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	headerGlyphStyle = s.Of(s.FontSize(11), s.TextColor(s.RGB(255, 255, 255)))
-	headerNameStyle  = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.NoShrink(true))
-	headerSlashStyle = s.Of(s.FontSize(13), s.TextColor(subtleHintColor), s.Padding(0, 2), s.NoShrink(true))
+	headerGlyphStyle = s.Of(s.FontSize(theme.GlyphSizeHeader), s.TextColor(theme.TextOnAccent))
+	headerNameStyle  = s.Of(s.FontSize(theme.FontSizeControl), s.FontWeight(s.Semibold), s.TextColor(theme.TextPrimary), s.NoShrink(true))
+	headerSlashStyle = s.Of(s.FontSize(theme.FontSizeControl), s.TextColor(theme.TextMuted), s.Padding(0, 2), s.NoShrink(true))
 	headerCloseStyle = s.Of(
 		s.Width(24),
 		s.Height(24),
-		s.Radius(6),
+		s.Radius(theme.RadiusSM),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.NoShrink(true),
 		s.Background(s.Transparent),
-		s.Hover(s.Background(headerCloseHoverBg)),
+		s.Hover(s.Background(theme.BgHoverStrong)),
 	)
-	headerCloseTextStyle = s.Of(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
+	headerCloseTextStyle = s.Of(s.FontSize(14), s.TextColor(theme.TextSecondary))
 
 	inputHomeStyle = s.Of(
 		s.Grow(1),
 		s.MinWidth(0),
-		s.FontSize(20),
-		s.Padding(4, 2),
+		s.FontSize(theme.FontSizeDisplay),
+		s.Padding(theme.SpaceXS, 2),
+		s.TextColor(theme.TextPrimary),
 		s.Background(s.Transparent),
 		s.BorderColor(s.Transparent),
-		s.PlaceholderColor(subtleHintColor),
+		s.PlaceholderColor(theme.TextMuted),
 		s.Hover(s.BorderColor(s.Transparent)),
 		s.Focused(s.BorderColor(s.Transparent)),
 	)
 	inputScopedStyle = s.Of(
 		s.Grow(1),
 		s.MinWidth(60),
-		s.FontSize(13),
-		s.Padding(2, 4),
+		s.FontSize(theme.FontSizeControl),
+		s.Padding(2, theme.SpaceXS),
+		s.TextColor(theme.TextPrimary),
 		s.Background(s.Transparent),
 		s.BorderColor(s.Transparent),
-		s.PlaceholderColor(subtleHintColor),
+		s.PlaceholderColor(theme.TextMuted),
 		s.Hover(s.BorderColor(s.Transparent)),
 		s.Focused(s.BorderColor(s.Transparent)),
 	)
@@ -266,192 +250,163 @@ var (
 	permBarStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Padding(8, 18),
-		s.Gap(8),
-		s.Background(permBarBg),
+		s.Padding(theme.SpaceMD, theme.Space4XL),
+		s.Gap(theme.SpaceMD),
+		s.Background(theme.BgBannerWarn),
 	)
-	permTextStyle = s.Of(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.Text))
-	permBtnStyle  = s.Of(s.Height(26), s.Padding(0, 10), s.Radius(6), s.FontSize(12))
+	permTextStyle = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextPrimary))
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
 	// Home tool-navigation grid styles (compact uTools proportions: 42pt icon, 7 tiles/row)
-	homeSectionStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(14, 20), s.Gap(10))
-	sectionTitle     = s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(subtleHintColor), s.Padding(0, 4))
-	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(14), s.Width(s.Fill))
+	homeSectionStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.Space2XL, theme.Space5XL), s.Gap(theme.SpaceLG))
+	sectionTitle     = s.Of(s.FontSize(theme.FontSizeSub), s.FontWeight(s.Medium), s.TextColor(theme.TextMuted), s.Padding(0, theme.SpaceXS))
+	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(theme.Space2XL), s.Width(s.Fill))
 	tileBaseStyle    = s.Of(
 		s.Width(tileWidth),
-		s.Padding(9, 4),
+		s.Padding(9, theme.SpaceXS),
 		s.Gap(7),
 		s.Align(s.Center),
-		s.Radius(10),
+		s.Radius(theme.RadiusXL),
 		s.BorderWidth(1),
 		s.BorderColor(s.Transparent),
 		s.Background(s.Transparent),
-		s.Hover(s.Background(tileHoverBg)),
+		s.Hover(s.Background(theme.BgHover)),
 	)
 	tileSelectedStyle = s.Of(
 		s.Width(tileWidth),
-		s.Padding(9, 4),
+		s.Padding(9, theme.SpaceXS),
 		s.Gap(7),
 		s.Align(s.Center),
-		s.Radius(10),
+		s.Radius(theme.RadiusXL),
 		s.BorderWidth(1),
-		s.BorderColor(tileSelectedBorder),
-		s.Background(tileSelectedBg),
+		s.BorderColor(theme.BorderSelected),
+		s.Background(theme.BgSelected),
 	)
 	tileIconBase = s.Of(
 		s.Width(tileIconSize),
 		s.Height(tileIconSize),
-		s.Radius(11),
+		s.Radius(theme.RadiusIconLG),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	tileGlyphStyle = s.Of(s.FontSize(20), s.TextColor(s.RGB(255, 255, 255)))
-	tileNameStyle  = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.Text), s.MaxLines(2), s.TextAlign(s.Center), s.Width(s.Fill))
+	tileGlyphStyle = s.Of(s.FontSize(theme.GlyphSizeTile), s.TextColor(theme.TextOnAccent))
+	tileNameStyle  = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextPrimary), s.MaxLines(2), s.TextAlign(s.Center), s.Width(s.Fill))
 
 	// Plugin Market styles (unified 42pt icon sizing, restrained selection, uniform action buttons)
 	marketRowBase = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(9, 12, 9, 8),
-		s.Gap(10),
+		s.Padding(9, theme.SpaceXL, 9, theme.SpaceMD),
+		s.Gap(theme.SpaceLG),
 		s.Align(s.Center),
-		s.Radius(9),
+		s.Radius(theme.RadiusLG),
 		s.Width(s.Fill),
-		s.TextColor(s.Palette.Text),
+		s.TextColor(theme.TextPrimary),
 		s.Background(s.Transparent),
-		s.Hover(s.Background(rowHoverBg)),
+		s.Hover(s.Background(theme.BgHover)),
 	)
 	marketRowSelected = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(9, 12, 9, 8),
-		s.Gap(10),
+		s.Padding(9, theme.SpaceXL, 9, theme.SpaceMD),
+		s.Gap(theme.SpaceLG),
 		s.Align(s.Center),
-		s.Radius(9),
+		s.Radius(theme.RadiusLG),
 		s.Width(s.Fill),
-		s.TextColor(s.Palette.Text),
-		s.Background(rowSelectedBg),
+		s.TextColor(theme.TextPrimary),
+		s.Background(theme.BgSelected),
 	)
 	marketIconBox = s.Of(
 		s.Width(tileIconSize),
 		s.Height(tileIconSize),
 		s.NoShrink(true),
-		s.Radius(11),
+		s.Radius(theme.RadiusIconLG),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 	)
-	marketGlyphStyle   = s.Of(s.FontSize(20), s.TextColor(s.RGB(255, 255, 255)))
-	marketHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8))
-	marketTitleStyle   = s.Of(s.FontSize(13.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.SingleLine(true))
-	marketVersionStyle = s.Of(s.FontSize(11), s.TextColor(subtleHintColor), s.NoShrink(true))
-	marketDescStyle    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	marketActionRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true))
+	marketGlyphStyle   = s.Of(s.FontSize(theme.GlyphSizeTile), s.TextColor(theme.TextOnAccent))
+	marketHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceMD))
+	marketTitleStyle   = s.Of(s.FontSize(theme.FontSizeBody), s.FontWeight(s.Semibold), s.TextColor(theme.TextPrimary), s.SingleLine(true))
+	marketVersionStyle = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted), s.NoShrink(true))
+	marketDescStyle    = s.Of(s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextSecondary), s.SingleLine(true))
+	marketActionRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceMD), s.NoShrink(true))
 	marketStatusBadge  = s.Of(
-		s.Padding(3, 8),
-		s.Radius(6),
-		s.Background(addedBadgeBg),
+		s.Padding(3, theme.SpaceMD),
+		s.Radius(theme.RadiusSM),
+		s.Background(theme.SuccessBg),
 		s.NoShrink(true),
 	)
-	marketStatusAdded = s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(addedBadgeText))
-	marketAddBtnStyle = s.Of(
-		s.Height(26),
-		s.MinWidth(60),
-		s.Padding(0, 12),
-		s.Radius(6),
-		s.FontSize(12),
-		s.FontWeight(s.Medium),
-		s.BorderWidth(0),
-		s.Background(s.Palette.Accent),
-		s.TextColor(s.Palette.AccentText),
-		s.Hover(s.Background(s.Palette.AccentHover)),
-		s.Pressed(s.Background(s.Palette.AccentPressed)),
-	)
-	marketRemoveBtnStyle = s.Of(
-		s.Height(26),
-		s.MinWidth(60),
-		s.Padding(0, 12),
-		s.Radius(6),
-		s.FontSize(12),
-		s.FontWeight(s.Medium),
-		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
-		s.Background(s.Palette.Background),
-		s.TextColor(s.Palette.TextMuted),
-		s.Hover(s.Background(removeBtnHoverBg), s.TextColor(s.Palette.Danger), s.BorderColor(removeBtnHoverBorder)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)),
-	)
+	marketStatusAdded = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Medium), s.TextColor(theme.SuccessText))
 
 	// Search & tool list styles
 	resultsStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
-	listStyle    = s.Of(s.Grow(1), s.Padding(6, 12), s.Background(s.Transparent))
-	emptyStyle   = s.Of(s.Position(s.Absolute), s.Top(8), s.Left(12), s.Padding(16), s.FontSize(13), s.TextColor(subtleHintColor))
-	footerStyle  = s.Of(s.Direction(s.Horizontal), s.Padding(8, 18), s.Gap(12), s.Align(s.Center), s.Background(footerBg))
-	hintStyle    = s.Of(s.FontSize(11), s.TextColor(subtleHintColor))
+	listStyle    = s.Of(s.Grow(1), s.Padding(theme.SpaceSM, theme.SpaceXL), s.Background(s.Transparent))
+	emptyStyle   = s.Of(s.Position(s.Absolute), s.Top(theme.SpaceMD), s.Left(theme.SpaceXL), s.Padding(theme.Space3XL), s.FontSize(theme.FontSizeControl), s.TextColor(theme.TextMuted))
+	footerStyle  = s.Of(s.Direction(s.Horizontal), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceXL), s.Align(s.Center), s.Background(theme.BgFooter))
+	hintStyle    = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted))
 
-	rowOuter          = s.Of(s.Padding(2, 0), s.Background(s.Transparent))
-	rowIndicatorIdle  = s.Of(s.Width(3), s.Height(18), s.Radius(2), s.NoShrink(true), s.Background(s.Transparent))
-	rowIndicatorOn    = s.Of(s.Width(3), s.Height(18), s.Radius(2), s.NoShrink(true), s.Background(s.Palette.Accent))
-	rowBase           = s.Of(
+	rowOuter = s.Of(s.Padding(2, 0), s.Background(s.Transparent))
+	rowBase  = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(8, 12, 8, 8),
-		s.Gap(10),
+		s.Padding(theme.SpaceMD, theme.SpaceXL, theme.SpaceMD, theme.SpaceMD),
+		s.Gap(theme.SpaceLG),
 		s.Align(s.Center),
-		s.Radius(8),
+		s.Radius(theme.RadiusMD),
 		s.Width(s.Fill),
-		s.TextColor(s.Palette.Text),
+		s.TextColor(theme.TextPrimary),
 		s.Background(s.Transparent),
-		s.Hover(s.Background(rowHoverBg)),
+		s.Hover(s.Background(theme.BgHover)),
 	)
 	rowSelected = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(8, 12, 8, 8),
-		s.Gap(10),
+		s.Padding(theme.SpaceMD, theme.SpaceXL, theme.SpaceMD, theme.SpaceMD),
+		s.Gap(theme.SpaceLG),
 		s.Align(s.Center),
-		s.Radius(8),
+		s.Radius(theme.RadiusMD),
 		s.Width(s.Fill),
-		s.TextColor(s.Palette.Text),
-		s.Background(rowSelectedBg),
+		s.TextColor(theme.TextPrimary),
+		s.Background(theme.BgSelected),
 	)
 
 	coloredRowIconBox = s.Of(
-		s.Width(32),
-		s.Height(32),
+		s.Width(theme.IconSizeRow),
+		s.Height(theme.IconSizeRow),
 		s.NoShrink(true),
-		s.Radius(8),
+		s.Radius(theme.RadiusMD),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 	)
 	neutralRowIconBox = s.Of(
-		s.Width(32),
-		s.Height(32),
+		s.Width(theme.IconSizeRow),
+		s.Height(theme.IconSizeRow),
 		s.NoShrink(true),
-		s.Radius(8),
+		s.Radius(theme.RadiusMD),
 		s.Align(s.Center),
 		s.Justify(s.Center),
-		s.Background(s.Palette.Surface),
+		s.Background(theme.BgSurface),
 	)
-	whiteRowGlyphStyle   = s.Of(s.FontSize(16), s.TextColor(s.RGB(255, 255, 255)))
-	neutralRowGlyphStyle = s.Of(s.FontSize(16), s.TextColor(s.Palette.Text))
+	whiteRowGlyphStyle   = s.Of(s.FontSize(theme.GlyphSizeRow), s.TextColor(theme.TextOnAccent))
+	neutralRowGlyphStyle = s.Of(s.FontSize(theme.GlyphSizeRow), s.TextColor(theme.TextPrimary))
 
 	thumbFrame = s.Of(
 		s.Width(thumbWidth),
 		s.Height(thumbHeight),
 		s.NoShrink(true),
-		s.Radius(6),
+		s.Radius(theme.RadiusSM),
 		s.Overflow(s.Clip),
-		s.Background(s.Palette.Surface),
+		s.Background(theme.BgSurface),
 	)
 	thumbFill     = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	bodyColStyle  = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
-	titleStyle    = s.Of(s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.SingleLine(true))
-	subtitleStyle = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	metaStyle     = s.Of(s.FontSize(11), s.TextColor(subtleHintColor), s.NoShrink(true))
+	titleStyle    = s.Of(s.FontSize(theme.FontSizeBody), s.FontWeight(s.Medium), s.TextColor(theme.TextPrimary), s.SingleLine(true))
+	subtitleStyle = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextSecondary), s.SingleLine(true))
+	metaStyle     = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted), s.NoShrink(true))
 )
 
 // View constructs the MyGo native UI tree for the uTools-style launcher.
 func (p *Panel) View() {
 	c := ui.Current()
+	c.SetThemes(theme.LightTheme(), theme.DarkTheme())
 	p.homeTools = ui.NewMemoFunc(func() []feature.Metadata {
 		return p.registry.HomeTools(p.recentIDs.Get(), p.enabledIDs.Get())
 	}, metasEqual)
@@ -659,23 +614,23 @@ func (p *Panel) View() {
 					})
 				})
 		})
-		ui.Divider().Style(dividerStyle)
+		ui.Divider().Style(theme.DividerStyle)
 
 		ui.Show(func() bool { return p.permissionNeeded.Get() }, func() {
 			ui.Row().Style(permBarStyle).Children(func() {
 				ui.Text("未开启「输入监控」权限，双击 Ctrl 暂不可用").Style(permTextStyle)
-				ui.PrimaryButton("前往授权").Style(permBtnStyle).KeepFocus().FocusRing(false).OnClick(func() {
+				ui.Button("前往授权").Style(theme.ButtonPrimaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
 					if p.onRequestPermission != nil {
 						p.onRequestPermission()
 					}
 				})
-				ui.Button("重新检查").Style(permBtnStyle).KeepFocus().FocusRing(false).OnClick(func() {
+				ui.Button("重新检查").Style(theme.ButtonSecondaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
 					if p.onRecheckPermission != nil {
 						p.onRecheckPermission()
 					}
 				})
 			})
-			ui.Divider().Style(dividerStyle)
+			ui.Divider().Style(theme.DividerStyle)
 		})
 
 		ui.Box().Style(bodyAreaStyle).Children(func() {
@@ -692,7 +647,7 @@ func (p *Panel) View() {
 						p.marketList = ui.List(p.marketItems, func(e feature.CatalogEntry) string { return e.Meta.ID }, p.renderMarketRow).
 							Select(p.marketChosen).
 							SelectionColor(s.Transparent).
-							SelectionTextColor(s.Palette.Text).
+							SelectionTextColor(theme.TextPrimary).
 							KeepFocus().
 							KeepOffset(true).
 							RowLabel(func(e feature.CatalogEntry) string { return e.Meta.Name }).
@@ -720,7 +675,7 @@ func (p *Panel) View() {
 							p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
 								Select(p.chosen).
 								SelectionColor(s.Transparent).
-								SelectionTextColor(s.Palette.Text).
+								SelectionTextColor(theme.TextPrimary).
 								KeepFocus().
 								KeepOffset(true).
 								RowLabel(func(r feature.Result) string { return r.Title }).
@@ -746,7 +701,7 @@ func (p *Panel) View() {
 				})
 			})
 		})
-		ui.Divider().Style(dividerStyle)
+		ui.Divider().Style(theme.DividerStyle)
 
 		ui.Row().Style(footerStyle).Children(func() {
 			ui.Text(func() string {
@@ -850,9 +805,9 @@ func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
 		Children(func() {
 			ui.Box().Style(s.Dynamic(func() s.Attr {
 				if r.Selected() {
-					return rowIndicatorOn
+					return theme.RowIndicatorActive
 				}
-				return rowIndicatorIdle
+				return theme.RowIndicatorIdle
 			}))
 
 			ui.Box().
@@ -883,14 +838,14 @@ func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
 					})
 					ui.Button("移除").
 						Label("移除 " + entry.Meta.Name).
-						Style(marketRemoveBtnStyle).
+						Style(theme.ButtonDangerCompactStyle).
 						KeepFocus().
 						FocusRing(false).
 						OnClick(func() { p.togglePlugin(entry.Meta.ID, false) })
 				} else {
 					ui.Button("添加").
 						Label("添加 " + entry.Meta.Name).
-						Style(marketAddBtnStyle).
+						Style(theme.ButtonPrimaryCompactStyle).
 						KeepFocus().
 						FocusRing(false).
 						OnClick(func() { p.togglePlugin(entry.Meta.ID, true) })
@@ -914,9 +869,9 @@ func (p *Panel) renderRow(res feature.Result, r ui.ListRow) {
 		Children(func() {
 			ui.Box().Style(s.Dynamic(func() s.Attr {
 				if r.Selected() {
-					return rowIndicatorOn
+					return theme.RowIndicatorActive
 				}
-				return rowIndicatorIdle
+				return theme.RowIndicatorIdle
 			}))
 
 			if res.LoadImage != nil {
@@ -1138,7 +1093,7 @@ func badgeColor(hexStr string) s.Color {
 	if strings.HasPrefix(hexStr, "#") {
 		return s.Hex(hexStr)
 	}
-	return s.Palette.Accent
+	return theme.Accent
 }
 
 func (p *Panel) svgOf(raw []byte) *ui.SVG {

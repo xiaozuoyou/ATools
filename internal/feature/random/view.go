@@ -11,19 +11,17 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
+	"atools/internal/theme"
 )
 
 var _ feature.CustomViewFeature = (*Feature)(nil)
 
 var (
-	randCardBg     = s.LightDark(s.Hex("#F7F8FA"), s.Hex("#23262D"))
-	randCardBorder = s.LightDark(s.Hex("#E5E8EE"), s.Hex("#343844"))
-
 	panelStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
-		s.Padding(14, 18),
-		s.Gap(10),
+		s.Padding(theme.Space2XL, theme.Space4XL),
+		s.Gap(theme.SpaceLG),
 		s.Overflow(s.Scroll),
 	)
 	modeRowStyle = s.Of(
@@ -33,31 +31,26 @@ var (
 		s.Width(s.Fill),
 	)
 	resultCardStyle = s.Of(
-		s.Width(s.Fill),
+		theme.CardStyle,
 		s.MinHeight(82),
-		s.Padding(12, 16),
-		s.Gap(8),
+		s.Padding(theme.SpaceXL, theme.Space3XL),
 		s.Align(s.Center),
 		s.Justify(s.Center),
-		s.Radius(10),
-		s.Background(randCardBg),
-		s.BorderWidth(1),
-		s.BorderColor(randCardBorder),
 	)
 	resultTextLarge = s.Of(
 		s.FontSize(22),
 		s.FontWeight(s.Semibold),
 		s.FontFeatures("tnum"),
-		s.TextColor(s.Palette.Text),
+		s.TextColor(theme.TextPrimary),
 		s.TextAlign(s.Center),
 		s.MaxLines(2),
 		s.Width(s.Fill),
 	)
 	resultTextCompact = s.Of(
-		s.FontSize(16),
+		s.FontSize(theme.FontSizeTitle),
 		s.FontWeight(s.Semibold),
 		s.FontFeatures("tnum"),
-		s.TextColor(s.Palette.Text),
+		s.TextColor(theme.TextPrimary),
 		s.TextAlign(s.Center),
 		s.MaxLines(2),
 		s.Width(s.Fill),
@@ -65,52 +58,41 @@ var (
 	strengthRowStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Gap(6),
+		s.Gap(theme.SpaceSM),
 	)
 	strengthBarStyle = s.Of(
 		s.Width(28),
 		s.Height(4),
-		s.Radius(2),
+		s.Radius(theme.RadiusXS),
 	)
-	strengthTextStyle = s.Of(s.FontSize(11), s.FontWeight(s.Semibold))
-	strengthBitsStyle = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	strengthTextStyle = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Semibold))
+	strengthBitsStyle = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted))
 
-	formCardStyle = s.Of(
-		s.Width(s.Fill),
-		s.Padding(12, 14),
-		s.Gap(10),
-		s.Radius(10),
-		s.Background(randCardBg),
-		s.BorderWidth(1),
-		s.BorderColor(randCardBorder),
-	)
 	formRowStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Gap(10),
+		s.Gap(theme.SpaceLG),
 		s.Width(s.Fill),
 	)
 	checkRowStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Wrap(true),
 		s.Align(s.Center),
-		s.Gap(14),
+		s.Gap(theme.Space2XL),
 		s.Width(s.Fill),
 	)
-	fieldLabelStyle = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+	fieldLabelStyle = s.Of(s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextMuted), s.NoShrink(true))
 	numInputStyle   = s.Of(s.Width(64), s.FontFeatures("tnum"))
 	rangeInputStyle = s.Of(s.Width(104), s.FontFeatures("tnum"))
 	sliderGrowStyle = s.Of(s.Grow(1))
-	presetBtnStyle  = s.Of(s.Height(26), s.Padding(0, 10), s.Radius(6), s.FontSize(12))
 
 	actionRowStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.Center),
-		s.Gap(10),
+		s.Gap(theme.SpaceLG),
 		s.Width(s.Fill),
 	)
-	actionBtnStyle = s.Of(s.Height(30), s.MinWidth(112), s.Padding(0, 16), s.Radius(7), s.FontSize(13))
 )
 
 // RenderView renders the interactive password / random number / UUID / Hex panel.
@@ -336,7 +318,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						ui.Box().Style(strengthBarStyle, s.Dynamic(func() s.Attr {
 							info := strength.Get()
 							if barIdx > info.Level {
-								return s.Background(s.Palette.Border)
+								return s.Background(theme.BorderSubtle)
 							}
 							return s.Background(strengthColor(info.Level))
 						}))
@@ -353,7 +335,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			})
 		})
 
-		ui.Column().Style(formCardStyle).Children(func() {
+		ui.Column().Style(theme.CardFormStyle).Children(func() {
 			ui.DynamicOn(mode.Get, func(m int) {
 				switch m {
 				case 0:
@@ -378,12 +360,12 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						ui.TextInput(minText).Label("最小值").Style(rangeInputStyle)
 						ui.Text("~").Style(fieldLabelStyle)
 						ui.TextInput(maxText).Label("最大值").Style(rangeInputStyle)
-						ui.Button("1-100").Style(presetBtnStyle).OnClick(func() {
+						ui.Button("1-100").Style(theme.ButtonSecondaryCompactStyle).OnClick(func() {
 							minText.Set("1")
 							maxText.Set("100")
 							regenerate()
 						})
-						ui.Button("6位码").Style(presetBtnStyle).OnClick(func() {
+						ui.Button("6位码").Style(theme.ButtonSecondaryCompactStyle).OnClick(func() {
 							minText.Set("100000")
 							maxText.Set("999999")
 							regenerate()
@@ -416,13 +398,13 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		})
 
 		ui.Row().Style(actionRowStyle).Children(func() {
-			ui.Button("重新生成").Label("重新生成").Style(actionBtnStyle).OnClick(regenerate)
-			ui.PrimaryButton(func() string {
+			ui.Button("重新生成").Label("重新生成").Style(theme.ButtonSecondaryActionStyle).OnClick(regenerate)
+			ui.Button(func() string {
 				if copied.Get() {
 					return "已复制"
 				}
 				return "复制"
-			}).Label("复制结果").Style(actionBtnStyle).OnClick(copyCurrent)
+			}).Label("复制结果").Style(theme.ButtonPrimaryActionStyle).OnClick(copyCurrent)
 		})
 	})
 }
@@ -430,12 +412,12 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 func strengthColor(level int) s.Color {
 	switch level {
 	case 1:
-		return s.Palette.Danger
+		return theme.Danger
 	case 2:
-		return s.Palette.Warning
+		return theme.Warning
 	case 3:
-		return s.Palette.Success
+		return theme.Success
 	default:
-		return s.Palette.Accent
+		return theme.Accent
 	}
 }

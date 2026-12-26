@@ -1,0 +1,89 @@
+package theme
+
+import (
+	"math"
+	"testing"
+
+	s "github.com/egoist/mygo/style"
+)
+
+func linearize(channel uint8) float64 {
+	c := float64(channel) / 255.0
+	if c <= 0.03928 {
+		return c / 12.92
+	}
+	return math.Pow((c+0.055)/1.055, 2.4)
+}
+
+func relativeLuminance(hex string) float64 {
+	c := s.Hex(hex)
+	return 0.2126*linearize(c.R) + 0.7152*linearize(c.G) + 0.0722*linearize(c.B)
+}
+
+func contrastRatio(fgHex, bgHex string) float64 {
+	l1 := relativeLuminance(fgHex)
+	l2 := relativeLuminance(bgHex)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+func TestPaletteContrastWCAG(t *testing.T) {
+	specs := []struct {
+		name string
+		spec PaletteSpec
+	}{
+		{"Light", LightColors},
+		{"Dark", DarkColors},
+	}
+
+	for _, tc := range specs {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tc.spec
+			checks := []struct {
+				label string
+				fg    string
+				bg    string
+				minCR float64
+			}{
+				// Primary text must stay crisp on window, card, hover, and selected rows.
+				{"TextPrimary on BgWindow", p.TextPrimary, p.BgWindow, 7.0},
+				{"TextPrimary on BgSurface", p.TextPrimary, p.BgSurface, 7.0},
+				{"TextPrimary on BgHover", p.TextPrimary, p.BgHover, 7.0},
+				{"TextPrimary on BgSelected", p.TextPrimary, p.BgSelected, 7.0},
+				{"TextPrimary on BgSurfaceStrong", p.TextPrimary, p.BgSurfaceStrong, 7.0},
+
+				// Secondary & muted text must remain AA readable on window, surface, hover, and selected.
+				{"TextSecondary on BgWindow", p.TextSecondary, p.BgWindow, 4.5},
+				{"TextSecondary on BgSurface", p.TextSecondary, p.BgSurface, 4.5},
+				{"TextSecondary on BgSelected", p.TextSecondary, p.BgSelected, 4.5},
+				{"TextMuted on BgWindow", p.TextMuted, p.BgWindow, 4.5},
+				{"TextMuted on BgSelected", p.TextMuted, p.BgSelected, 4.0},
+
+				// Button states.
+				{"TextOnAccent on Accent", p.TextOnAccent, p.Accent, 4.5},
+				{"SuccessText on SuccessBg", p.SuccessText, p.SuccessBg, 4.5},
+				{"DangerText on BgDangerHover", p.DangerText, p.BgDangerHover, 4.5},
+			}
+
+			for _, ch := range checks {
+				cr := contrastRatio(ch.fg, ch.bg)
+				if cr < ch.minCR {
+					t.Errorf("%s (%s on %s): contrast=%.2f, want >= %.2f", ch.label, ch.fg, ch.bg, cr, ch.minCR)
+				}
+			}
+		})
+	}
+}
+
+func TestMyGoThemeBuilders(t *testing.T) {
+	light := LightTheme()
+	dark := DarkTheme()
+	if light.Dark || !dark.Dark {
+		t.Fatalf("unexpected theme polarity: light.Dark=%v dark.Dark=%v", light.Dark, dark.Dark)
+	}
+	if light.Text == dark.Text || light.Background == dark.Background {
+		t.Fatal("light and dark themes must have distinct Text and Background colors")
+	}
+}

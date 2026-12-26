@@ -31,6 +31,7 @@ import (
 	"atools/internal/history"
 	"atools/internal/hotkey"
 	"atools/internal/recent"
+	"atools/internal/theme"
 	"atools/internal/version"
 )
 
@@ -200,7 +201,7 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 		Frameless:     true,
 		Transparent:   true,
 		Vibrancy:      mygo.VibrancyGlass,
-		CornerRadius:  16,
+		CornerRadius:  theme.RadiusWindow,
 		Width:         appview.PanelWidth,
 		Height:        appview.PanelHeight,
 		DisableResize: true,

@@ -294,7 +294,7 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 		t.Fatal("missing home icon box")
 	}
 	if iconBox.W != tileIconSize || iconBox.H != tileIconSize {
-		t.Fatalf("home icon size = %.0fx%.0f, want %dx%d", iconBox.W, iconBox.H, tileIconSize, tileIconSize)
+		t.Fatalf("home icon size = %.0fx%.0f, want %.0fx%.0f", iconBox.W, iconBox.H, tileIconSize, tileIconSize)
 	}
 
 	// Plugin Market icon box must match the same 42x42 DIP size.
@@ -307,7 +307,7 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 		t.Fatal("missing market icon box")
 	}
 	if marketIcon.W != tileIconSize || marketIcon.H != tileIconSize {
-		t.Fatalf("market icon size = %.0fx%.0f, want %dx%d", marketIcon.W, marketIcon.H, tileIconSize, tileIconSize)
+		t.Fatalf("market icon size = %.0fx%.0f, want %.0fx%.0f", marketIcon.W, marketIcon.H, tileIconSize, tileIconSize)
 	}
 }
 
@@ -440,7 +440,7 @@ func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
 	}
 	headerIcon, ok := tt.Find("工具顶栏图标")
 	if !ok || headerIcon.W != headerIconSize || headerIcon.H != headerIconSize {
-		t.Fatalf("header tool icon = %+v (ok=%v), want %dx%d", headerIcon, ok, headerIconSize, headerIconSize)
+		t.Fatalf("header tool icon = %+v (ok=%v), want %.0fx%.0f", headerIcon, ok, headerIconSize, headerIconSize)
 	}
 	// Right side of compact top header remains a draggable blank area.
 	if !tt.DragRegionAt(ui.Point{X: PanelWidth - 24, Y: headerIcon.Y + headerIcon.H/2}) {
@@ -646,5 +646,65 @@ func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
 	}
 	if st := tt.StaticEffects(); len(st) > 0 {
 		t.Errorf("static effects: %v", st)
+	}
+}
+
+func TestDarkThemeSelectionReadability(t *testing.T) {
+	dir := t.TempDir()
+	store, err := history.Open(dir, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AddText("dark theme entry"); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := feature.NewRegistry()
+	reg.SetMarketVersion("v26.1227.1")
+	reg.Register(clipboardfeature.New(store, nil))
+	reg.Register(timestampfeature.New(nil))
+
+	panel := NewPanel(Options{
+		Registry:       reg,
+		InitialEnabled: []string{"clipboard"},
+	})
+	tt := ui.NewTesterWith(panel.View, PanelWidth, PanelHeight, ui.TesterOptions{Dark: true})
+
+	// Enter Plugin Market and select 时间戳转换.
+	if err := tt.Click("插件市场"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("时间戳转换"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+
+	tsBox, ok := tt.Find("时间戳转换")
+	if !ok {
+		t.Fatal("missing 时间戳转换 in dark mode")
+	}
+	img := tt.Image()
+	bounds := img.Bounds()
+	lightTextPixels := 0
+	darkSelectedBgPixels := 0
+	innerTop := min(bounds.Max.Y, int(tsBox.Y)+6)
+	innerBot := min(bounds.Max.Y, int(tsBox.Y+tsBox.H)-6)
+	for y := innerTop; y < innerBot; y++ {
+		for x := int(tsBox.X) + 64; x < int(tsBox.X+tsBox.W) && x < bounds.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if c.R > 210 && c.G > 210 && c.B > 210 {
+				lightTextPixels++
+			}
+			if c.R >= 35 && c.R <= 55 && c.G >= 42 && c.G <= 62 && c.B >= 52 && c.B <= 75 {
+				darkSelectedBgPixels++
+			}
+		}
+	}
+	if lightTextPixels == 0 {
+		t.Fatalf("selected market row title in dark theme has no bright readable text pixels (bgPixels=%d)", darkSelectedBgPixels)
+	}
+	if darkSelectedBgPixels == 0 {
+		t.Fatalf("expected soft dark neutral selection background in dark theme (lightText=%d)", lightTextPixels)
 	}
 }
