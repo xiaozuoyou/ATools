@@ -62,6 +62,13 @@ make vet
 make test
 ```
 
+### CI 触发策略
+
+GitHub Actions（`.github/workflows/ci.yml`）按平台拆分，减少 macOS runner 排队阻塞：
+
+- **日常 `push`（`main`）与 `pull_request`**：仅运行 `ubuntu-latest`，执行 `VERSION` 校验、`go vet`（含 `darwin/arm64`）、`mygo vet`、单测、`-race`、二进制 `-version` 断言，以及 `darwin/arm64` / `darwin/amd64` 交叉编译检查。
+- **发版标签（`v*`）或手动触发（`workflow_dispatch`）**：在 Linux 检查通过后追加运行 `macos-latest`，执行 `make build-app`（`-skip-dmg`）打包 `.app` 并断言 `Info.plist` 与包内可执行文件版本号。
+
 ### 运行与打包
 
 所有构建命令均以根目录 `VERSION` 文件为单一版本来源，自动注入到程序内版本号、macOS `Info.plist`（`CFBundleShortVersionString` / `CFBundleVersion`）及安装包文件名：

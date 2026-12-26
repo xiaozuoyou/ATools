@@ -1,31 +1,30 @@
+# CI 触发策略：
+# - 日常 push (main) 与 pull_request 仅运行 ubuntu-latest（含 CalVer 校验、go vet、darwin 静态检查、
+#   mygo vet、单测、-race、二进制 -version 断言以及 darwin/arm64 与 darwin/amd64 交叉编译），避免被 macOS 队列阻塞。
+# - macos-latest 仅在打 v* 发版标签或手动触发（workflow_dispatch）时，在 Linux 检查通过后运行，
+#   负责打包 macOS .app（-skip-dmg）并校验 Info.plist 版本号。
 name: CI
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS
-            os: macos-latest
-          - name: Linux
-            os: ubuntu-latest
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -40,6 +39,9 @@ jobs:
 
       - name: Vet (go vet)
         run: CGO_ENABLED=0 go vet ./...
+
+      - name: Vet (go vet darwin/arm64)
+        run: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go vet ./...
 
       - name: Vet (mygo vet)
         run: CGO_ENABLED=0 go tool mygo vet .
@@ -58,13 +60,39 @@ jobs:
           echo "Binary version: $actual"
           test "$actual" = "$expected"
 
-      - name: Package macOS app and verify Info.plist version
-        if: runner.os == 'macOS'
+      - name: Cross-compile for macOS
+        run: |
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./...
+          CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
+
+  macos:
+    name: macOS (.app package)
+    needs: linux
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check VERSION
+        run: CGO_ENABLED=0 go run ./cmd/bumpversion -check
+
+      - name: Package macOS app and verify version
         run: |
           make build-app
-          expected="$(tr -d ' \t\r\n' < VERSION | sed 's/^v//')"
+          raw_version="$(tr -d ' \t\r\n' < VERSION)"
+          expected_short="${raw_version#v}"
           short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/darwin-arm64/ATools.app/Contents/Info.plist)"
           bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' build/darwin-arm64/ATools.app/Contents/Info.plist)"
           echo "App bundle versions: short=$short bundle=$bundle"
-          test "$short" = "$expected"
-          test "$bundle" = "$expected"
+          test "$short" = "$expected_short"
+          test "$bundle" = "$expected_short"
+          actual_bin="$(./build/darwin-arm64/ATools.app/Contents/MacOS/ATools -version)"
+          echo "App binary version: $actual_bin"
+          test "$actual_bin" = "ATools $raw_version"
