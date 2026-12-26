@@ -157,11 +157,27 @@ func (p *Panel) PrepareShow() {
 }
 
 var (
-	headerPillBg       = s.LightDark(s.Hex("#ECEEF2"), s.Hex("#2C3038"))
-	headerCloseHoverBg = s.LightDark(s.Hex("#DDE1E8"), s.Hex("#3C424D"))
+	dividerColor         = s.LightDark(s.Hex("#EAECF0"), s.Hex("#2F333D"))
+	headerPillBg         = s.LightDark(s.Hex("#F3F4F6"), s.Hex("#262931"))
+	headerPillBorder     = s.LightDark(s.Hex("#E4E7EC"), s.Hex("#353944"))
+	headerSegmentBg      = s.LightDark(s.Hex("#E7EAEF"), s.Hex("#323742"))
+	headerCloseHoverBg   = s.LightDark(s.Hex("#DCE0E8"), s.Hex("#3E4451"))
+	tileHoverBg          = s.LightDark(s.Hex("#F4F5F8"), s.Hex("#252932"))
+	tileSelectedBg       = s.LightDark(s.Hex("#EDF0F5"), s.Hex("#2C303A"))
+	tileSelectedBorder   = s.LightDark(s.Hex("#DCE2EC"), s.Hex("#3B414E"))
+	rowHoverBg           = s.LightDark(s.Hex("#F4F5F8"), s.Hex("#242830"))
+	rowSelectedBg        = s.LightDark(s.Hex("#EDF1F7"), s.Hex("#2B303B"))
+	addedBadgeBg         = s.LightDark(s.Hex("#ECFDF3"), s.Hex("#132D21"))
+	addedBadgeText       = s.LightDark(s.Hex("#047857"), s.Hex("#34D399"))
+	removeBtnHoverBg     = s.LightDark(s.Hex("#FEF2F2"), s.Hex("#3A1D21"))
+	removeBtnHoverBorder = s.LightDark(s.Hex("#FCA5A5"), s.Hex("#7F1D1D"))
+	footerBg             = s.LightDark(s.RGBA(0, 0, 0, 0.022), s.RGBA(255, 255, 255, 0.025))
+	subtleHintColor      = s.LightDark(s.Hex("#8B93A1"), s.Hex("#8E95A3"))
+	permBarBg            = s.LightDark(s.Hex("#FFFBEB"), s.Hex("#2B2312"))
 
 	pageStyle          = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	searchStyle        = s.Of(s.Direction(s.Horizontal), s.Padding(10, 16), s.Gap(8), s.Align(s.Center), s.Width(s.Fill))
+	dividerStyle       = s.Of(s.Background(dividerColor))
+	searchStyle        = s.Of(s.Direction(s.Horizontal), s.Padding(11, 18), s.Gap(8), s.Align(s.Center), s.Width(s.Fill))
 	headerBarHomeStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(2, 2))
 	headerPillFull     = s.Of(
 		s.Direction(s.Horizontal),
@@ -169,27 +185,36 @@ var (
 		s.Grow(1),
 		s.MinWidth(0),
 		s.Gap(6),
-		s.Padding(4, 6, 4, 6),
+		s.Padding(4, 6, 4, 4),
 		s.Radius(10),
 		s.Background(headerPillBg),
 		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.BorderColor(headerPillBorder),
 	)
 	headerPillCompact = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(380),
 		s.Gap(6),
-		s.Padding(4, 6, 4, 6),
+		s.Padding(4, 6, 4, 4),
 		s.Radius(10),
 		s.Background(headerPillBg),
 		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.BorderColor(headerPillBorder),
 	)
 	headerToolMetaStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
+		s.Gap(4),
+		s.NoShrink(true),
+	)
+	headerToolBadgeStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
 		s.Gap(6),
+		s.Padding(3, 8, 3, 5),
+		s.Radius(7),
+		s.Background(headerSegmentBg),
 		s.NoShrink(true),
 	)
 	headerIconBoxStyle = s.Of(
@@ -202,10 +227,10 @@ var (
 	)
 	headerGlyphStyle = s.Of(s.FontSize(11), s.TextColor(s.RGB(255, 255, 255)))
 	headerNameStyle  = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.NoShrink(true))
-	headerSlashStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.Padding(0, 2), s.NoShrink(true))
+	headerSlashStyle = s.Of(s.FontSize(13), s.TextColor(subtleHintColor), s.Padding(0, 2), s.NoShrink(true))
 	headerCloseStyle = s.Of(
-		s.Width(22),
-		s.Height(22),
+		s.Width(24),
+		s.Height(24),
 		s.Radius(6),
 		s.Align(s.Center),
 		s.Justify(s.Center),
@@ -215,40 +240,65 @@ var (
 	)
 	headerCloseTextStyle = s.Of(s.FontSize(14), s.TextColor(s.Palette.TextMuted))
 
-	inputHomeStyle   = s.Of(s.Grow(1), s.MinWidth(0), s.FontSize(19), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Focused(s.BorderColor(s.Transparent)))
-	inputScopedStyle = s.Of(s.Grow(1), s.MinWidth(60), s.FontSize(13), s.Padding(2, 4), s.Background(s.Transparent), s.BorderColor(s.Transparent), s.Focused(s.BorderColor(s.Transparent)))
+	inputHomeStyle = s.Of(
+		s.Grow(1),
+		s.MinWidth(0),
+		s.FontSize(20),
+		s.Padding(4, 2),
+		s.Background(s.Transparent),
+		s.BorderColor(s.Transparent),
+		s.PlaceholderColor(subtleHintColor),
+		s.Hover(s.BorderColor(s.Transparent)),
+		s.Focused(s.BorderColor(s.Transparent)),
+	)
+	inputScopedStyle = s.Of(
+		s.Grow(1),
+		s.MinWidth(60),
+		s.FontSize(13),
+		s.Padding(2, 4),
+		s.Background(s.Transparent),
+		s.BorderColor(s.Transparent),
+		s.PlaceholderColor(subtleHintColor),
+		s.Hover(s.BorderColor(s.Transparent)),
+		s.Focused(s.BorderColor(s.Transparent)),
+	)
 
 	permBarStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Padding(8, 16),
+		s.Padding(8, 18),
 		s.Gap(8),
-		s.Background(s.Palette.SurfaceHover),
+		s.Background(permBarBg),
 	)
 	permTextStyle = s.Of(s.Grow(1), s.FontSize(12), s.TextColor(s.Palette.Text))
+	permBtnStyle  = s.Of(s.Height(26), s.Padding(0, 10), s.Radius(6), s.FontSize(12))
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
 	// Home tool-navigation grid styles (compact uTools proportions: 42pt icon, 7 tiles/row)
-	homeSectionStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, 16), s.Gap(8))
-	sectionTitle     = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4))
-	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(8), s.Width(s.Fill))
+	homeSectionStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(14, 20), s.Gap(10))
+	sectionTitle     = s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(subtleHintColor), s.Padding(0, 4))
+	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(14), s.Width(s.Fill))
 	tileBaseStyle    = s.Of(
 		s.Width(tileWidth),
-		s.Padding(8, 4),
-		s.Gap(6),
+		s.Padding(9, 4),
+		s.Gap(7),
 		s.Align(s.Center),
 		s.Radius(10),
+		s.BorderWidth(1),
+		s.BorderColor(s.Transparent),
 		s.Background(s.Transparent),
-		s.Hover(s.Background(s.Palette.SurfaceHover.Alpha(0.65))),
+		s.Hover(s.Background(tileHoverBg)),
 	)
 	tileSelectedStyle = s.Of(
 		s.Width(tileWidth),
-		s.Padding(8, 4),
-		s.Gap(6),
+		s.Padding(9, 4),
+		s.Gap(7),
 		s.Align(s.Center),
 		s.Radius(10),
-		s.Background(s.Palette.SurfaceHover),
+		s.BorderWidth(1),
+		s.BorderColor(tileSelectedBorder),
+		s.Background(tileSelectedBg),
 	)
 	tileIconBase = s.Of(
 		s.Width(tileIconSize),
@@ -258,27 +308,30 @@ var (
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	tileGlyphStyle = s.Of(s.FontSize(21), s.TextColor(s.RGB(255, 255, 255)))
-	tileNameStyle  = s.Of(s.FontSize(11), s.MaxLines(2), s.TextAlign(s.Center), s.Width(s.Fill))
+	tileGlyphStyle = s.Of(s.FontSize(20), s.TextColor(s.RGB(255, 255, 255)))
+	tileNameStyle  = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.Text), s.MaxLines(2), s.TextAlign(s.Center), s.Width(s.Fill))
 
-	// Plugin Market styles (unified 42pt icon sizing)
+	// Plugin Market styles (unified 42pt icon sizing, restrained selection, uniform action buttons)
 	marketRowBase = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(8, 12),
-		s.Gap(12),
+		s.Padding(9, 12, 9, 8),
+		s.Gap(10),
 		s.Align(s.Center),
-		s.Radius(10),
+		s.Radius(9),
 		s.Width(s.Fill),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.TextColor(s.Palette.Text),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(rowHoverBg)),
 	)
 	marketRowSelected = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(8, 12),
-		s.Gap(12),
+		s.Padding(9, 12, 9, 8),
+		s.Gap(10),
 		s.Align(s.Center),
-		s.Radius(10),
+		s.Radius(9),
 		s.Width(s.Fill),
-		s.Background(s.Palette.SurfaceHover),
+		s.TextColor(s.Palette.Text),
+		s.Background(rowSelectedBg),
 	)
 	marketIconBox = s.Of(
 		s.Width(tileIconSize),
@@ -288,40 +341,77 @@ var (
 		s.Align(s.Center),
 		s.Justify(s.Center),
 	)
-	marketGlyphStyle   = s.Of(s.FontSize(21), s.TextColor(s.RGB(255, 255, 255)))
+	marketGlyphStyle   = s.Of(s.FontSize(20), s.TextColor(s.RGB(255, 255, 255)))
 	marketHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8))
-	marketTitleStyle   = s.Of(s.FontSize(14), s.FontWeight(s.Semibold), s.SingleLine(true))
-	marketVersionStyle = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+	marketTitleStyle   = s.Of(s.FontSize(13.5), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Text), s.SingleLine(true))
+	marketVersionStyle = s.Of(s.FontSize(11), s.TextColor(subtleHintColor), s.NoShrink(true))
 	marketDescStyle    = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	marketActionRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true))
-	marketStatusAdded  = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	marketStatusBadge  = s.Of(
+		s.Padding(3, 8),
+		s.Radius(6),
+		s.Background(addedBadgeBg),
+		s.NoShrink(true),
+	)
+	marketStatusAdded = s.Of(s.FontSize(11), s.FontWeight(s.Medium), s.TextColor(addedBadgeText))
+	marketAddBtnStyle = s.Of(
+		s.Height(26),
+		s.MinWidth(60),
+		s.Padding(0, 12),
+		s.Radius(6),
+		s.FontSize(12),
+		s.FontWeight(s.Medium),
+		s.BorderWidth(0),
+		s.Background(s.Palette.Accent),
+		s.TextColor(s.Palette.AccentText),
+		s.Hover(s.Background(s.Palette.AccentHover)),
+		s.Pressed(s.Background(s.Palette.AccentPressed)),
+	)
+	marketRemoveBtnStyle = s.Of(
+		s.Height(26),
+		s.MinWidth(60),
+		s.Padding(0, 12),
+		s.Radius(6),
+		s.FontSize(12),
+		s.FontWeight(s.Medium),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+		s.Background(s.Palette.Background),
+		s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(removeBtnHoverBg), s.TextColor(s.Palette.Danger), s.BorderColor(removeBtnHoverBorder)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+	)
 
 	// Search & tool list styles
 	resultsStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
-	listStyle    = s.Of(s.Grow(1), s.Padding(6), s.Background(s.Transparent))
-	emptyStyle   = s.Of(s.Position(s.Absolute), s.Top(6), s.Left(6), s.Padding(16), s.TextColor(s.Palette.TextMuted))
-	footerStyle  = s.Of(s.Direction(s.Horizontal), s.Padding(8, 16), s.Gap(16), s.Align(s.Center))
-	hintStyle    = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+	listStyle    = s.Of(s.Grow(1), s.Padding(6, 12), s.Background(s.Transparent))
+	emptyStyle   = s.Of(s.Position(s.Absolute), s.Top(8), s.Left(12), s.Padding(16), s.FontSize(13), s.TextColor(subtleHintColor))
+	footerStyle  = s.Of(s.Direction(s.Horizontal), s.Padding(8, 18), s.Gap(12), s.Align(s.Center), s.Background(footerBg))
+	hintStyle    = s.Of(s.FontSize(11), s.TextColor(subtleHintColor))
 
-	rowOuter = s.Of(s.Padding(0), s.Background(s.Transparent))
-	rowBase  = s.Of(
+	rowOuter          = s.Of(s.Padding(2, 0), s.Background(s.Transparent))
+	rowIndicatorIdle  = s.Of(s.Width(3), s.Height(18), s.Radius(2), s.NoShrink(true), s.Background(s.Transparent))
+	rowIndicatorOn    = s.Of(s.Width(3), s.Height(18), s.Radius(2), s.NoShrink(true), s.Background(s.Palette.Accent))
+	rowBase           = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(8, 12),
-		s.Gap(12),
+		s.Padding(8, 12, 8, 8),
+		s.Gap(10),
 		s.Align(s.Center),
 		s.Radius(8),
 		s.Width(s.Fill),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.TextColor(s.Palette.Text),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(rowHoverBg)),
 	)
 	rowSelected = s.Of(
 		s.Direction(s.Horizontal),
-		s.Padding(8, 12),
-		s.Gap(12),
+		s.Padding(8, 12, 8, 8),
+		s.Gap(10),
 		s.Align(s.Center),
 		s.Radius(8),
 		s.Width(s.Fill),
-		s.Background(s.Palette.Accent.Alpha(0.88)),
-		s.TextColor(s.Palette.AccentText),
+		s.TextColor(s.Palette.Text),
+		s.Background(rowSelectedBg),
 	)
 
 	coloredRowIconBox = s.Of(
@@ -342,7 +432,7 @@ var (
 		s.Background(s.Palette.Surface),
 	)
 	whiteRowGlyphStyle   = s.Of(s.FontSize(16), s.TextColor(s.RGB(255, 255, 255)))
-	neutralRowGlyphStyle = s.Of(s.FontSize(16))
+	neutralRowGlyphStyle = s.Of(s.FontSize(16), s.TextColor(s.Palette.Text))
 
 	thumbFrame = s.Of(
 		s.Width(thumbWidth),
@@ -354,9 +444,9 @@ var (
 	)
 	thumbFill     = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	bodyColStyle  = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
-	titleStyle    = s.Of(s.FontSize(14), s.SingleLine(true))
-	subtitleStyle = s.Of(s.FontSize(11), s.SingleLine(true), s.Opacity(0.72))
-	metaStyle     = s.Of(s.FontSize(11), s.Opacity(0.72), s.NoShrink(true))
+	titleStyle    = s.Of(s.FontSize(13.5), s.FontWeight(s.Medium), s.TextColor(s.Palette.Text), s.SingleLine(true))
+	subtitleStyle = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	metaStyle     = s.Of(s.FontSize(11), s.TextColor(subtleHintColor), s.NoShrink(true))
 )
 
 // View constructs the MyGo native UI tree for the uTools-style launcher.
@@ -499,15 +589,17 @@ func (p *Panel) View() {
 								return
 							}
 							ui.Row().Style(headerToolMetaStyle).Children(func() {
-								ui.Box().
-									Label("工具顶栏图标").
-									Style(headerIconBoxStyle, s.Background(badgeColor(meta.Color))).
-									Children(func() {
-										if svg := p.svgOf(meta.IconSVG); svg != nil {
-											ui.Icon(svg).Style(headerGlyphStyle)
-										}
-									})
-								ui.Text(meta.Name).Style(headerNameStyle)
+								ui.Row().Style(headerToolBadgeStyle).Children(func() {
+									ui.Box().
+										Label("工具顶栏图标").
+										Style(headerIconBoxStyle, s.Background(badgeColor(meta.Color))).
+										Children(func() {
+											if svg := p.svgOf(meta.IconSVG); svg != nil {
+												ui.Icon(svg).Style(headerGlyphStyle)
+											}
+										})
+									ui.Text(meta.Name).Style(headerNameStyle)
+								})
 								ui.Text("/").Style(headerSlashStyle)
 							})
 						})
@@ -553,7 +645,8 @@ func (p *Panel) View() {
 								return inputHomeStyle
 							}
 							return inputScopedStyle
-						}))
+						})).
+						FocusRing(false)
 
 					ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
 						ui.Box().
@@ -566,23 +659,23 @@ func (p *Panel) View() {
 					})
 				})
 		})
-		ui.Divider()
+		ui.Divider().Style(dividerStyle)
 
 		ui.Show(func() bool { return p.permissionNeeded.Get() }, func() {
 			ui.Row().Style(permBarStyle).Children(func() {
 				ui.Text("未开启「输入监控」权限，双击 Ctrl 暂不可用").Style(permTextStyle)
-				ui.PrimaryButton("前往授权").OnClick(func() {
+				ui.PrimaryButton("前往授权").Style(permBtnStyle).KeepFocus().FocusRing(false).OnClick(func() {
 					if p.onRequestPermission != nil {
 						p.onRequestPermission()
 					}
 				})
-				ui.Button("重新检查").OnClick(func() {
+				ui.Button("重新检查").Style(permBtnStyle).KeepFocus().FocusRing(false).OnClick(func() {
 					if p.onRecheckPermission != nil {
 						p.onRecheckPermission()
 					}
 				})
 			})
-			ui.Divider()
+			ui.Divider().Style(dividerStyle)
 		})
 
 		ui.Box().Style(bodyAreaStyle).Children(func() {
@@ -598,10 +691,14 @@ func (p *Panel) View() {
 					ui.Box().Style(resultsStyle).Children(func() {
 						p.marketList = ui.List(p.marketItems, func(e feature.CatalogEntry) string { return e.Meta.ID }, p.renderMarketRow).
 							Select(p.marketChosen).
+							SelectionColor(s.Transparent).
+							SelectionTextColor(s.Palette.Text).
+							KeepFocus().
 							KeepOffset(true).
 							RowLabel(func(e feature.CatalogEntry) string { return e.Meta.Name }).
 							RowStyle(rowOuter).
 							Style(listStyle)
+						p.marketList.FocusRing(false)
 						ui.Show(func() bool { return len(p.marketItems.Get()) == 0 }, func() {
 							ui.Text("无匹配插件").Style(emptyStyle)
 						})
@@ -622,10 +719,14 @@ func (p *Panel) View() {
 						ui.Box().Style(resultsStyle).Children(func() {
 							p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
 								Select(p.chosen).
+								SelectionColor(s.Transparent).
+								SelectionTextColor(s.Palette.Text).
+								KeepFocus().
 								KeepOffset(true).
 								RowLabel(func(r feature.Result) string { return r.Title }).
 								RowStyle(rowOuter).
 								Style(listStyle)
+							p.list.FocusRing(false)
 							ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
 								ui.Text(func() string {
 									if p.query.Get() == "" {
@@ -645,7 +746,7 @@ func (p *Panel) View() {
 				})
 			})
 		})
-		ui.Divider()
+		ui.Divider().Style(dividerStyle)
 
 		ui.Row().Style(footerStyle).Children(func() {
 			ui.Text(func() string {
@@ -661,13 +762,13 @@ func (p *Panel) View() {
 			ui.Text(func() string {
 				switch {
 				case p.isHomeGrid():
-					return "←→ 选择   ↵ 进入   Esc 隐藏"
+					return "←→ 选择 · ↵ 进入 · Esc 隐藏"
 				case p.isMarket():
-					return "↑↓ 选择   ↵ 切换启用   Esc 隐藏"
+					return "↑↓ 选择 · ↵ 切换 · Esc 隐藏"
 				case p.isCustomView():
-					return "点 × 返回   Esc 隐藏"
+					return "点 × 返回 · Esc 隐藏"
 				default:
-					return "↑↓ 选择   ↵ 执行   Esc 隐藏"
+					return "↑↓ 选择 · ↵ 执行 · Esc 隐藏"
 				}
 			}).Style(hintStyle)
 		})
@@ -747,6 +848,13 @@ func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
 			return marketRowBase
 		})).
 		Children(func() {
+			ui.Box().Style(s.Dynamic(func() s.Attr {
+				if r.Selected() {
+					return rowIndicatorOn
+				}
+				return rowIndicatorIdle
+			}))
+
 			ui.Box().
 				Label(entry.Meta.Name + "市场图标").
 				Style(marketIconBox, s.Background(badgeColor(entry.Meta.Color))).
@@ -770,13 +878,21 @@ func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
 
 			ui.Row().Style(marketActionRow).Children(func() {
 				if entry.Enabled {
-					ui.Text("已添加").Style(marketStatusAdded)
+					ui.Box().Style(marketStatusBadge).Children(func() {
+						ui.Text("已添加").Style(marketStatusAdded)
+					})
 					ui.Button("移除").
 						Label("移除 " + entry.Meta.Name).
+						Style(marketRemoveBtnStyle).
+						KeepFocus().
+						FocusRing(false).
 						OnClick(func() { p.togglePlugin(entry.Meta.ID, false) })
 				} else {
-					ui.PrimaryButton("添加").
+					ui.Button("添加").
 						Label("添加 " + entry.Meta.Name).
+						Style(marketAddBtnStyle).
+						KeepFocus().
+						FocusRing(false).
 						OnClick(func() { p.togglePlugin(entry.Meta.ID, true) })
 				}
 			})
@@ -796,6 +912,13 @@ func (p *Panel) renderRow(res feature.Result, r ui.ListRow) {
 			p.activate(res)
 		}).
 		Children(func() {
+			ui.Box().Style(s.Dynamic(func() s.Attr {
+				if r.Selected() {
+					return rowIndicatorOn
+				}
+				return rowIndicatorIdle
+			}))
+
 			if res.LoadImage != nil {
 				if bm := p.thumbnailOf(res); bm != nil {
 					ui.Box().Style(thumbFrame).Children(func() {

@@ -16,11 +16,14 @@ import (
 var _ feature.CustomViewFeature = (*Feature)(nil)
 
 var (
+	randCardBg     = s.LightDark(s.Hex("#F7F8FA"), s.Hex("#23262D"))
+	randCardBorder = s.LightDark(s.Hex("#E5E8EE"), s.Hex("#343844"))
+
 	panelStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
-		s.Padding(12, 18),
-		s.Gap(12),
+		s.Padding(14, 18),
+		s.Gap(10),
 		s.Overflow(s.Scroll),
 	)
 	modeRowStyle = s.Of(
@@ -31,19 +34,21 @@ var (
 	)
 	resultCardStyle = s.Of(
 		s.Width(s.Fill),
-		s.MinHeight(86),
+		s.MinHeight(82),
 		s.Padding(12, 16),
 		s.Gap(8),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.Radius(10),
-		s.Background(s.Palette.Surface),
+		s.Background(randCardBg),
 		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.BorderColor(randCardBorder),
 	)
 	resultTextLarge = s.Of(
 		s.FontSize(22),
 		s.FontWeight(s.Semibold),
+		s.FontFeatures("tnum"),
+		s.TextColor(s.Palette.Text),
 		s.TextAlign(s.Center),
 		s.MaxLines(2),
 		s.Width(s.Fill),
@@ -51,6 +56,8 @@ var (
 	resultTextCompact = s.Of(
 		s.FontSize(16),
 		s.FontWeight(s.Semibold),
+		s.FontFeatures("tnum"),
+		s.TextColor(s.Palette.Text),
 		s.TextAlign(s.Center),
 		s.MaxLines(2),
 		s.Width(s.Fill),
@@ -73,9 +80,9 @@ var (
 		s.Padding(12, 14),
 		s.Gap(10),
 		s.Radius(10),
-		s.Background(s.Palette.Surface),
+		s.Background(randCardBg),
 		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.BorderColor(randCardBorder),
 	)
 	formRowStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -91,9 +98,10 @@ var (
 		s.Width(s.Fill),
 	)
 	fieldLabelStyle = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-	numInputStyle   = s.Of(s.Width(64))
-	rangeInputStyle = s.Of(s.Width(104))
+	numInputStyle   = s.Of(s.Width(64), s.FontFeatures("tnum"))
+	rangeInputStyle = s.Of(s.Width(104), s.FontFeatures("tnum"))
 	sliderGrowStyle = s.Of(s.Grow(1))
+	presetBtnStyle  = s.Of(s.Height(26), s.Padding(0, 10), s.Radius(6), s.FontSize(12))
 
 	actionRowStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -102,7 +110,7 @@ var (
 		s.Gap(10),
 		s.Width(s.Fill),
 	)
-	actionBtnStyle = s.Of(s.MinWidth(116))
+	actionBtnStyle = s.Of(s.Height(30), s.MinWidth(112), s.Padding(0, 16), s.Radius(7), s.FontSize(13))
 )
 
 // RenderView renders the interactive password / random number / UUID / Hex panel.
@@ -370,12 +378,12 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						ui.TextInput(minText).Label("最小值").Style(rangeInputStyle)
 						ui.Text("~").Style(fieldLabelStyle)
 						ui.TextInput(maxText).Label("最大值").Style(rangeInputStyle)
-						ui.Button("1-100").OnClick(func() {
+						ui.Button("1-100").Style(presetBtnStyle).OnClick(func() {
 							minText.Set("1")
 							maxText.Set("100")
 							regenerate()
 						})
-						ui.Button("6位码").OnClick(func() {
+						ui.Button("6位码").Style(presetBtnStyle).OnClick(func() {
 							minText.Set("100000")
 							maxText.Set("999999")
 							regenerate()

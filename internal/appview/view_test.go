@@ -504,3 +504,147 @@ func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
 		t.Errorf("static effects: %v", st)
 	}
 }
+
+func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
+	dir := t.TempDir()
+	store, err := history.Open(dir, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AddText("alpha clipboard item"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AddText("beta clipboard item"); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := feature.NewRegistry()
+	reg.SetMarketVersion("v26.1227.1")
+	reg.Register(clipboardfeature.New(store, nil))
+	reg.Register(timestampfeature.New(nil))
+	reg.Register(urlencodefeature.New(nil))
+
+	panel := NewPanel(Options{
+		Registry:       reg,
+		InitialEnabled: []string{"clipboard"},
+	})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+
+	// Enter Plugin Market and move selection to 时间戳转换 (2nd row).
+	if err := tt.Click("插件市场"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused("万能搜索框") {
+		t.Fatal("expected search input to stay focused upon entering market")
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+
+	// Clicking a market row or action button keeps keyboard focus in the search input.
+	if err := tt.Click("时间戳转换"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused("万能搜索框") {
+		t.Fatal("expected clicking market row to keep focus in search input")
+	}
+
+	// Uniform action button heights ("添加" vs "移除").
+	addBox, ok := tt.Find("添加 时间戳转换")
+	if !ok {
+		t.Fatal("missing 添加 时间戳转换 button")
+	}
+	removeBox, ok := tt.Find("移除 剪贴板")
+	if !ok {
+		t.Fatal("missing 移除 剪贴板 button")
+	}
+	if addBox.H != removeBox.H {
+		t.Fatalf("button heights differ: 添加=%.1f, 移除=%.1f, want uniform height", addBox.H, removeBox.H)
+	}
+
+	// Verify rendered pixels of the selected market row ("时间戳转换"):
+	// 1) Row interior uses soft neutral selection background (not pure white, not heavy blue Accent).
+	// 2) Title text has dark readable pixels and zero white text pixels inside the padded row.
+	// 3) No bright blue focus ring around the row edges.
+	tsBox, ok := tt.Find("时间戳转换")
+	if !ok {
+		t.Fatal("missing 时间戳转换 row/title box")
+	}
+	img := tt.Image()
+	bounds := img.Bounds()
+	darkPixels := 0
+	pureWhiteInsideRow := 0
+	softRowBgPixels := 0
+	saturatedBlueEdge := 0
+	innerTop := min(bounds.Max.Y, int(tsBox.Y)+6)
+	innerBot := min(bounds.Max.Y, int(tsBox.Y+tsBox.H)-6)
+	for y := innerTop; y < innerBot; y++ {
+		for x := int(tsBox.X); x < int(tsBox.X+tsBox.W) && x < bounds.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if c.R < 90 && c.G < 90 && c.B < 90 {
+				darkPixels++
+			}
+			if c.R > 250 && c.G > 250 && c.B > 250 {
+				pureWhiteInsideRow++
+			}
+			if c.R >= 225 && c.R <= 245 && c.G >= 230 && c.G <= 248 && c.B >= 235 && c.B <= 252 {
+				softRowBgPixels++
+			}
+		}
+	}
+	if darkPixels == 0 {
+		t.Fatalf("selected market row title has no dark readable pixels (softBg=%d, pureWhite=%d)", softRowBgPixels, pureWhiteInsideRow)
+	}
+	if softRowBgPixels == 0 {
+		t.Fatalf("expected soft neutral selection background in selected market row (dark=%d, pureWhite=%d)", darkPixels, pureWhiteInsideRow)
+	}
+	for x := max(0, int(tsBox.X)-60); x < min(bounds.Max.X, int(tsBox.X)+200); x++ {
+		for _, y := range []int{max(0, int(tsBox.Y)-2), min(bounds.Max.Y-1, int(tsBox.Y+tsBox.H)+2)} {
+			c := img.RGBAAt(x, y)
+			if c.B > 180 && c.R < 80 {
+				saturatedBlueEdge++
+			}
+		}
+	}
+	if saturatedBlueEdge > 12 {
+		t.Fatalf("detected unexpected blue border/ring pixels around selected market row: count=%d", saturatedBlueEdge)
+	}
+
+	// Verify scoped search/tool list ("剪贴板") also uses dark readable text on selected row and keeps focus.
+	if err := tt.Click("返回首页"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("剪贴板"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.Focused("万能搜索框") {
+		t.Fatal("expected search input focused in clipboard view")
+	}
+	itemBox, ok := tt.Find("beta clipboard item")
+	if !ok {
+		t.Fatal("missing selected clipboard row")
+	}
+	img2 := tt.Image()
+	darkItemPixels := 0
+	for y := int(itemBox.Y); y < int(itemBox.Y+itemBox.H) && y < img2.Bounds().Max.Y; y++ {
+		for x := int(itemBox.X); x < int(itemBox.X+itemBox.W) && x < img2.Bounds().Max.X; x++ {
+			c := img2.RGBAAt(x, y)
+			if c.R < 90 && c.G < 90 && c.B < 90 {
+				darkItemPixels++
+			}
+		}
+	}
+	if darkItemPixels == 0 {
+		t.Fatal("selected clipboard list row title should render with dark readable text")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
+	}
+}

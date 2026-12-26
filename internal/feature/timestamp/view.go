@@ -13,10 +13,14 @@ import (
 var _ feature.CustomViewFeature = (*Feature)(nil)
 
 var (
+	tsCardBg     = s.LightDark(s.Hex("#F7F8FA"), s.Hex("#23262D"))
+	tsCardBorder = s.LightDark(s.Hex("#E5E8EE"), s.Hex("#343844"))
+	tsResultBg   = s.LightDark(s.Hex("#FFFFFF"), s.Hex("#1B1E24"))
+
 	tsPanelStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
-		s.Padding(12, 18),
+		s.Padding(14, 18),
 		s.Gap(10),
 		s.Overflow(s.Scroll),
 	)
@@ -32,9 +36,9 @@ var (
 		s.Padding(10, 14),
 		s.Gap(8),
 		s.Radius(10),
-		s.Background(s.Palette.Surface),
+		s.Background(tsCardBg),
 		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.BorderColor(tsCardBorder),
 	)
 	tsLiveCardStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -44,9 +48,9 @@ var (
 		s.Padding(10, 14),
 		s.Gap(12),
 		s.Radius(10),
-		s.Background(s.Palette.Surface),
+		s.Background(tsCardBg),
 		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.BorderColor(tsCardBorder),
 	)
 	tsCardHeaderStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -61,23 +65,25 @@ var (
 		s.Width(s.Fill),
 	)
 	tsLiveColStyle   = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
-	tsLiveValueStyle = s.Of(s.FontSize(20), s.FontWeight(s.Semibold), s.SingleLine(true))
-	tsLiveSubStyle   = s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
-	tsTitleStyle     = s.Of(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(s.Palette.TextMuted))
-	tsInputGrowStyle = s.Of(s.Grow(1), s.MinWidth(0))
+	tsLiveValueStyle = s.Of(s.FontSize(20), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.SingleLine(true))
+	tsLiveSubStyle   = s.Of(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+	tsTitleStyle     = s.Of(s.FontSize(12), s.FontWeight(s.Medium), s.TextColor(s.Palette.TextMuted))
+	tsInputGrowStyle = s.Of(s.Grow(1), s.MinWidth(0), s.FontFeatures("tnum"))
 	tsResultBoxStyle = s.Of(
 		s.Grow(1),
 		s.MinWidth(0),
 		s.Padding(6, 10),
 		s.Radius(6),
-		s.Background(s.Palette.Background),
+		s.Background(tsResultBg),
 		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
+		s.BorderColor(tsCardBorder),
 	)
-	tsResultValueStyle = s.Of(s.FontSize(13), s.FontWeight(s.Semibold), s.SingleLine(true))
+	tsResultValueStyle = s.Of(s.FontSize(13), s.FontWeight(s.Medium), s.FontFeatures("tnum"), s.TextColor(s.Palette.Text), s.SingleLine(true))
 	tsResultErrorStyle = s.Of(s.FontSize(13), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 	tsActionsStyle     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.NoShrink(true))
 	tsSelectStyle      = s.Of(s.Width(176))
+	tsMiniBtnStyle     = s.Of(s.Height(26), s.Padding(0, 10), s.Radius(6), s.FontSize(12))
+	tsActionBtnStyle   = s.Of(s.Height(28), s.MinWidth(64), s.Padding(0, 12), s.Radius(6), s.FontSize(12.5))
 )
 
 // RenderView renders the interactive Unix timestamp <-> datetime converter panel.
@@ -232,7 +238,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return "继续"
 					}
 					return "暂停"
-				}).Label("暂停或继续").OnClick(func() {
+				}).Label("暂停或继续").Style(tsActionBtnStyle).OnClick(func() {
 					next := !paused.Peek()
 					paused.Set(next)
 					if !next {
@@ -244,7 +250,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return "已复制"
 					}
 					return "复制"
-				}).Label("复制当前时间戳").OnClick(func() {
+				}).Label("复制当前时间戳").Style(tsActionBtnStyle).OnClick(func() {
 					copyWithFeedback("now", liveTimestamp.Peek())
 				})
 			})
@@ -254,7 +260,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		ui.Column().Style(tsCardStyle).Children(func() {
 			ui.Row().Style(tsCardHeaderStyle).Children(func() {
 				ui.Text("时间戳 → 日期").Style(tsTitleStyle)
-				ui.Button("填入当前").OnClick(func() {
+				ui.Button("填入当前").Style(tsMiniBtnStyle).OnClick(func() {
 					tsInput.Set(FormatTimestamp(f.now(), Unit(unitIdx.Peek())))
 				})
 			})
@@ -281,7 +287,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return "已复制"
 					}
 					return "复制"
-				}).Label("复制日期结果").Disabled(func() bool { return tsToDate.Get() == "" }).OnClick(func() {
+				}).Label("复制日期结果").Style(tsActionBtnStyle).Disabled(func() bool { return tsToDate.Get() == "" }).OnClick(func() {
 					copyWithFeedback("date", tsToDate.Peek())
 				})
 			})
@@ -291,7 +297,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		ui.Column().Style(tsCardStyle).Children(func() {
 			ui.Row().Style(tsCardHeaderStyle).Children(func() {
 				ui.Text("日期 → 时间戳").Style(tsTitleStyle)
-				ui.Button("设为现在").OnClick(func() {
+				ui.Button("设为现在").Style(tsMiniBtnStyle).OnClick(func() {
 					loc := LoadTimezone(tzKey.Peek(), f.location())
 					dateInput.Set(FormatDateTimeForUnit(f.now(), loc, Unit(unitIdx.Peek())))
 				})
@@ -319,7 +325,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return "已复制"
 					}
 					return "复制"
-				}).Label("复制时间戳结果").Disabled(func() bool { return dateToTs.Get() == "" }).OnClick(func() {
+				}).Label("复制时间戳结果").Style(tsActionBtnStyle).Disabled(func() bool { return dateToTs.Get() == "" }).OnClick(func() {
 					copyWithFeedback("ts", dateToTs.Peek())
 				})
 			})
