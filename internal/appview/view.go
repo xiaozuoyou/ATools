@@ -238,6 +238,7 @@ func (p *Panel) View() {
 	}))
 
 	ui.Shortcut(0, ui.KeyEscape, p.hide)
+	ui.Shortcut(ui.Cmd, ui.KeyW, p.hide)
 	ui.Shortcut(0, ui.KeyDown, func() { p.move(1) })
 	ui.Shortcut(0, ui.KeyUp, func() { p.move(-1) })
 	ui.Shortcut(0, ui.KeyEnter, p.confirmSelected)

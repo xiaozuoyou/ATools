@@ -134,11 +134,16 @@ func TestUniversalPanelHomeEnterFeatureSearchAndPermissionBanner(t *testing.T) {
 		t.Fatalf("after clicking image: wrote=%+v hidden=%d", wrote, hidden)
 	}
 
-	// Escape hides immediately.
+	// Escape and Cmd+W both hide immediately without quitting.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if hidden != 3 {
 		t.Fatalf("after Escape: hidden=%d, want 3", hidden)
+	}
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Frame()
+	if hidden != 4 {
+		t.Fatalf("after Cmd+W: hidden=%d, want 4", hidden)
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

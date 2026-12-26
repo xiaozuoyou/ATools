@@ -31,23 +31,41 @@ import (
 
 const appName = "ATools"
 
+type doubleCtrlListener interface {
+	Start() error
+	Active() bool
+	Stop()
+}
+
 type atoolsApp struct {
-	dataDir  string
-	cfg      config.Config
-	store    *history.Store
-	coord    *clipboard.Coordinator
-	registry *feature.Registry
-	panel    *appview.Panel
-	win      *mygo.Window
-	tray     *mygo.Tray
-	listener *hotkey.Listener
-	stopClip func()
+	dataDir     string
+	cfg         config.Config
+	store       *history.Store
+	coord       *clipboard.Coordinator
+	registry    *feature.Registry
+	panel       *appview.Panel
+	win         *mygo.Window
+	tray        *mygo.Tray
+	listener    doubleCtrlListener
+	newListener func(time.Duration, func()) doubleCtrlListener
+	stopClip    func()
 
 	permMu       sync.Mutex
 	permNeeded   bool
 	permWatching bool
 	cancelCtx    context.Context
 	cancelFn     context.CancelFunc
+}
+
+func newAToolsApp() *atoolsApp {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &atoolsApp{
+		cancelCtx: ctx,
+		cancelFn:  cancel,
+		newListener: func(interval time.Duration, onToggle func()) doubleCtrlListener {
+			return hotkey.NewListener(interval, onToggle)
+		},
+	}
 }
 
 func main() {
@@ -58,20 +76,20 @@ func main() {
 		return
 	}
 
+	mygo.App.SetName(appName)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	app := &atoolsApp{
-		cancelCtx: ctx,
-		cancelFn:  cancel,
-	}
-
-	mygo.App.SetName(appName)
+	app := newAToolsApp()
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnSecondInstance(func([]string, string) { app.show() })
+	mygo.App.OnActivate(func(hasVisibleWindows bool) {
+		if !hasVisibleWindows {
+			app.show()
+		}
+	})
 	mygo.App.WhenReady(app.ready)
 
 	if err := mygo.App.Run(); err != nil {
@@ -111,12 +129,45 @@ func (a *atoolsApp) ready() {
 	})
 
 	a.coord = clipboard.NewCoordinator(clipboard.MyGoSystem{}, store, func([]history.Item) {
-		if a.win != nil {
-			a.win.Update(func() { a.panel.Refresh() })
+		a.postMain(func() {
+			if a.panel != nil {
+				a.panel.Refresh()
+			}
+		})
+	})
+
+	a.ensureWindow()
+
+	a.stopClip = mygo.Clipboard.OnChanged(func() {
+		if _, err := a.coord.HandleChange(); err != nil {
+			log.Printf("clipboard change: %v", err)
 		}
 	})
 
-	a.win = mygo.NewWindow(mygo.WindowOptions{
+	interval := time.Duration(cfg.DoubleCtrlMs) * time.Millisecond
+	a.listener = a.newListener(interval, func() {
+		a.postMain(a.toggle)
+	})
+	a.setupTray()
+	a.tryStartDoubleCtrl()
+
+	// If double-Ctrl permission is missing on a user-initiated launch, open the
+	// panel so the user immediately sees the permission guide instead of silent failure.
+	if a.isPermissionNeeded() && !mygo.App.WasOpenedAtLogin() {
+		a.show()
+	}
+
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		a.shutdown()
+	})
+}
+
+func (a *atoolsApp) ensureWindow() *mygo.Window {
+	if a.win != nil && !a.win.IsDestroyed() {
+		return a.win
+	}
+
+	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:         appName,
 		Panel:         true,
 		Hidden:        true,
@@ -130,46 +181,43 @@ func (a *atoolsApp) ready() {
 		Content:       ui.View(a.panel.View),
 	})
 
-	a.win.OnClose(func(e *mygo.CloseEvent) {
+	w.OnClose(func(e *mygo.CloseEvent) {
 		if e.Quitting {
 			return
 		}
 		e.PreventDefault()
-		a.win.Hide()
+		a.hide()
 	})
-	a.win.OnBlur(a.win.Hide)
-
-	a.stopClip = mygo.Clipboard.OnChanged(func() {
-		if _, err := a.coord.HandleChange(); err != nil {
-			log.Printf("clipboard change: %v", err)
+	w.OnClosed(func() {
+		if a.win == w {
+			a.win = nil
 		}
 	})
+	w.OnBlur(a.hide)
 
-	interval := time.Duration(cfg.DoubleCtrlMs) * time.Millisecond
-	a.listener = hotkey.NewListener(interval, a.toggle)
-	a.setupTray()
-	a.tryStartDoubleCtrl()
+	a.win = w
+	return w
+}
 
-	// If double-Ctrl permission is missing on a user-initiated launch, open the
-	// panel so the user immediately sees the permission guide instead of silent failure.
-	if a.isPermissionNeeded() && !mygo.App.WasOpenedAtLogin() {
-		a.show()
+func (a *atoolsApp) shutdown() {
+	if a.cancelFn != nil {
+		a.cancelFn()
 	}
+	if a.listener != nil {
+		a.listener.Stop()
+	}
+	if a.stopClip != nil {
+		a.stopClip()
+		a.stopClip = nil
+	}
+	if a.tray != nil {
+		a.tray.Destroy()
+		a.tray = nil
+	}
+}
 
-	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
-		if a.cancelFn != nil {
-			a.cancelFn()
-		}
-		if a.listener != nil {
-			a.listener.Stop()
-		}
-		if a.stopClip != nil {
-			a.stopClip()
-		}
-		if a.tray != nil {
-			a.tray.Destroy()
-		}
-	})
+func (a *atoolsApp) postMain(fn func()) {
+	mygo.App.WhenReady(fn)
 }
 
 func (a *atoolsApp) tryStartDoubleCtrl() {
@@ -206,9 +254,7 @@ func (a *atoolsApp) requestInputPermission() {
 				log.Printf("open input monitoring settings: %v", err)
 			}
 		}
-		if a.win != nil {
-			a.win.Update(a.tryStartDoubleCtrl)
-		}
+		a.postMain(a.tryStartDoubleCtrl)
 	}()
 }
 
@@ -242,9 +288,7 @@ func (a *atoolsApp) ensurePermissionWatcher() {
 				inputOK := permissionflow.Allowed(permissionflow.InputMonitoring)
 				axOK := permissionflow.Allowed(permissionflow.Accessibility)
 				if inputOK || axOK {
-					if a.win != nil {
-						a.win.Update(a.tryStartDoubleCtrl)
-					}
+					a.postMain(a.tryStartDoubleCtrl)
 					if a.listener != nil && a.listener.Active() {
 						return
 					}
@@ -283,34 +327,28 @@ func (a *atoolsApp) selectClipboardItem(item history.Item) error {
 }
 
 func (a *atoolsApp) show() {
-	if a.win == nil {
-		return
-	}
+	w := a.ensureWindow()
 	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
-	w, h := a.win.Size()
-	x := d.WorkArea.X + (d.WorkArea.Width-w)/2
-	y := d.WorkArea.Y + (d.WorkArea.Height-h)/3
-	a.win.SetPosition(x, y)
+	ww, wh := w.Size()
+	x := d.WorkArea.X + (d.WorkArea.Width-ww)/2
+	y := d.WorkArea.Y + (d.WorkArea.Height-wh)/3
+	w.SetPosition(x, y)
 	a.panel.PrepareShow()
-	a.win.Show()
-	a.win.Focus()
+	w.Show()
 }
 
 func (a *atoolsApp) hide() {
-	if a.win != nil {
+	if a.win != nil && !a.win.IsDestroyed() {
 		a.win.Hide()
 	}
 }
 
 func (a *atoolsApp) toggle() {
-	if a.win == nil {
+	if a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible() {
+		a.hide()
 		return
 	}
-	if a.win.IsVisible() {
-		a.hide()
-	} else {
-		a.show()
-	}
+	a.show()
 }
 
 func (a *atoolsApp) setupTray() {
