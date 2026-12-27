@@ -1,6 +1,6 @@
 # ATools 品牌与图标资源
 
-Logo、App 图标与 16 个工具图标的源文件与处理工具。
+Logo、App 图标与 22 个工具图标的源文件与处理工具。
 
 ## 目录
 
@@ -9,7 +9,7 @@ Logo、App 图标与 16 个工具图标的源文件与处理工具。
 | `build_brand.py` | Logo 源（`logo/logo-v1…v4.svg`，已选 V3 双色 A） |
 | `logo/` | Logo SVG 与 `logo-v3-1024.png`（App 图标源） |
 | `prep_icons/` | 图标归一化工具：按透明内容裁切 → 居中 → 缩放 |
-| `icons-png/` | 16 个图标的 256×256 透明底 PNG（最终产物，复制到 `internal/icons/`） |
+| `icons-png/` | 22 个图标的 256×256 透明底 PNG（最终产物，复制到 `internal/icons/`） |
 | `render/` | 真实 UI 离屏渲染截图（首页 / 插件市场 / 搜索结果，浅色与深色） |
 | `tray-32.png` | 托盘图标（模板图标）放大图 |
 
@@ -30,6 +30,7 @@ Logo、App 图标与 16 个工具图标的源文件与处理工具。
 # 1. 把生成好的透明底 PNG 放进任意目录（文件名即图标名）
 #    clipboard timestamp urlencode random imgcompress translate settings market
 #    folder file web mail swatch json base64 calc
+#    calculator launcher imgconvert removebg crop imgresize
 # 2. 归一化（默认 256×256，内容长边占 86%）
 go run ./design/brand/prep_icons <源目录> design/brand/icons-png 256 0.86
 # 3. 复制进内嵌目录

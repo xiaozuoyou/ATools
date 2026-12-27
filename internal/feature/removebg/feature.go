@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
+	"atools/internal/icons"
 	"atools/internal/version"
 )
 
@@ -37,6 +38,7 @@ func (*Feature) Meta() feature.Metadata {
 		Version:     version.Current,
 		Keywords:    []string{"去除背景", "抠图", "removebg", "bg", "图片"},
 		Placeholder: "拖入或粘贴一张图片",
+		IconPNG:     icons.PNG("removebg"),
 	}
 }
 
@@ -57,6 +59,7 @@ func (tool *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 	return []feature.Result{{
 		ID: meta.ID + ":ctx", FeatureID: meta.ID, Kind: feature.ResultEnter,
 		Title: meta.Name, Subtitle: photos[0].Name, Meta: "透明 PNG",
+		IconPNG: meta.IconPNG,
 		Score: 155, Payload: &input,
 	}}
 }

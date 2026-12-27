@@ -29,7 +29,7 @@ func (*Feature) Meta() feature.Metadata {
 		Version:     version.Current,
 		Keywords:    []string{"图片格式转换", "转换格式", "格式转换", "图片", "convert", "heic", "webp", "png", "jpg", "jpeg", "gif"},
 		Placeholder: "粘贴或拖入图片",
-		IconPNG:     icons.PNG("imgcompress"),
+		IconPNG:     icons.PNG("imgconvert"),
 	}
 }
 

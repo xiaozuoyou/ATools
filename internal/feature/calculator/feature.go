@@ -23,7 +23,7 @@ func (*Feature) Meta() feature.Metadata {
 	return feature.Metadata{
 		ID: FeatureID, Name: "计算器", Description: "计算稿纸与历史记录", Version: version.Current,
 		Keywords:    []string{"计算器", "计算", "calc", "calculator", "算式", "计算稿纸"},
-		Placeholder: "输入算式，回车记录 · ans 引用上一条", IconPNG: icons.PNG("calc"),
+		Placeholder: "输入算式，回车记录 · ans 引用上一条", IconPNG: icons.PNG("calculator"),
 	}
 }
 

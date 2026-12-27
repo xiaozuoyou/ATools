@@ -18,7 +18,7 @@ import (
 
 const FeatureID = "launcher"
 
-var icon = icons.PNG("folder")
+var icon = icons.PNG("launcher")
 
 type application struct {
 	root, path, name string
