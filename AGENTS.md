@@ -176,9 +176,12 @@ make release                        # 默认 Beta；稳定版改用 make release
   "clipboard_context_max_age_seconds": 600,
   "enabled_plugins": ["clipboard"],
   "proxy_mode": "system",
-  "proxy_addr": ""
+  "proxy_addr": "",
+  "appearance": "auto"
 }
 ```
+
+- `appearance` 取 `auto`（跟随系统）/ `light` / `dark`，非法值在 `config.normalize` 中回退为 `auto`；面板通过 `appview.Panel.SetAppearance` 在运行时切换主题。
 
 - 新增配置字段时必须使用 `omitempty` 并在 `config.normalize` 中补齐合理默认值，保证旧 `config.json` 无痛升级。
 

@@ -136,6 +136,39 @@ func proxyModeFromIndex(idx int) string {
 	}
 }
 
+func appearanceIndexOf(mode string) int {
+	switch mode {
+	case config.AppearanceLight:
+		return 1
+	case config.AppearanceDark:
+		return 2
+	default:
+		return 0
+	}
+}
+
+func appearanceModeFromIndex(idx int) string {
+	switch idx {
+	case 1:
+		return config.AppearanceLight
+	case 2:
+		return config.AppearanceDark
+	default:
+		return config.AppearanceAuto
+	}
+}
+
+func appearanceLabel(mode string) string {
+	switch mode {
+	case config.AppearanceLight:
+		return "浅色"
+	case config.AppearanceDark:
+		return "深色"
+	default:
+		return "自动"
+	}
+}
+
 // RenderView renders the native Settings page following DESIGN.md tokens.
 func (f *Feature) RenderView(_ feature.ViewHost) {
 	initState := f.currentState()
@@ -162,6 +195,10 @@ func (f *Feature) RenderView(_ feature.ViewHost) {
 	openAtLoginSig := ui.NewSignal(initState.OpenAtLogin)
 	loginFeedback := ui.NewSignal("")
 	loginIsErr := ui.NewSignal(false)
+
+	appearanceIdx := ui.NewSignal(appearanceIndexOf(initState.Appearance))
+	appearanceFeedback := ui.NewSignal("")
+	appearanceIsErr := ui.NewSignal(false)
 
 	versionText := initState.Version
 
@@ -327,7 +364,43 @@ func (f *Feature) RenderView(_ feature.ViewHost) {
 		}
 	})
 
+	// Watch appearance switches: apply immediately, roll back on failure.
+	lastAppearanceIdx := appearanceIndexOf(initState.Appearance)
+	ui.Watch(appearanceIdx.Get, func(next, _ int) {
+		if next == lastAppearanceIdx {
+			return
+		}
+		lastAppearanceIdx = next
+		mode := appearanceModeFromIndex(next)
+		if err := f.applyAppearance(mode); err != nil {
+			appearanceIsErr.Set(true)
+			appearanceFeedback.Set("切换外观失败：" + err.Error())
+			lastAppearanceIdx = appearanceIndexOf(f.currentState().Appearance)
+			appearanceIdx.Set(lastAppearanceIdx)
+			return
+		}
+		appearanceIsErr.Set(false)
+		appearanceFeedback.Set("已切换为" + appearanceLabel(mode))
+	})
+
 	ui.Column().Style(stPanelStyle).Children(func() {
+		// Card 0: Appearance
+		ui.Column().Style(theme.CardStyle).Children(func() {
+			ui.Row().Style(stCardHeaderStyle).Children(func() {
+				ui.Text("外观").Style(stCardTitleStyle)
+				ui.Segmented(appearanceIdx, "自动", "浅色", "深色").Label("外观模式")
+			})
+
+			ui.Show(func() bool { return appearanceFeedback.Get() != "" }, func() {
+				ui.Text(appearanceFeedback).Label("外观反馈").Style(s.Dynamic(func() s.Attr {
+					if appearanceIsErr.Get() {
+						return stFeedbackErrStyle
+					}
+					return stFeedbackOKStyle
+				}))
+			})
+		})
+
 		// Card 1: Global wake shortcut
 		ui.Column().Style(theme.CardStyle).Children(func() {
 			ui.Row().Style(stCardHeaderStyle).Children(func() {

@@ -254,6 +254,7 @@ func (a *atoolsApp) ready() {
 		SetRecordingShortcut: a.setRecordingShortcut,
 		ApplyProxy:           a.applyProxyConfig,
 		SetOpenAtLogin:       a.setOpenAtLogin,
+		ApplyAppearance:      a.applyAppearanceConfig,
 	}))
 
 	var initialRecent []string
@@ -267,6 +268,7 @@ func (a *atoolsApp) ready() {
 		TriggerHint:         a.currentTriggerLabel(),
 		InitialRecent:       initialRecent,
 		InitialEnabled:      cfg.EnabledList(),
+		InitialAppearance:   cfg.Appearance,
 		OnReadClipboard:     func() *appview.ClipboardSnapshot { return wake.Read(a.readClipboard) },
 		OnRecordRecent:      a.recordRecentFeature,
 		OnSetPluginEnabled:  a.setPluginEnabled,
@@ -399,6 +401,7 @@ func (a *atoolsApp) settingsState() settingsfeature.State {
 		ProxyMode:       cfg.ProxyMode,
 		ProxyAddr:       cfg.ProxyAddr,
 		OpenAtLogin:     openAtLogin,
+		Appearance:      cfg.Appearance,
 		Version:         version.Current,
 	}
 }
@@ -597,6 +600,26 @@ func (a *atoolsApp) setOpenAtLogin(enabled bool) error {
 		return err
 	}
 	a.refreshTrayMenu()
+	return nil
+}
+
+func (a *atoolsApp) applyAppearanceConfig(mode string) error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if !config.ValidAppearance(mode) {
+		return fmt.Errorf("不支持的外观模式：%s", mode)
+	}
+
+	a.cfgMu.Lock()
+	a.cfg.Appearance = mode
+	cfgSnap := a.cfg
+	a.cfgMu.Unlock()
+
+	if err := config.Save(a.dataDir, cfgSnap); err != nil {
+		return fmt.Errorf("保存外观配置失败：%v", err)
+	}
+	if a.panel != nil {
+		a.panel.SetAppearance(mode)
+	}
 	return nil
 }
 

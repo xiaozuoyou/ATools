@@ -34,6 +34,11 @@ const (
 	ProxyModeDirect  = "direct"
 	DefaultProxyMode = ProxyModeSystem
 
+	AppearanceAuto    = "auto"
+	AppearanceLight   = "light"
+	AppearanceDark    = "dark"
+	DefaultAppearance = AppearanceAuto
+
 	fileName = "config.json"
 )
 
@@ -50,6 +55,7 @@ type Config struct {
 	EnabledPlugins                *[]string `json:"enabled_plugins,omitempty"`
 	ProxyMode                     string    `json:"proxy_mode,omitempty"`
 	ProxyAddr                     string    `json:"proxy_addr,omitempty"`
+	Appearance                    string    `json:"appearance,omitempty"`
 }
 
 // Default returns the default ATools configuration.
@@ -62,6 +68,17 @@ func Default() Config {
 		ClipboardContextMaxAgeSeconds: DefaultClipboardContextMaxAgeSeconds,
 		EnabledPlugins:                &enabled,
 		ProxyMode:                     DefaultProxyMode,
+		Appearance:                    DefaultAppearance,
+	}
+}
+
+// ValidAppearance reports whether mode is a supported appearance mode.
+func ValidAppearance(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case AppearanceAuto, AppearanceLight, AppearanceDark:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -245,6 +262,12 @@ func normalize(cfg Config) Config {
 		}
 	default:
 		cfg.ProxyMode = DefaultProxyMode
+	}
+	cfg.Appearance = strings.ToLower(strings.TrimSpace(cfg.Appearance))
+	switch cfg.Appearance {
+	case AppearanceAuto, AppearanceLight, AppearanceDark:
+	default:
+		cfg.Appearance = DefaultAppearance
 	}
 	return cfg
 }

@@ -21,6 +21,7 @@ type State struct {
 	ProxyMode       string
 	ProxyAddr       string
 	OpenAtLogin     bool
+	Appearance      string
 	Version         string
 }
 
@@ -40,6 +41,7 @@ type Options struct {
 	SetRecordingShortcut func(recording bool)
 	ApplyProxy           func(mode, addr string) (normalizedAddr string, err error)
 	SetOpenAtLogin       func(enabled bool) error
+	ApplyAppearance      func(mode string) error
 }
 
 // Feature provides the built-in Settings page pinned on the home launcher.
@@ -59,9 +61,9 @@ func (f *Feature) Meta() feature.Metadata {
 	return feature.Metadata{
 		ID:            FeatureID,
 		Name:          "设置",
-		Description:   "唤醒快捷键、网络代理、开机启动与版本信息",
+		Description:   "唤醒快捷键、外观、网络代理、开机启动与版本信息",
 		Version:       version.Current,
-		Keywords:      []string{"设置", "偏好", "快捷键", "唤醒", "代理", "开机启动", "版本", "更新", "update", "settings", "preferences", "config", "hotkey", "proxy", "sz"},
+		Keywords:      []string{"设置", "偏好", "快捷键", "唤醒", "外观", "浅色", "深色", "配色", "主题", "代理", "开机启动", "版本", "更新", "update", "settings", "preferences", "config", "hotkey", "proxy", "appearance", "theme", "dark", "light", "sz"},
 		Placeholder:   "设置与偏好",
 		IconPNG:       icons.PNG("settings"),
 		BuiltInSystem: true,
@@ -84,6 +86,9 @@ func (f *Feature) currentState() State {
 	}
 	if strings.TrimSpace(st.ProxyMode) == "" {
 		st.ProxyMode = config.DefaultProxyMode
+	}
+	if !config.ValidAppearance(st.Appearance) {
+		st.Appearance = config.DefaultAppearance
 	}
 	if strings.TrimSpace(st.Version) == "" {
 		st.Version = version.Current
@@ -117,4 +122,11 @@ func (f *Feature) setOpenAtLogin(enabled bool) error {
 		return errors.New("当前环境不支持开机启动设置")
 	}
 	return f.opts.SetOpenAtLogin(enabled)
+}
+
+func (f *Feature) applyAppearance(mode string) error {
+	if f.opts.ApplyAppearance == nil {
+		return nil
+	}
+	return f.opts.ApplyAppearance(mode)
 }

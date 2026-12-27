@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/clipboard"
+	"atools/internal/config"
 	"atools/internal/feature"
 	"atools/internal/theme"
 )
@@ -50,6 +51,7 @@ type Options struct {
 	TriggerHint         string
 	InitialRecent       []string
 	InitialEnabled      []string
+	InitialAppearance   string
 	OnReadClipboard     func() *ClipboardSnapshot
 	OnRecordRecent      func(featureID string) []string
 	OnSetPluginEnabled  func(featureID string, enabled bool) []string
@@ -64,6 +66,7 @@ type Options struct {
 type Panel struct {
 	registry    *feature.Registry
 	triggerHint *ui.Signal[string]
+	appearance  *ui.Signal[string]
 
 	activeFeature    *ui.Signal[string]
 	activeTab        *ui.Signal[string]
@@ -129,6 +132,7 @@ func NewPanel(opts Options) *Panel {
 	return &Panel{
 		registry:            reg,
 		triggerHint:         ui.NewSignal(hint),
+		appearance:          ui.NewSignal(normalizeAppearance(opts.InitialAppearance)),
 		activeFeature:       ui.NewSignal(""),
 		activeTab:           ui.NewSignal(""),
 		enterSeq:            ui.NewSignal[uint64](0),
@@ -185,6 +189,37 @@ func (p *Panel) SetTriggerHint(hint string) {
 		hint = "双击 Ctrl"
 	}
 	p.triggerHint.Set(hint)
+}
+
+// normalizeAppearance maps any input to a supported appearance mode.
+func normalizeAppearance(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case config.AppearanceLight:
+		return config.AppearanceLight
+	case config.AppearanceDark:
+		return config.AppearanceDark
+	default:
+		return config.AppearanceAuto
+	}
+}
+
+// SetAppearance switches the panel between following the system appearance
+// and a forced light or dark theme. It takes effect on the next frame.
+func (p *Panel) SetAppearance(mode string) {
+	p.appearance.Set(normalizeAppearance(mode))
+}
+
+// applyAppearance makes the window follow the configured appearance: the
+// system's, or a forced light or dark theme.
+func (p *Panel) applyAppearance(c *ui.Context) {
+	switch p.appearance.Peek() {
+	case config.AppearanceLight:
+		c.SetTheme(theme.LightTheme())
+	case config.AppearanceDark:
+		c.SetTheme(theme.DarkTheme())
+	default:
+		c.SetThemes(theme.LightTheme(), theme.DarkTheme())
+	}
 }
 
 // PrepareShow resets the panel, inspects the latest system clipboard snapshot for
@@ -562,7 +597,10 @@ var (
 // View constructs the MyGo native UI tree for the uTools-style launcher.
 func (p *Panel) View() {
 	c := ui.Current()
-	c.SetThemes(theme.LightTheme(), theme.DarkTheme())
+	p.applyAppearance(c)
+	ui.Watch(p.appearance.Get, func(_, _ string) {
+		p.applyAppearance(c)
+	})
 	p.homeTools = ui.NewMemoFunc(func() []feature.Metadata {
 		return p.registry.HomeTools(p.recentIDs.Get(), p.enabledIDs.Get())
 	}, metasEqual)
