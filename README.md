@@ -69,6 +69,7 @@ ATools 是一款面向 macOS 的轻量桌面效率工具箱，采用纯 Go 原�
 
 ### 安装与首次打开（macOS）
 
+- **从 Releases 下载**：推送 `v*` 版本标签后，GitHub Actions 会自动构建并发布 `.dmg` 安装镜像、`.app.zip` 与 `SHA256SUMS.txt` 至 [GitHub Releases](https://github.com/xiaozuoyou/ATools/releases)。
 - **本机构建运行**：执行 `make build-app` 后，直接双击或运行 `open build/darwin-arm64/ATools.app` 即可启动。
 - **下载的未公证应用**：当前版本使用 ad-hoc 签名、暂未接入 Apple Developer 公证。若通过浏览器或 Releases 下载后首次打开提示「无法验证开发者」，请在访达中**右键应用 → 打开**，或在 **系统设置 → 隐私与安全性** 底部点击 **仍要打开** 放行一次。
 - **双击修饰键权限**：使用「双击 Ctrl / Option / Shift / Cmd」全局唤醒时，需在 **系统设置 → 隐私与安全性 → 输入监控** 中勾选 **ATools**（未授权时面板顶部会自动显示引导条；重新编译后如签名指纹变化需重新勾选）。切换为「组合快捷键」模式则不依赖输入监控权限。
@@ -99,6 +100,8 @@ make build-app
 # 运行静态检查与全量测试（含 -race）
 make vet && make test
 ```
+
+发版采用 CalVer（`vYY.MMDD.R`）：维护者运行 `make bump-version` → 提交 → 按 `VERSION` 打 `v*` 标签并推送到 GitHub 后，`.github/workflows/release.yml` 会自动校验版本、打包 macOS `.dmg` 并发布到 GitHub Releases（仅推送仓库后才会触发；详细步骤见 [AGENTS.md](AGENTS.md)）。
 
 ## 文档与声明
 

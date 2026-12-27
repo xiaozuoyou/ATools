@@ -118,21 +118,29 @@ make bump-version                    # 按当天日期生成下一版本并写�
 # 验证与打包
 make vet && make test && make build-app
 
-# 确认无误后手动提交并打 tag（不要自动 push）
+# 确认无误后手动提交并打 tag（不要在未获授权时自动 push）
 VER=$(cat VERSION)
 git add VERSION
 git commit -m "发布: ${VER}"
 git tag "${VER}"
+
+# 维护者手动推送代码与标签到 GitHub 后，自动触发 .github/workflows/release.yml 打包发布
+git push origin main "${VER}"
 ```
 
 ---
 
-## 6. CI 触发策略（`.github/workflows/ci.yml`）
+## 6. CI / CD 触发策略（`.github/workflows/`）
 
-按平台拆分任务，避免日常开发被 macOS runner 排队阻塞：
+日常集成与版本发布拆分管理，平时 `push/PR` 不触发 macOS 打包：
 
-- **日常 `push`（`main`）与 `pull_request`**：仅运行 `ubuntu-latest`，执行 `bumpversion -check`、`go vet ./...`、`GOOS=darwin GOARCH=arm64 go vet ./...`、`mygo vet .`、`go test -count=1 ./...`、`go test -race -count=1 ./...`、`make build` + `-version` 断言，以及 `darwin/arm64` & `darwin/amd64` 交叉编译检查。
-- **发版标签（`v*`）或手动触发（`workflow_dispatch`）**：在 `linux` job 成功后追加运行 `macos-latest`，执行 `make build-app` 并校验 `Info.plist` 版本号、包内二进制 `-version` 与 `codesign` 签名。
+- **CI（`.github/workflows/ci.yml`）**：
+  - 日常 `push`（`main`）与 `pull_request`：仅运行 `ubuntu-latest`，执行 `bumpversion -check`、`go vet ./...`、`GOOS=darwin GOARCH=arm64 go vet ./...`、`mygo vet .`、`go test -count=1 ./...`、`go test -race -count=1 ./...`、`make build` + `-version` 断言，以及 `darwin/arm64` & `darwin/amd64` 交叉编译检查。
+  - 手动触发（`workflow_dispatch`）：在 Linux 检查通过后追加运行 `macos-latest`，演练 `make build-app` 打包并校验版本号与签名。
+- **CD 发布（`.github/workflows/release.yml`）**：
+  - 仅在向 GitHub 推送 `v*` 标签（如 `v26.1227.1`）时触发（本地打 tag 未推送前不会运行）。
+  - `verify`（`ubuntu-latest`）：强制校验 Git tag 与根目录 `VERSION` 完全一致（不一致直接失败），并跑通 vet / test (`-race`) / 交叉编译检查。
+  - `release`（`macos-latest`，`needs: verify`，`permissions: contents: write`）：执行 `make build-dmg` 产出 `build/darwin-<arch>/atools-<short_version>-<arch>.dmg` 并做 `codesign --verify --deep --strict`、Info.plist 与包内二进制 `-version` 断言，同时用 `ditto` 打包 `.app.zip` 与 `SHA256SUMS.txt`，最后通过 `gh release create`（已存在时自动回退 `gh release upload --clobber`）幂等发布到 GitHub Releases。
 
 ---
 
