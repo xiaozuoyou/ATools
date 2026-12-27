@@ -261,7 +261,7 @@ func TestBuildRowSpansSyntaxColors(t *testing.T) {
 		byPath[r.Path] = r
 	}
 
-	check := func(path string, wantSpanCount int, wantLastText string) {
+	check := func(path string, wantSpanCount int, wantSpanIdx int, wantText string) {
 		t.Helper()
 		row, ok := byPath[path]
 		if !ok {
@@ -271,18 +271,20 @@ func TestBuildRowSpansSyntaxColors(t *testing.T) {
 		if len(spans) != wantSpanCount {
 			t.Fatalf("%s: got %d spans, want %d (%+v)", path, len(spans), wantSpanCount, spans)
 		}
-		if spans[len(spans)-1].Text != wantLastText {
-			t.Fatalf("%s: last span text = %q, want %q", path, spans[len(spans)-1].Text, wantLastText)
+		if spans[wantSpanIdx].Text != wantText {
+			t.Fatalf("%s: span[%d] text = %q, want %q", path, wantSpanIdx, spans[wantSpanIdx].Text, wantText)
 		}
 	}
 
-	check("JSON.s", 3, `"hi"`)
-	check("JSON.n", 3, "42")
-	check("JSON.b", 3, "true")
-	check("JSON.nil", 3, "null")
-	check("JSON.obj", 3, "{…} 1 key")
-	check("JSON.arr", 3, "[…] 2 items")
-	check("JSON.empty", 3, "{}")
+	check("JSON.s", 3, 2, `"hi"`)
+	check("JSON.n", 3, 2, "42")
+	check("JSON.b", 3, 2, "true")
+	check("JSON.nil", 3, 2, "null")
+	check("JSON.obj", 4, 2, "{…} 1 key")
+	check("JSON.obj", 4, 3, "  k: 1")
+	check("JSON.arr", 4, 2, "[…] 2 items")
+	check("JSON.arr", 4, 3, "  1, 2")
+	check("JSON.empty", 3, 2, "{}")
 
 	// Verify distinct syntax styles across value types (non-zero style attributes).
 	strSpans := BuildRowSpans(byPath["JSON.s"])
@@ -560,6 +562,220 @@ func TestViewCopyKeyValueFeedbackAndArrayElemDisabled(t *testing.T) {
 	tt.Frame()
 	if len(copied) != before+1 || copied[before] != "ui" {
 		t.Fatalf("copied array element value = %v, want 'ui'", copied[before:])
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("tt untracked reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("tt static effects: %v", st)
+	}
+}
+
+func TestCollapsedPreviewSearchAndInspectorHelpers(t *testing.T) {
+	raw := `{
+		"users": [
+			{"id": 1, "name": "Alice", "role": "admin", "extra": true, "meta": {"region": "us"}},
+			{"id": 2, "name": "Bob", "tags": ["go", "native"]}
+		],
+		"greeting": "你好世界",
+		"empty": {}
+	}`
+	doc, err := Parse(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+
+	// ParentID links must be populated accurately.
+	if doc.Root.ParentID != -1 {
+		t.Fatalf("root ParentID = %d, want -1", doc.Root.ParentID)
+	}
+	usersNode := doc.Root.Children[0]
+	if usersNode.ParentID != doc.Root.ID {
+		t.Fatalf("users ParentID = %d, want %d", usersNode.ParentID, doc.Root.ID)
+	}
+	firstUser := usersNode.Children[0]
+	if firstUser.ParentID != usersNode.ID {
+		t.Fatalf("firstUser ParentID = %d, want %d", firstUser.ParentID, usersNode.ID)
+	}
+
+	// Expand/collapse state predicates.
+	if !HasExpandableContainers(doc.Root) {
+		t.Fatal("expected HasExpandableContainers = true")
+	}
+	if HasCollapsedContainers(doc.Root, nil) {
+		t.Fatal("nil collapsed map must report HasCollapsedContainers = false")
+	}
+	if IsAllCollapsed(doc.Root, nil) {
+		t.Fatal("nil collapsed map must report IsAllCollapsed = false")
+	}
+	folded := CollapseAll(doc.Root)
+	if !HasCollapsedContainers(doc.Root, folded) || !IsAllCollapsed(doc.Root, folded) {
+		t.Fatal("CollapseAll must satisfy HasCollapsedContainers and IsAllCollapsed")
+	}
+
+	// Collapsed inline preview shows bounded first 3 items with ellipsis.
+	rows := Flatten(doc.Root, map[int]bool{firstUser.ID: true})
+	var preview string
+	for _, r := range rows {
+		if r.NodeID == firstUser.ID {
+			preview = r.CollapsedPreview
+		}
+	}
+	if !strings.Contains(preview, `id: 1`) || !strings.Contains(preview, `name: "Alice"`) || !strings.HasSuffix(preview, "…") {
+		t.Fatalf("unexpected collapsed preview: %q", preview)
+	}
+
+	// SearchNodes matches keys and scalar values case-insensitively.
+	matches := SearchNodes(doc, "ALICE", 50)
+	if len(matches) != 1 || doc.NodeByID(matches[0]).Path != "JSON.users[0].name" {
+		t.Fatalf("SearchNodes(ALICE) = %v", matches)
+	}
+	regionMatches := SearchNodes(doc, "region", 50)
+	if len(regionMatches) != 1 || doc.NodeByID(regionMatches[0]).Path != "JSON.users[0].meta.region" {
+		t.Fatalf("SearchNodes(region) = %v", regionMatches)
+	}
+
+	// ExpandAncestors unfolds only ancestors of the matched node.
+	if !ExpandAncestors(doc, regionMatches[0], folded) {
+		t.Fatal("expected ExpandAncestors to unfold collapsed ancestors")
+	}
+	if folded[usersNode.ID] || folded[firstUser.ID] || folded[firstUser.Children[4].ID] {
+		t.Fatalf("ancestors of region should be unfolded: %v", folded)
+	}
+
+	// Type badges, summaries, and bounded UTF-8 safe value previews.
+	greetNode := doc.Root.Children[1]
+	if got := NodeTypeBadge(greetNode); got != "String" {
+		t.Fatalf("NodeTypeBadge = %q, want String", got)
+	}
+	if got := NodeTypeSummary(greetNode); got != "String · 4 字符" {
+		t.Fatalf("NodeTypeSummary = %q, want 'String · 4 字符'", got)
+	}
+	truncText, truncated := FormatNodeValuePreview(greetNode, 5)
+	if !truncated || !strings.HasPrefix(truncText, "你") || !strings.HasSuffix(truncText, "…") {
+		t.Fatalf("FormatNodeValuePreview UTF-8 truncation = (%q, %v)", truncText, truncated)
+	}
+	_, containerTrunc := FormatNodeValuePreview(doc.Root, 32)
+	if !containerTrunc {
+		t.Fatal("expected container preview to truncate at 32 bytes")
+	}
+}
+
+func TestViewIconButtonsSearchPureTreeAndKeyboardNav(t *testing.T) {
+	var copied []string
+	f := New(func(s string) error {
+		copied = append(copied, s)
+		return nil
+	})
+	sample := `{"service":{"name":"ATools","port":8080,"nested":{"token":"secret-xyz"}},"tags":["go","ui"]}`
+
+	tt := ui.NewTester(func() {
+		f.RenderView(feature.ViewHost{
+			InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: sample},
+		})
+	}, 720, 480)
+	defer tt.Close()
+
+	// 1. Expand-all is disabled when already fully expanded; collapse-all works and enables expand-all.
+	if err := tt.Click("折叠全部节点"); err != nil {
+		t.Fatalf("click 折叠全部节点: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("JSON.service.nested.token"); ok {
+		t.Fatal("nested token row should be hidden after collapse all")
+	}
+
+	// 2. Search opens inline search bar, finds collapsed node, auto-expands ancestors, and selects it.
+	if err := tt.Click("搜索节点"); err != nil {
+		t.Fatalf("click 搜索节点: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Focus("搜索节点输入"); err != nil {
+		t.Fatalf("focus 搜索节点输入: %v", err)
+	}
+	tt.Type("secret")
+	tt.Frame()
+	if !tt.HasText("1/1") {
+		t.Fatalf("expected match count 1/1; texts=%q", tt.Texts())
+	}
+	if _, ok := tt.Find("JSON.service.nested.token"); !ok {
+		t.Fatal("search match should auto-expand ancestors to reveal JSON.service.nested.token")
+	}
+	if !tt.HasText("JSON.service.nested.token") {
+		t.Fatalf("expected selected path to update to matched node; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("关闭搜索"); err != nil {
+		t.Fatalf("click 关闭搜索: %v", err)
+	}
+	tt.Frame()
+
+	// 3. Toggle input pane switches to JSON-handle pure-tree + side inspector layout.
+	if err := tt.Click("切换输入区"); err != nil {
+		t.Fatalf("click 切换输入区: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("JSON 输入"); ok {
+		t.Fatal("JSON 输入 should be hidden in pure-tree mode")
+	}
+	treeRect, treeOK := tt.Find("JSON 树形区域")
+	sideRect, sideOK := tt.Find("节点详情面板")
+	if !treeOK || !sideOK || treeRect.X+treeRect.W >= sideRect.X {
+		t.Fatalf("expected tree left of side inspector: tree=%+v side=%+v", treeRect, sideRect)
+	}
+	if !tt.HasText("String · 10 字符") || !tt.HasText("secret-xyz") {
+		t.Fatalf("expected side inspector to show node type summary and full value; texts=%q", tt.Texts())
+	}
+
+	// Copy buttons inside side inspector still work cleanly.
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value in side inspector: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 1 || copied[0] != "secret-xyz" {
+		t.Fatalf("copied from side inspector = %v, want [secret-xyz]", copied)
+	}
+
+	// Toggle input pane back restores editor.
+	if err := tt.Click("切换输入区"); err != nil {
+		t.Fatalf("restore input pane: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("JSON 输入"); !ok {
+		t.Fatal("JSON 输入 should reappear after toggling back")
+	}
+
+	// 4. Keyboard Left/Right navigation on the tree list.
+	if err := tt.Click("JSON.service"); err != nil {
+		t.Fatalf("click JSON.service: %v", err)
+	}
+	tt.Frame()
+	// JSON.service is expanded -> KeyLeft collapses it.
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if _, ok := tt.Find("JSON.service.name"); ok {
+		t.Fatal("KeyLeft on expanded JSON.service should collapse it")
+	}
+	// KeyRight expands it again; second KeyRight moves selection to first child (JSON.service.name).
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if _, ok := tt.Find("JSON.service.name"); !ok {
+		t.Fatal("KeyRight on collapsed JSON.service should expand it")
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Frame()
+	if !tt.HasText("JSON.service.name") {
+		t.Fatalf("second KeyRight should select first child; texts=%q", tt.Texts())
+	}
+	// KeyLeft on leaf moves back to parent (JSON.service).
+	tt.Key(0, ui.KeyLeft)
+	tt.Frame()
+	if err := tt.Click("复制路径"); err != nil {
+		t.Fatalf("click 复制路径: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 2 || copied[1] != "JSON.service" {
+		t.Fatalf("KeyLeft from leaf should select parent JSON.service; copied=%v", copied)
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

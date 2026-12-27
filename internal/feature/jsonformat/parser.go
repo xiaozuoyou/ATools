@@ -32,6 +32,7 @@ const (
 // Node is one element in an order-preserving JSON AST.
 type Node struct {
 	ID         int
+	ParentID   int
 	Kind       NodeKind
 	Key        string
 	Index      int
@@ -86,6 +87,153 @@ func NodeKey(n *Node) (string, bool) {
 		return "", false
 	}
 	return n.Key, true
+}
+
+// NodeTypeBadge returns a concise type tag for inspector display.
+func NodeTypeBadge(n *Node) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Kind {
+	case KindObject:
+		return "Object"
+	case KindArray:
+		return "Array"
+	case KindString:
+		return "String"
+	case KindNumber:
+		return "Number"
+	case KindBool:
+		return "Bool"
+	case KindNull:
+		return "Null"
+	default:
+		return ""
+	}
+}
+
+// NodeTypeSummary returns a concise type and size summary for the node inspector.
+func NodeTypeSummary(n *Node) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Kind {
+	case KindObject:
+		unit := "keys"
+		if len(n.Children) == 1 {
+			unit = "key"
+		}
+		return fmt.Sprintf("Object · %d %s", len(n.Children), unit)
+	case KindArray:
+		unit := "items"
+		if len(n.Children) == 1 {
+			unit = "item"
+		}
+		return fmt.Sprintf("Array · %d %s", len(n.Children), unit)
+	case KindString:
+		return fmt.Sprintf("String · %d 字符", utf8.RuneCountInString(n.RawValue))
+	case KindNumber:
+		return "Number"
+	case KindBool:
+		return "Boolean"
+	case KindNull:
+		return "Null"
+	default:
+		return ""
+	}
+}
+
+// FormatNodeValuePreview formats a bounded preview of a node's value for UI display,
+// capping container serialization at maxBytes so selecting huge nodes stays instant.
+func FormatNodeValuePreview(n *Node, maxBytes int) (string, bool) {
+	if n == nil {
+		return "", false
+	}
+	if maxBytes <= 0 {
+		maxBytes = 8 * 1024
+	}
+	switch n.Kind {
+	case KindString:
+		if len(n.RawValue) <= maxBytes {
+			return n.RawValue, false
+		}
+		// Cut cleanly on a UTF-8 rune boundary.
+		end := maxBytes
+		for end > 0 && !utf8.RuneStart(n.RawValue[end]) {
+			end--
+		}
+		return n.RawValue[:end] + "\n…", true
+	case KindNumber, KindBool, KindNull:
+		return n.RawValue, false
+	case KindObject, KindArray:
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		truncated := writeFormattedNodeBounded(&buf, enc, n, 0, maxBytes)
+		if truncated {
+			buf.WriteString("\n…")
+		}
+		return buf.String(), truncated
+	default:
+		return "", false
+	}
+}
+
+func writeFormattedNodeBounded(buf *bytes.Buffer, enc *json.Encoder, n *Node, depth, maxBytes int) bool {
+	if buf.Len() >= maxBytes {
+		return true
+	}
+	switch n.Kind {
+	case KindString:
+		writeJSONString(buf, enc, n.RawValue)
+	case KindNumber, KindBool, KindNull:
+		buf.WriteString(n.RawValue)
+	case KindObject:
+		if len(n.Children) == 0 {
+			buf.WriteString("{}")
+			return false
+		}
+		buf.WriteString("{\n")
+		for i, ch := range n.Children {
+			if i > 0 {
+				buf.WriteString(",\n")
+			}
+			if buf.Len() >= maxBytes {
+				return true
+			}
+			writeJSONIndent(buf, depth+1)
+			writeJSONString(buf, enc, ch.Key)
+			buf.WriteString(": ")
+			if writeFormattedNodeBounded(buf, enc, ch, depth+1, maxBytes) {
+				return true
+			}
+		}
+		buf.WriteByte('\n')
+		writeJSONIndent(buf, depth)
+		buf.WriteByte('}')
+	case KindArray:
+		if len(n.Children) == 0 {
+			buf.WriteString("[]")
+			return false
+		}
+		buf.WriteString("[\n")
+		for i, ch := range n.Children {
+			if i > 0 {
+				buf.WriteString(",\n")
+			}
+			if buf.Len() >= maxBytes {
+				return true
+			}
+			writeJSONIndent(buf, depth+1)
+			if writeFormattedNodeBounded(buf, enc, ch, depth+1, maxBytes) {
+				return true
+			}
+		}
+		buf.WriteByte('\n')
+		writeJSONIndent(buf, depth)
+		buf.WriteByte(']')
+	}
+	return buf.Len() >= maxBytes
 }
 
 // FormatNodeValue formats a node's copyable value:
@@ -211,7 +359,7 @@ func Parse(ctx context.Context, raw string) (*Document, error) {
 	}
 	p.dec.UseNumber()
 
-	root, err := p.parseValue(0, "JSON", "", 0, false, false)
+	root, err := p.parseValue(-1, 0, "JSON", "", 0, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -286,7 +434,7 @@ func (p *streamParser) checkCtx() error {
 	return nil
 }
 
-func (p *streamParser) parseValue(depth int, path, key string, index int, isObjEntry, isArrElem bool) (*Node, error) {
+func (p *streamParser) parseValue(parentID, depth int, path, key string, index int, isObjEntry, isArrElem bool) (*Node, error) {
 	if err := p.checkCtx(); err != nil {
 		return nil, err
 	}
@@ -304,6 +452,7 @@ func (p *streamParser) parseValue(depth int, path, key string, index int, isObjE
 
 	node := &Node{
 		ID:         p.allocID(),
+		ParentID:   parentID,
 		Key:        key,
 		Index:      index,
 		IsObjEntry: isObjEntry,
@@ -331,7 +480,7 @@ func (p *streamParser) parseValue(depth int, path, key string, index int, isObjE
 					return nil, newParseError(p.src, p.dec.InputOffset(), "对象键名必须是字符串")
 				}
 				childPath := joinObjectPath(path, k)
-				child, err := p.parseValue(depth+1, childPath, k, 0, true, false)
+				child, err := p.parseValue(node.ID, depth+1, childPath, k, 0, true, false)
 				if err != nil {
 					return nil, err
 				}
@@ -352,7 +501,7 @@ func (p *streamParser) parseValue(depth int, path, key string, index int, isObjE
 					return nil, err
 				}
 				childPath := joinArrayPath(path, idx)
-				child, err := p.parseValue(depth+1, childPath, "", idx, false, true)
+				child, err := p.parseValue(node.ID, depth+1, childPath, "", idx, false, true)
 				if err != nil {
 					return nil, err
 				}

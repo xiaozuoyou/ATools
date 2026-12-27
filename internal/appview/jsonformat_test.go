@@ -101,7 +101,7 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 		t.Fatalf("copied value = %v, want [icon16.png]", copied)
 	}
 
-	// 4. Fold JSON.icons via arrow -> hides children and displays "{…} 2 keys"; also brings JSON.tags[0] into view.
+	// 4. Fold JSON.icons via arrow -> hides child rows and displays "{…} 2 keys" with inline preview; also brings JSON.tags[0] into view.
 	if err := tt.Click("折叠 JSON.icons"); err != nil {
 		t.Fatalf("click 折叠 JSON.icons: %v", err)
 	}
@@ -110,8 +110,11 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 	if !strings.Contains(foldedTexts, "{…} 2 keys") {
 		t.Fatalf("expected collapsed summary '{…} 2 keys'; got:\n%s", foldedTexts)
 	}
-	if strings.Contains(foldedTexts, `"icon16.png"`) {
-		t.Fatalf("expected icon16.png to be hidden while JSON.icons is collapsed; got:\n%s", foldedTexts)
+	if !strings.Contains(foldedTexts, `16: "icon16.png"`) {
+		t.Fatalf("expected collapsed inline preview for JSON.icons; got:\n%s", foldedTexts)
+	}
+	if _, ok := tt.Find("JSON.icons.16"); ok {
+		t.Fatalf("expected child row JSON.icons.16 to be hidden while JSON.icons is collapsed")
 	}
 
 	// 4a. Click array element JSON.tags[0] -> 复制 Key is disabled, 复制 Value copies element.
@@ -142,20 +145,20 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 		t.Fatalf("expected icon16.png to reappear after unfolding; texts=%q", tt.Texts())
 	}
 
-	// 4b. Collapse all & expand all toolbar buttons.
+	// 4b. Collapse all & expand all icon toolbar buttons.
 	if err := tt.Click("折叠全部节点"); err != nil {
 		t.Fatalf("click 折叠全部节点: %v", err)
 	}
 	tt.Frame()
-	if strings.Contains(strings.Join(tt.Texts(), "\n"), `"icon16.png"`) {
-		t.Fatalf("expected nested children hidden after collapse all; texts=%q", tt.Texts())
+	if _, ok := tt.Find("JSON.icons.16"); ok {
+		t.Fatalf("expected nested child row JSON.icons.16 hidden after collapse all")
 	}
 	if err := tt.Click("展开全部节点"); err != nil {
 		t.Fatalf("click 展开全部节点: %v", err)
 	}
 	tt.Frame()
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), `"icon16.png"`) {
-		t.Fatalf("expected nested children visible after expand all; texts=%q", tt.Texts())
+	if _, ok := tt.Find("JSON.icons.16"); !ok {
+		t.Fatalf("expected nested child row JSON.icons.16 visible after expand all")
 	}
 
 	// 5. Format, copy formatted, minify, copy compact.
@@ -193,20 +196,37 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 		tt.Frame()
 		left, leftOK := tt.Find("JSON 输入")
 		right, rightOK := tt.Find("JSON 树形区域")
-		pathBar, pathOK := tt.Find("节点路径")
+		inspector, inspOK := tt.Find("节点详情")
+		pathText, pathOK := tt.Find("节点路径")
 		btnPath, btnPathOK := tt.Find("复制路径")
 		btnKey, btnKeyOK := tt.Find("复制 Key")
 		btnVal, btnValOK := tt.Find("复制 Value")
-		if !leftOK || !rightOK || !pathOK || !btnPathOK || !btnKeyOK || !btnValOK ||
+		if !leftOK || !rightOK || !inspOK || !pathOK || !btnPathOK || !btnKeyOK || !btnValOK ||
 			left.X+left.W >= right.X || right.X+right.W > size.Width ||
-			left.Y != right.Y || left.Y+left.H > size.Height || pathBar.Y+pathBar.H > size.Height ||
-			right.Y+right.H >= pathBar.Y || left.W < 180 || right.W < 260 || left.H < 180 || right.H < 140 ||
-			pathBar.X+pathBar.W >= btnPath.X || btnPath.X+btnPath.W >= btnKey.X ||
-			btnKey.X+btnKey.W >= btnVal.X || btnVal.X+btnVal.W > right.X+right.W+0.5 {
-			t.Fatalf("panel %v layout invalid: left=%+v right=%+v path=%+v btnPath=%+v btnKey=%+v btnVal=%+v",
-				size, left, right, pathBar, btnPath, btnKey, btnVal)
+			left.Y != right.Y || left.Y+left.H > size.Height || inspector.Y+inspector.H > size.Height ||
+			right.Y+right.H >= inspector.Y || left.W < 180 || right.W < 260 || left.H < 180 || right.H < 120 ||
+			pathText.X+pathText.W > btnPath.X+0.5 ||
+			btnPath.Y+btnPath.H > btnKey.Y+0.5 || btnKey.X+btnKey.W >= btnVal.X ||
+			btnPath.X+btnPath.W > right.X+right.W+0.5 || btnVal.X+btnVal.W > right.X+right.W+0.5 {
+			t.Fatalf("panel %v layout invalid: left=%+v right=%+v insp=%+v path=%+v btnPath=%+v btnKey=%+v btnVal=%+v",
+				size, left, right, inspector, pathText, btnPath, btnKey, btnVal)
 		}
 	}
+
+	// 6b. Pure-tree JSON-handle layout check (input pane toggled off -> side inspector).
+	if err := tt.Click("切换输入区"); err != nil {
+		t.Fatalf("click 切换输入区: %v", err)
+	}
+	tt.Frame()
+	treeBox, treeOK := tt.Find("JSON 树形区域")
+	sideBox, sideOK := tt.Find("节点详情面板")
+	if !treeOK || !sideOK || treeBox.X+treeBox.W >= sideBox.X || sideBox.X+sideBox.W > 1040 {
+		t.Fatalf("pure-tree layout invalid: tree=%+v side=%+v", treeBox, sideBox)
+	}
+	if err := tt.Click("切换输入区"); err != nil {
+		t.Fatalf("restore input pane: %v", err)
+	}
+	tt.Frame()
 
 	// 7. Clear input resets view cleanly.
 	if err := tt.Click("清空输入"); err != nil {
