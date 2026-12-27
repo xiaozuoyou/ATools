@@ -35,6 +35,7 @@ import (
 	imgresizefeature "atools/internal/feature/imgresize"
 	launcherfeature "atools/internal/feature/launcher"
 	randomfeature "atools/internal/feature/random"
+	"atools/internal/feature/removebg"
 	settingsfeature "atools/internal/feature/settings"
 	timestampfeature "atools/internal/feature/timestamp"
 	translatefeature "atools/internal/feature/translate"
@@ -230,6 +231,15 @@ func (a *atoolsApp) ready() {
 		CopyImage:     a.copyImage,
 		PickFiles:     a.pickImageFiles,
 		PickDirectory: a.pickSaveDirectory,
+	}))
+	a.registry.Register(removebg.New(removebg.Options{
+		CopyImage: a.copyImage,
+		PickFile: func(done func([]string, error)) {
+			a.openImages("选择要去除背景的图片", false, []string{"png", "jpg", "jpeg"}, done)
+		},
+		SaveFile: func(name string, data []byte, done func(string, error)) {
+			a.saveImage("另存为透明背景图片", name, data, done)
+		},
 	}))
 	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{
 		CopyText:         a.copyToolText,

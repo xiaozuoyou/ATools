@@ -73,6 +73,7 @@ type Panel struct {
 	clipContext      *ui.Signal[*feature.InputPayload]
 	actionError      *ui.Signal[string]
 	enteredPayload   *feature.InputPayload
+	pasteHandler     func()
 	revision         *ui.Signal[uint64]
 	permissionNeeded *ui.Signal[bool]
 	permissionHidden *ui.Signal[bool]
@@ -828,6 +829,10 @@ func (p *Panel) View() {
 						}).
 						OnPaste(func(text string) bool {
 							if p.activeFeature.Peek() != "" {
+								if p.pasteHandler != nil {
+									p.pasteHandler()
+									return true
+								}
 								return false
 							}
 							return p.tryPasteImage(c, text)
@@ -963,6 +968,8 @@ func (p *Panel) View() {
 								return
 							}
 							cf.RenderView(feature.ViewHost{
+								SetPasteHandler: func(handler func()) { p.pasteHandler = handler },
+
 								Query:        p.query,
 								InitialInput: p.enteredPayload,
 								Hide:         p.hide,

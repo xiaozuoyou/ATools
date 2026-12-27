@@ -200,6 +200,8 @@ type ContextActionProvider interface {
 
 // ViewHost exposes minimal launcher services to a CustomViewFeature.
 type ViewHost struct {
+	SetPasteHandler func(func())
+
 	Query        *ui.Signal[string]
 	InitialInput *InputPayload
 	Hide         func()
