@@ -52,6 +52,7 @@ var DefaultEnabledPlugins = []string{
 	"urlencode",
 	"random",
 	"launcher",
+	"filesearch",
 	"imgcompress",
 	"imgconvert",
 	"crop",

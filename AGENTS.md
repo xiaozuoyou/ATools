@@ -40,6 +40,7 @@ ATools/
     │   ├── timestamp/            # 时间戳转换插件（自定义视图 + 上下文识别）
     │   ├── urlencode/            # URL 编解码插件（列表交互 + 上下文识别）
     │   ├── random/               # 随机数/密码/UUID 生成插件（自定义视图）
+    │   ├── filesearch/           # Spotlight 文件搜索插件（macOS mdfind 异步检索 + 自定义视图 + 首页联想）
     │   ├── imgcompress/          # 视觉无损图片压缩插件（内置 darwin-arm64 pngquant + mozjpeg）
     │   ├── qrcode/               # 独立二维码生成与识别插件（纯 Go gozxing）
     │   ├── translate/            # 翻译插件（Google + 用户/环境/macOS 系统代理）

@@ -24,6 +24,7 @@ import (
 	calculatorfeature "atools/internal/feature/calculator"
 	clipboardfeature "atools/internal/feature/clipboard"
 	cropfeature "atools/internal/feature/crop"
+	filesearchfeature "atools/internal/feature/filesearch"
 	imgcompressfeature "atools/internal/feature/imgcompress"
 	imgconvertfeature "atools/internal/feature/imgconvert"
 	imgresizefeature "atools/internal/feature/imgresize"
@@ -63,6 +64,7 @@ type atoolsApp struct {
 	coord       *clipboard.Coordinator
 	registry    *feature.Registry
 	launcher    *launcherfeature.Feature
+	fileSearch  *filesearchfeature.Feature
 	compressor  *imgcompressfeature.Feature
 	panel       *appview.Panel
 	win         *mygo.Window
@@ -192,6 +194,13 @@ func (a *atoolsApp) ready() {
 		a.launcher = launcherfeature.New(a.openPath, func() { a.postMain(func() { a.panel.Refresh() }) })
 		a.registry.Register(a.launcher)
 	}
+	a.fileSearch = filesearchfeature.New(filesearchfeature.Options{
+		OpenPath:   a.openPath,
+		RevealPath: a.revealPath,
+		CopyText:   a.copyToolText,
+		Notify:     func() { a.postMain(func() { a.panel.Refresh() }) },
+	})
+	a.registry.Register(a.fileSearch)
 	a.compressor = imgcompressfeature.NewWithOptions(imgcompressfeature.Options{
 		CopyImage: a.copyImage,
 		PickFiles: a.imagePicker("png", "jpg", "jpeg", "gif"),
@@ -367,6 +376,9 @@ func (a *atoolsApp) shutdown() {
 	if a.stopClip != nil {
 		a.stopClip()
 		a.stopClip = nil
+	}
+	if a.fileSearch != nil {
+		a.fileSearch.Close()
 	}
 	if a.tray != nil {
 		a.tray.Destroy()
