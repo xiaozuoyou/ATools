@@ -143,7 +143,12 @@ func (a *atoolsApp) ready() {
 	a.registry.Register(timestampfeature.New(a.copyToolText))
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
-	a.registry.Register(imgcompressfeature.New(a.copyCompressedImage, a.saveCompressedImage))
+	a.registry.Register(imgcompressfeature.NewWithOptions(imgcompressfeature.Options{
+		CopyImage:     a.copyCompressedImage,
+		PickFiles:     a.pickImageFiles,
+		SaveFile:      a.saveCompressedImage,
+		PickDirectory: a.pickSaveDirectory,
+	}))
 	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{
 		CopyText:          a.copyToolText,
 		DefaultProviderID: cfg.TranslateProvider,
@@ -401,7 +406,7 @@ func (a *atoolsApp) saveCompressedImage(defaultName string, data []byte, done fu
 		defer a.dialogOpen.Store(false)
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent:      parent,
-			Title:       "保存压缩后的图片",
+			Title:       "另存为压缩后的图片",
 			DefaultPath: defaultName,
 			Filters:     filters,
 		})
@@ -410,6 +415,46 @@ func (a *atoolsApp) saveCompressedImage(defaultName string, data []byte, done fu
 		}
 		if done != nil {
 			a.postMain(func() { done(path, err) })
+		}
+	}()
+}
+
+func (a *atoolsApp) pickImageFiles(done func([]string, error)) {
+	parent := a.win
+	a.dialogOpen.Store(true)
+	go func() {
+		defer a.dialogOpen.Store(false)
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:   parent,
+			Title:    "选择要无损压缩的图片",
+			Multiple: true,
+			Filters: []mygo.FileFilter{
+				{Name: "图片文件", Extensions: []string{"png", "jpg", "jpeg", "gif"}},
+			},
+		})
+		if done != nil {
+			a.postMain(func() { done(paths, err) })
+		}
+	}()
+}
+
+func (a *atoolsApp) pickSaveDirectory(done func(string, error)) {
+	parent := a.win
+	a.dialogOpen.Store(true)
+	go func() {
+		defer a.dialogOpen.Store(false)
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:            parent,
+			Title:             "选择保存压缩副本的目录",
+			Directory:         true,
+			CreateDirectories: true,
+		})
+		var dir string
+		if len(paths) > 0 {
+			dir = paths[0]
+		}
+		if done != nil {
+			a.postMain(func() { done(dir, err) })
 		}
 	}()
 }

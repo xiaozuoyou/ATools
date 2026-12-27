@@ -635,11 +635,14 @@ func (p *Panel) View() {
 										ui.Image(bm).Fit(ui.Cover).Style(thumbFill)
 									})
 								}
+								atts := img.Attachments()
 								label := img.ImageName
 								if label == "" {
 									label = "剪贴板图片.png"
 								}
-								if img.ImageW > 0 && img.ImageH > 0 {
+								if len(atts) > 1 {
+									label = fmt.Sprintf("%s 等 %d 张图片", label, len(atts))
+								} else if img.ImageW > 0 && img.ImageH > 0 {
 									label = fmt.Sprintf("%s · %d×%d", label, img.ImageW, img.ImageH)
 								}
 								ui.Text(label).Style(attachLabelStyle)
@@ -1208,6 +1211,7 @@ func (p *Panel) tryPasteImage(c *ui.Context, text string) bool {
 }
 
 func (p *Panel) attachImageFromFiles(files []string) bool {
+	var attachments []feature.ImageAttachment
 	for _, path := range files {
 		switch strings.ToLower(filepath.Ext(path)) {
 		case ".png", ".jpg", ".jpeg", ".gif":
@@ -1218,11 +1222,40 @@ func (p *Panel) attachImageFromFiles(files []string) bool {
 		if err != nil || len(raw) == 0 {
 			continue
 		}
-		if p.attachImageBytes(raw, filepath.Base(path)) {
-			return true
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+			continue
 		}
+		sum := sha256.Sum256(raw)
+		attachments = append(attachments, feature.ImageAttachment{
+			Data:       bytes.Clone(raw),
+			Name:       filepath.Base(path),
+			SourcePath: path,
+			Width:      cfg.Width,
+			Height:     cfg.Height,
+			Key:        "attach:" + hex.EncodeToString(sum[:8]),
+		})
 	}
-	return false
+	if len(attachments) == 0 {
+		return false
+	}
+	first := attachments[0]
+	key := first.Key
+	if len(attachments) > 1 {
+		key = fmt.Sprintf("%s+%d", first.Key, len(attachments))
+	}
+	p.attachedImage.Set(&feature.InputPayload{
+		Kind:      feature.InputImage,
+		ImageData: first.Data,
+		ImageName: first.Name,
+		ImagePath: first.SourcePath,
+		ImageW:    first.Width,
+		ImageH:    first.Height,
+		ImageKey:  key,
+		Images:    attachments,
+	})
+	p.query.Set("")
+	return true
 }
 
 func (p *Panel) attachImageBytes(raw []byte, name string) bool {
@@ -1232,13 +1265,21 @@ func (p *Panel) attachImageBytes(raw []byte, name string) bool {
 	}
 	sum := sha256.Sum256(raw)
 	key := "attach:" + hex.EncodeToString(sum[:8])
+	att := feature.ImageAttachment{
+		Data:   bytes.Clone(raw),
+		Name:   name,
+		Width:  cfg.Width,
+		Height: cfg.Height,
+		Key:    key,
+	}
 	p.attachedImage.Set(&feature.InputPayload{
 		Kind:      feature.InputImage,
-		ImageData: bytes.Clone(raw),
-		ImageName: name,
-		ImageW:    cfg.Width,
-		ImageH:    cfg.Height,
+		ImageData: att.Data,
+		ImageName: att.Name,
+		ImageW:    att.Width,
+		ImageH:    att.Height,
 		ImageKey:  key,
+		Images:    []feature.ImageAttachment{att},
 	})
 	p.query.Set("")
 	return true

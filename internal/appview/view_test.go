@@ -766,7 +766,7 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 	if !tt.HasText("剪贴板图片.png · 64×32") {
 		t.Fatalf("expected attached image chip after paste: %q", tt.Texts())
 	}
-	if tt.HasText("压缩 PNG / JPEG") {
+	if tt.HasText("无损压缩") {
 		t.Fatalf("disabled imgcompress must not appear in image suggestions: %q", tt.Texts())
 	}
 	// Clearing the image via Backspace restores home grid.
@@ -825,22 +825,22 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes))))
 	tt.Command("paste")
 	tt.Frame()
-	if !tt.HasText("剪贴板图片.png · 64×32") || !tt.HasText("图片压缩") || !tt.HasText("压缩 PNG / JPEG") {
+	if !tt.HasText("剪贴板图片.png · 64×32") || !tt.HasText("图片压缩") || !tt.HasText("无损压缩") {
 		t.Fatalf("expected image chip and 图片压缩 suggestion: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if !tt.HasText("64×32") || !tt.HasText("保存文件") || !tt.HasText("复制图片") {
-		t.Fatalf("expected compressor panel with carried image: %q", tt.Texts())
+	if !tt.HasText("64×32") || !tt.HasText("另存为…") || !tt.HasText("覆盖原文件") || !tt.HasText("复制图片") {
+		t.Fatalf("expected lossless compressor panel with carried image: %q", tt.Texts())
 	}
 	if err := tt.Click("复制图片"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("保存文件"); err != nil {
+	if err := tt.Click("另存为"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if len(copiedImages) != 1 || len(savedNames) != 1 || savedNames[0] != "剪贴板图片-compressed.jpg" {
+	if len(copiedImages) != 1 || len(savedNames) != 1 || savedNames[0] != "剪贴板图片-compressed.png" {
 		t.Fatalf("compressor actions: copied=%d saved=%v", len(copiedImages), savedNames)
 	}
 

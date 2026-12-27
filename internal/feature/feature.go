@@ -88,17 +88,50 @@ const (
 	InputImage InputKind = "image"
 )
 
-// InputPayload carries typed/pasted text or an attached image from the home screen
-// into a matched tool so the tool can prefill or process it immediately.
+// ImageAttachment represents a single image pasted from clipboard or loaded from disk.
+type ImageAttachment struct {
+	Data       []byte
+	Name       string
+	SourcePath string // non-empty when backed by a disk file (enables overwrite-in-place)
+	Width      int
+	Height     int
+	Key        string
+}
+
+// InputPayload carries typed/pasted text or attached image(s) from the home screen
+// into a matched tool so the tool can prefill or process them immediately.
 type InputPayload struct {
 	Kind      InputKind
 	Text      string
 	ImageData []byte
 	ImageName string
+	ImagePath string
 	ImageW    int
 	ImageH    int
 	ImageKey  string
+	Images    []ImageAttachment
 	Action    string // optional action hint such as "to-timestamp", "to-date", "compress"
+}
+
+// Attachments returns all attached images in this payload (normalizing single-image fields).
+func (p *InputPayload) Attachments() []ImageAttachment {
+	if p == nil || p.Kind != InputImage {
+		return nil
+	}
+	if len(p.Images) > 0 {
+		return p.Images
+	}
+	if len(p.ImageData) == 0 {
+		return nil
+	}
+	return []ImageAttachment{{
+		Data:       p.ImageData,
+		Name:       p.ImageName,
+		SourcePath: p.ImagePath,
+		Width:      p.ImageW,
+		Height:     p.ImageH,
+		Key:        p.ImageKey,
+	}}
 }
 
 // Equal compares two InputPayloads by identity and display fields.
@@ -109,11 +142,13 @@ func (p *InputPayload) Equal(other *InputPayload) bool {
 	return p.Kind == other.Kind &&
 		p.Text == other.Text &&
 		p.ImageName == other.ImageName &&
+		p.ImagePath == other.ImagePath &&
 		p.ImageW == other.ImageW &&
 		p.ImageH == other.ImageH &&
 		p.ImageKey == other.ImageKey &&
 		p.Action == other.Action &&
-		len(p.ImageData) == len(other.ImageData)
+		len(p.ImageData) == len(other.ImageData) &&
+		len(p.Images) == len(other.Images)
 }
 
 // Result is one candidate row displayed by the launcher list (root search or scoped tool view).

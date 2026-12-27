@@ -2,18 +2,16 @@ package imgcompressfeature
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"image"
-	"image/color"
-	"image/draw"
 	_ "image/gif"
-	"image/jpeg"
+	_ "image/jpeg"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
 	"atools/internal/version"
@@ -28,39 +26,60 @@ var imageCompressIconSVG = []byte(
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>`,
 )
 
-// OutputFormat selects the output image encoding format.
-type OutputFormat string
-
-const (
-	FormatJPEG OutputFormat = "jpeg"
-	FormatPNG  OutputFormat = "png"
-)
-
-// CompressOptions configures pure-Go image compression.
-type CompressOptions struct {
-	Format   OutputFormat
-	Quality  int  // 10..100 for JPEG
-	MaxWidth int  // 0 keeps original width
-	BestPNG  bool // png.BestCompression vs png.DefaultCompression
+// BatchItem represents one image in the automatic lossless compression batch.
+type BatchItem struct {
+	ID         string
+	Name       string
+	SourcePath string // empty for clipboard-only images
+	Format     string
+	Ext        string
+	Width      int
+	Height     int
+	OrigBytes  int
+	OutBytes   int
+	Status     ItemStatus
+	Overwritten bool
+	ErrMsg     string
+	OutputData []byte
+	Thumb      *ui.Bitmap
 }
 
-// CompressResult holds compressed output bytes and size/dimension metrics.
-type CompressResult struct {
-	Data      []byte
-	OrigBytes int
-	OutBytes  int
-	OrigW     int
-	OrigH     int
-	OutW      int
-	OutH      int
-	Format    OutputFormat
-	Ext       string
+// SavedBytes returns bytes saved for this item (>= 0).
+func (it BatchItem) SavedBytes() int {
+	if it.Status != StatusCompressed || it.OutBytes >= it.OrigBytes {
+		return 0
+	}
+	return it.OrigBytes - it.OutBytes
 }
 
-// Feature provides pure-Go PNG/JPEG image compression and contextual image recognition.
+// Equal compares BatchItems by display state for reactive UI diffing.
+func (it BatchItem) Equal(other BatchItem) bool {
+	return it.ID == other.ID &&
+		it.Name == other.Name &&
+		it.SourcePath == other.SourcePath &&
+		it.Width == other.Width &&
+		it.Height == other.Height &&
+		it.OrigBytes == other.OrigBytes &&
+		it.OutBytes == other.OutBytes &&
+		it.Status == other.Status &&
+		it.Overwritten == other.Overwritten &&
+		it.ErrMsg == other.ErrMsg
+}
+
+// Options configures platform dialogs and clipboard integration for the image compressor.
+type Options struct {
+	CopyImage     func(pngData []byte) error
+	PickFiles     func(done func(paths []string, err error))
+	SaveFile      func(defaultName string, data []byte, done func(savedPath string, err error))
+	PickDirectory func(done func(dirPath string, err error))
+}
+
+// Feature provides automatic zero-config lossless PNG/JPEG compression and contextual image recognition.
 type Feature struct {
-	copyImage func(pngData []byte) error
-	saveFile  func(defaultName string, data []byte, done func(savedPath string, err error))
+	copyImage     func(pngData []byte) error
+	pickFiles     func(done func(paths []string, err error))
+	saveFile      func(defaultName string, data []byte, done func(savedPath string, err error))
+	pickDirectory func(done func(dirPath string, err error))
 }
 
 var (
@@ -68,14 +87,24 @@ var (
 	_ feature.CustomViewFeature = (*Feature)(nil)
 )
 
-// New creates the built-in image compressor plugin.
+// New creates the built-in image compressor plugin with copy and save callbacks.
 func New(
 	copyImage func(pngData []byte) error,
 	saveFile func(defaultName string, data []byte, done func(savedPath string, err error)),
 ) *Feature {
+	return NewWithOptions(Options{
+		CopyImage: copyImage,
+		SaveFile:  saveFile,
+	})
+}
+
+// NewWithOptions creates the built-in image compressor plugin with full file/directory dialog callbacks.
+func NewWithOptions(opts Options) *Feature {
 	return &Feature{
-		copyImage: copyImage,
-		saveFile:  saveFile,
+		copyImage:     opts.CopyImage,
+		pickFiles:     opts.PickFiles,
+		saveFile:      opts.SaveFile,
+		pickDirectory: opts.PickDirectory,
 	}
 }
 
@@ -84,16 +113,16 @@ func (f *Feature) Meta() feature.Metadata {
 	return feature.Metadata{
 		ID:          FeatureID,
 		Name:        "图片压缩",
-		Description: "压缩 PNG / JPEG 图片，调节质量与尺寸并保存或复制",
+		Description: "自动无损压缩 PNG / JPEG（支持多图批量、覆盖原文件或另存为）",
 		Version:     version.Current,
-		Keywords:    []string{"图片压缩", "图片", "压缩", "压图", "image", "img", "compress", "png", "jpg", "jpeg", "tpys"},
-		Placeholder: "粘贴或拖入图片",
+		Keywords:    []string{"图片压缩", "无损压缩", "图片", "压缩", "压图", "image", "img", "compress", "png", "jpg", "jpeg", "tpys"},
+		Placeholder: "拖入或粘贴图片自动无损压缩",
 		IconSVG:     imageCompressIconSVG,
 		Color:       accentColor,
 	}
 }
 
-// Match returns nil; Registry matches by keywords and MatchInput handles pasted images.
+// Match returns nil; Registry matches by keywords and MatchInput handles pasted/dropped images.
 func (f *Feature) Match(string) []feature.Result {
 	return nil
 }
@@ -103,18 +132,30 @@ func (f *Feature) MatchScoped(string) []feature.Result {
 	return nil
 }
 
-// MatchInput recognizes pasted/dropped images on the home launcher and suggests compression.
+// MatchInput recognizes pasted/dropped single or multiple images on the home launcher.
 func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
-	if input.Kind != feature.InputImage || len(input.ImageData) == 0 {
+	atts := input.Attachments()
+	if len(atts) == 0 {
 		return nil
 	}
-	sub := FormatByteSize(len(input.ImageData))
-	if input.ImageW > 0 && input.ImageH > 0 {
-		sub = fmt.Sprintf("%d×%d · %s", input.ImageW, input.ImageH, sub)
+	var sub string
+	if len(atts) == 1 {
+		a := atts[0]
+		sub = FormatByteSize(len(a.Data))
+		if a.Width > 0 && a.Height > 0 {
+			sub = fmt.Sprintf("%d×%d · %s", a.Width, a.Height, sub)
+		}
+		if a.Name != "" {
+			sub = a.Name + " · " + sub
+		}
+	} else {
+		total := 0
+		for _, a := range atts {
+			total += len(a.Data)
+		}
+		sub = fmt.Sprintf("共 %d 张图片 · %s", len(atts), FormatByteSize(total))
 	}
-	if input.ImageName != "" {
-		sub = input.ImageName + " · " + sub
-	}
+
 	payloadCopy := input
 	payloadCopy.Action = "compress"
 	return []feature.Result{{
@@ -123,7 +164,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 		Kind:      feature.ResultEnter,
 		Title:     "图片压缩",
 		Subtitle:  sub,
-		Meta:      "压缩 PNG / JPEG",
+		Meta:      "无损压缩",
 		IconSVG:   imageCompressIconSVG,
 		IconColor: accentColor,
 		Score:     160,
@@ -131,75 +172,67 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 	}}
 }
 
-// Compress decodes raw PNG/JPEG/GIF bytes and re-encodes them according to opts using only Go stdlib.
-func Compress(raw []byte, opts CompressOptions) (CompressResult, error) {
-	if len(raw) == 0 {
-		return CompressResult{}, errors.New("imgcompress: empty image data")
+// CompressAttachment runs automatic lossless compression on one image attachment.
+func CompressAttachment(id string, att feature.ImageAttachment) BatchItem {
+	name := strings.TrimSpace(att.Name)
+	if name == "" {
+		if att.SourcePath != "" {
+			name = filepath.Base(att.SourcePath)
+		} else {
+			name = "剪贴板图片.png"
+		}
 	}
-	src, _, err := image.Decode(bytes.NewReader(raw))
+	res, err := OptimizeLossless(att.Data)
 	if err != nil {
-		return CompressResult{}, fmt.Errorf("imgcompress: decode image: %w", err)
+		return BatchItem{
+			ID:         id,
+			Name:       name,
+			SourcePath: att.SourcePath,
+			OrigBytes:  len(att.Data),
+			Status:     StatusFailed,
+			ErrMsg:     err.Error(),
+		}
 	}
-	origBounds := src.Bounds()
-	origW, origH := origBounds.Dx(), origBounds.Dy()
-	if origW <= 0 || origH <= 0 {
-		return CompressResult{}, errors.New("imgcompress: invalid image dimensions")
+	bm, _ := ui.DecodeBitmapScaled(res.Data, 144)
+	return BatchItem{
+		ID:         id,
+		Name:       name,
+		SourcePath: att.SourcePath,
+		Format:     res.Format,
+		Ext:        res.Ext,
+		Width:      res.Width,
+		Height:     res.Height,
+		OrigBytes:  res.OrigBytes,
+		OutBytes:   res.OutBytes,
+		Status:     res.Status,
+		OutputData: res.Data,
+		Thumb:      bm,
 	}
+}
 
-	target := src
-	outW, outH := origW, origH
-	if opts.MaxWidth > 0 && origW > opts.MaxWidth {
-		outW = opts.MaxWidth
-		outH = max(1, int(math.Round(float64(origH)*float64(outW)/float64(origW))))
-		target = resizeBilinear(src, outW, outH)
-	}
-
-	var buf bytes.Buffer
-	format := opts.Format
-	if format != FormatPNG {
-		format = FormatJPEG
-	}
-	ext := ".jpg"
-	switch format {
-	case FormatJPEG:
-		q := opts.Quality
-		if q == 0 {
-			q = 75
-		}
-		q = max(10, min(q, 100))
-		opaque := flattenWhite(target)
-		if err := jpeg.Encode(&buf, opaque, &jpeg.Options{Quality: q}); err != nil {
-			return CompressResult{}, fmt.Errorf("imgcompress: encode jpeg: %w", err)
-		}
-	case FormatPNG:
-		ext = ".png"
-		level := png.DefaultCompression
-		if opts.BestPNG {
-			level = png.BestCompression
-		}
-		enc := png.Encoder{CompressionLevel: level}
-		if err := enc.Encode(&buf, target); err != nil {
-			return CompressResult{}, fmt.Errorf("imgcompress: encode png: %w", err)
+// CompressFilePath reads path from disk and runs automatic lossless compression.
+func CompressFilePath(id, path string) BatchItem {
+	name := filepath.Base(path)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return BatchItem{
+			ID:         id,
+			Name:       name,
+			SourcePath: path,
+			Status:     StatusFailed,
+			ErrMsg:     "读取文件失败",
 		}
 	}
-
-	out := buf.Bytes()
-	return CompressResult{
-		Data:      out,
-		OrigBytes: len(raw),
-		OutBytes:  len(out),
-		OrigW:     origW,
-		OrigH:     origH,
-		OutW:      outW,
-		OutH:      outH,
-		Format:    format,
-		Ext:       ext,
-	}, nil
+	return CompressAttachment(id, feature.ImageAttachment{
+		Data:       raw,
+		Name:       name,
+		SourcePath: path,
+	})
 }
 
 // ToClipboardPNG converts encoded image bytes into PNG bytes suitable for mygo.Clipboard.WriteImage.
-func ToClipboardPNG(data []byte, format OutputFormat) ([]byte, error) {
-	if format == FormatPNG {
+func ToClipboardPNG(data []byte, format string) ([]byte, error) {
+	if strings.EqualFold(format, "png") {
 		return data, nil
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
@@ -223,23 +256,13 @@ func IsSupportedImagePath(path string) bool {
 	}
 }
 
-// LoadImageFile reads an image file from disk and validates its dimensions.
-func LoadImageFile(path string) (data []byte, name string, w, h int, err error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, "", 0, 0, err
+// SuggestOutputName generates a clean default filename for saving a single compressed copy.
+func SuggestOutputName(origName, fallbackExt string) string {
+	ext := filepath.Ext(origName)
+	if ext == "" {
+		ext = fallbackExt
 	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil {
-		return nil, "", 0, 0, err
-	}
-	return raw, filepath.Base(path), cfg.Width, cfg.Height, nil
-}
-
-// SuggestOutputName generates a clean default filename for saving the compressed image.
-func SuggestOutputName(origName string, format OutputFormat) string {
-	ext := ".jpg"
-	if format == FormatPNG {
+	if ext == "" {
 		ext = ".png"
 	}
 	base := strings.TrimSpace(origName)
@@ -267,68 +290,11 @@ func FormatByteSize(n int) string {
 	}
 }
 
-// FormatDelta formats the percentage size change from orig to out.
-func FormatDelta(orig, out int) string {
-	if orig <= 0 {
+// FormatSavedPercent formats the percentage saved from orig to out (e.g. "-28.4%").
+func FormatSavedPercent(orig, out int) string {
+	if orig <= 0 || out >= orig {
 		return "0%"
 	}
-	pct := (float64(out) - float64(orig)) * 100.0 / float64(orig)
-	if pct <= 0 {
-		return fmt.Sprintf("%.1f%%", pct)
-	}
-	return fmt.Sprintf("+%.1f%%", pct)
-}
-
-func flattenWhite(src image.Image) *image.RGBA {
-	b := src.Bounds()
-	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Over)
-	return dst
-}
-
-func resizeBilinear(src image.Image, dstW, dstH int) *image.NRGBA {
-	sb := src.Bounds()
-	sw, sh := sb.Dx(), sb.Dy()
-	// Convert once to NRGBA for fast direct pixel reads.
-	srcNRGBA := image.NewNRGBA(image.Rect(0, 0, sw, sh))
-	draw.Draw(srcNRGBA, srcNRGBA.Bounds(), src, sb.Min, draw.Src)
-
-	dst := image.NewNRGBA(image.Rect(0, 0, dstW, dstH))
-	xRatio := float64(sw) / float64(dstW)
-	yRatio := float64(sh) / float64(dstH)
-
-	for y := range dstH {
-		sy := (float64(y)+0.5)*yRatio - 0.5
-		if sy < 0 {
-			sy = 0
-		}
-		y0 := int(sy)
-		y1 := min(y0+1, sh-1)
-		wy := sy - float64(y0)
-
-		for x := range dstW {
-			sx := (float64(x)+0.5)*xRatio - 0.5
-			if sx < 0 {
-				sx = 0
-			}
-			x0 := int(sx)
-			x1 := min(x0+1, sw-1)
-			wx := sx - float64(x0)
-
-			i00 := y0*srcNRGBA.Stride + x0*4
-			i10 := y0*srcNRGBA.Stride + x1*4
-			i01 := y1*srcNRGBA.Stride + x0*4
-			i11 := y1*srcNRGBA.Stride + x1*4
-			di := y*dst.Stride + x*4
-
-			for ch := range 4 {
-				top := float64(srcNRGBA.Pix[i00+ch])*(1-wx) + float64(srcNRGBA.Pix[i10+ch])*wx
-				bot := float64(srcNRGBA.Pix[i01+ch])*(1-wx) + float64(srcNRGBA.Pix[i11+ch])*wx
-				val := top*(1-wy) + bot*wy
-				dst.Pix[di+ch] = uint8(max(0, min(255, int(math.Round(val)))))
-			}
-		}
-	}
-	return dst
+	pct := float64(orig-out) * 100.0 / float64(orig)
+	return fmt.Sprintf("-%.1f%%", pct)
 }
