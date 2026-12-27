@@ -25,8 +25,10 @@ ATools/
 ├── version.go / VERSION          # 单一版本源（CalVer: vYY.MMDD.R，//go:embed VERSION）
 ├── mygo.json                     # MyGo 打包配置（identifier、LSUIElement；不手写版本号）
 ├── Makefile                      # vet / test / build / build-app / build-dmg / bump-version / verify-app-sign / release
+├── CHANGELOG.md                  # 版本更新日志（Keep a Changelog 风格，发版时同步归档）
 ├── DESIGN.md                     # 强制 UI 设计系统规范
 ├── THIRD_PARTY_NOTICES.md        # 内置第三方二进制版本与许可证声明
+├── .github/ISSUE_TEMPLATE/       # GitHub Issue 表单模板（Bug 反馈、功能建议、选择页配置）
 ├── cmd/bumpversion/              # CalVer 校验与按日递增版本号脚本
 ├── resources/icon.png            # 应用图标
 └── internal/
@@ -114,10 +116,11 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
 
 ```bash
 make bump-version
+# 更新 CHANGELOG.md：将 [Unreleased] 整理归档至新版本号，并补充底部对比链接
 make vet && make test
 make release DRY_RUN=1              # 可选：只打包校验，不要求标签或 gh
 VER=$(cat VERSION)
-git add VERSION
+git add VERSION CHANGELOG.md
 git commit -m "发布: $VER"
 git tag "$VER"
 # 仅由维护者确认后手动推送，脚本不会打标签或推送
@@ -126,7 +129,7 @@ git push origin main "refs/tags/$VER"
 make release                        # 默认 Beta；稳定版改用 make release STABLE=1
 ```
 
-正式发布要求工作区干净，标签（`TAG` 默认为 `VERSION`）与版本完全一致，本地与 GitHub 标签均指向 HEAD。缺少远端标签时先确认提交与标签，再手动推送，不要移动已有标签。
+正式发布前应同步更新 [CHANGELOG.md](CHANGELOG.md)（归档 `[Unreleased]` 并核对底部对比链接）；发布要求工作区干净，标签（`TAG` 默认为 `VERSION`）与版本完全一致，本地与 GitHub 标签均指向 HEAD。缺少远端标签时先确认提交与标签，再手动推送，不要移动已有标签。
 
 ---
 

@@ -11,7 +11,7 @@
 ![MyGo](https://img.shields.io/badge/MyGo-Native%20UI-111827)
 ![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-000000?logo=apple&logoColor=white)
 
-[核心特性](#核心特性) · [安装与使用](#安装与快速使用) · [内置工具](#内置工具) · [技术栈](#技术栈与开源技术) · [源码构建](#从源码构建) · [开发文档](AGENTS.md)
+[核心特性](#核心特性) · [安装与使用](#安装与快速使用) · [内置工具](#内置工具) · [更新日志](CHANGELOG.md) · [技术栈](#技术栈与开源技术) · [源码构建](#从源码构建) · [开发文档](AGENTS.md)
 
 </div>
 
@@ -136,8 +136,9 @@ GitHub Actions 仅在 Linux 上检查 main 推送、面向 main 的 PR 和手动
 
 ## 文档与声明
 
+- **更新日志**：各版本功能变更与修复记录请见 [CHANGELOG.md](CHANGELOG.md)。
 - **开发与贡献指南**：架构说明、插件扩展接口、CalVer 发版、CI 策略与工程约定请见 [AGENTS.md](AGENTS.md)。
 - **UI 设计规范**：视觉与组件设计令牌请见 [DESIGN.md](DESIGN.md)。
 - **第三方开源声明**：内置的 `pngquant`、`mozjpeg` 及运行库版本与许可证请见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- **问题反馈**：Bug 与建议欢迎提交到 [GitHub Issues](https://github.com/xiaozuoyou/ATools/issues)。
+- **问题反馈**：Bug 反馈与功能建议请通过 [GitHub Issues](https://github.com/xiaozuoyou/ATools/issues/new/choose) 表单提交。
 - **仓库许可证**：当前仓库暂未指定开源许可证（未包含 `LICENSE` 文件）。

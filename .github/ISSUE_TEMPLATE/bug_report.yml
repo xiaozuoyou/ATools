@@ -1,0 +1,85 @@
+name: Bug 反馈
+description: 报告 ATools 使用中遇到的异常、崩溃或界面问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先在 [Issues](https://github.com/xiaozuoyou/ATools/issues) 搜索是否已有类似问题，并确认使用的是较新版本。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简明描述发生了什么问题。
+      placeholder: 例如：在图片压缩中拖入多张 PNG 后，点击另存为无响应。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请尽量给出可稳定复现的操作步骤。
+      placeholder: |
+        1. 双击 Ctrl 呼出面板
+        2. 进入「...」工具
+        3. 执行「...」操作
+        4. 出现异常
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      description: 你预期应该出现什么结果？
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 实际发生了什么？如有报错提示请原样粘贴。
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: ATools 版本
+      description: 可在「设置」底部或终端运行 `ATools -version` 查看。
+      placeholder: 例如：v26.1227.5
+    validations:
+      required: true
+
+  - type: input
+    id: macos_version
+    attributes:
+      label: macOS 版本
+      description: 可在「关于本机」查看系统版本。
+      placeholder: 例如：macOS 15.3
+    validations:
+      required: true
+
+  - type: dropdown
+    id: chip
+    attributes:
+      label: 芯片架构
+      options:
+        - Apple Silicon (arm64)
+        - Intel (x86_64)
+        - 其他 / 不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图、日志或补充信息
+      description: 可直接拖拽截图到此处，或粘贴相关控制台日志、触发方式（双击修饰键 / 组合快捷键）等上下文。
+      placeholder: 选填
+    validations:
+      required: false
