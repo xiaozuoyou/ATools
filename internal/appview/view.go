@@ -412,9 +412,9 @@ var (
 		s.Gap(theme.SpaceMD),
 		s.Background(theme.BgBannerWarn),
 	)
-	permTextStyle  = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextPrimary))
-	errBarStyle    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceMD), s.Background(theme.BgDangerHover))
-	errBarText     = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.DangerText))
+	permTextStyle = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextPrimary))
+	errBarStyle   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceMD), s.Background(theme.BgDangerHover))
+	errBarText    = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.DangerText))
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
@@ -550,10 +550,10 @@ var (
 	)
 	resultsColStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 	resultsStyle    = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
-	listStyle    = s.Of(s.Grow(1), s.Padding(theme.SpaceSM, theme.SpaceXL), s.Background(s.Transparent))
-	emptyStyle   = s.Of(s.Position(s.Absolute), s.Top(theme.SpaceMD), s.Left(theme.SpaceXL), s.Padding(theme.Space3XL), s.FontSize(theme.FontSizeControl), s.TextColor(theme.TextMuted))
-	footerStyle  = s.Of(s.Direction(s.Horizontal), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceXL), s.Align(s.Center), s.Background(theme.BgFooter))
-	hintStyle    = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted))
+	listStyle       = s.Of(s.Grow(1), s.Padding(theme.SpaceSM, theme.SpaceXL), s.Background(s.Transparent))
+	emptyStyle      = s.Of(s.Position(s.Absolute), s.Top(theme.SpaceMD), s.Left(theme.SpaceXL), s.Padding(theme.Space3XL), s.FontSize(theme.FontSizeControl), s.TextColor(theme.TextMuted))
+	footerStyle     = s.Of(s.Direction(s.Horizontal), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceXL), s.Align(s.Center), s.Background(theme.BgFooter))
+	hintStyle       = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted))
 
 	rowOuter = s.Of(s.Padding(2, 0), s.Background(s.Transparent))
 	rowBase  = s.Of(
@@ -772,65 +772,86 @@ func (p *Panel) View() {
 			}
 		}).
 		Children(func() {
-		ui.Row().Style(searchStyle, p.previewStyle(s.Padding(theme.SpaceSM, theme.SpaceLG))).Children(func() {
-			ui.Row().
-				Label("顶部输入栏").
-				Style(s.Dynamic(func() s.Attr {
-					if p.activeFeature.Get() == "" {
-						return headerBarHomeStyle
-					}
-					if p.isCustomView() {
-						return headerPillCompact
-					}
-					return headerPillFull
-				})).
-				Children(func() {
-					ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
-						ui.DynamicOn(p.activeFeature.Get, func(id string) {
-							meta, ok := p.registry.MetaByID(id)
-							if !ok {
-								return
-							}
-							ui.Row().Style(headerToolMetaStyle).Children(func() {
-								ui.Row().Style(headerToolBadgeStyle).Children(func() {
-									p.toolIcon("工具顶栏图标", meta.IconPNG, headerIconBoxStyle)
-									ui.Text(meta.Name).Style(headerNameStyle)
+			ui.Row().Style(searchStyle, p.previewStyle(s.Padding(theme.SpaceSM, theme.SpaceLG))).Children(func() {
+				ui.Row().
+					Label("顶部输入栏").
+					Style(s.Dynamic(func() s.Attr {
+						if p.activeFeature.Get() == "" {
+							return headerBarHomeStyle
+						}
+						if p.isCustomView() {
+							return headerPillCompact
+						}
+						return headerPillFull
+					})).
+					Children(func() {
+						ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
+							ui.DynamicOn(p.activeFeature.Get, func(id string) {
+								meta, ok := p.registry.MetaByID(id)
+								if !ok {
+									return
+								}
+								ui.Row().Style(headerToolMetaStyle).Children(func() {
+									ui.Row().Style(headerToolBadgeStyle).Children(func() {
+										p.toolIcon("工具顶栏图标", meta.IconPNG, headerIconBoxStyle)
+										ui.Text(meta.Name).Style(headerNameStyle)
+									})
+									ui.Text("/").Style(headerSlashStyle)
 								})
-								ui.Text("/").Style(headerSlashStyle)
 							})
 						})
-					})
 
-					ui.Show(func() bool { return p.activeFeature.Get() == "" && p.attachedImage.Get() != nil }, func() {
-						ui.DynamicOn(func() string {
-							if img := p.attachedImage.Get(); img != nil {
-								return img.ImageKey
-							}
-							return ""
-						}, func(_ string) {
-							img := p.attachedImage.Peek()
-							if img == nil {
-								return
-							}
-							ui.Row().Label("已粘贴图片").Style(attachPillStyle).Children(func() {
-								if bm := p.bitmapFromBytes(img.ImageKey, img.ImageData); bm != nil {
-									ui.Box().Style(attachThumbStyle).Children(func() {
-										ui.Image(bm).Fit(ui.Cover).Style(thumbFill)
-									})
+						ui.Show(func() bool { return p.activeFeature.Get() == "" && p.attachedImage.Get() != nil }, func() {
+							ui.DynamicOn(func() string {
+								if img := p.attachedImage.Get(); img != nil {
+									return img.ImageKey
 								}
-								atts := img.Attachments()
-								label := img.ImageName
-								if label == "" {
-									label = "剪贴板图片.png"
+								return ""
+							}, func(_ string) {
+								img := p.attachedImage.Peek()
+								if img == nil {
+									return
 								}
-								if len(atts) > 1 {
-									label = fmt.Sprintf("%s 等 %d 张图片", label, len(atts))
-								} else if img.ImageW > 0 && img.ImageH > 0 {
-									label = fmt.Sprintf("%s · %d×%d", label, img.ImageW, img.ImageH)
-								}
-								ui.Text(label).Style(attachLabelStyle)
+								ui.Row().Label("已粘贴图片").Style(attachPillStyle).Children(func() {
+									if bm := p.bitmapFromBytes(img.ImageKey, img.ImageData); bm != nil {
+										ui.Box().Style(attachThumbStyle).Children(func() {
+											ui.Image(bm).Fit(ui.Cover).Style(thumbFill)
+										})
+									}
+									atts := img.Attachments()
+									label := img.ImageName
+									if label == "" {
+										label = "剪贴板图片.png"
+									}
+									if len(atts) > 1 {
+										label = fmt.Sprintf("%s 等 %d 张图片", label, len(atts))
+									} else if img.ImageW > 0 && img.ImageH > 0 {
+										label = fmt.Sprintf("%s · %d×%d", label, img.ImageW, img.ImageH)
+									}
+									ui.Text(label).Style(attachLabelStyle)
+									ui.Box().
+										Label("清除图片").
+										Style(headerCloseStyle).
+										OnClick(p.dismissClipboard).
+										Children(func() {
+											ui.Text("×").Style(headerCloseTextStyle)
+										})
+								})
+							})
+						})
+
+						ui.Show(func() bool {
+							return p.activeFeature.Get() == "" && p.attachedImage.Get() == nil && p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == ""
+						}, func() {
+							ui.Row().Label("剪贴板上下文").Style(attachPillStyle).Children(func() {
+								ui.Text(func() string {
+									if clip := p.clipContext.Get(); clip != nil {
+										return clipPreviewText(clip.Text, 24)
+									}
+									return ""
+								}).Style(attachLabelStyle)
 								ui.Box().
-									Label("清除图片").
+									Label("清除剪贴板建议").
 									Style(headerCloseStyle).
 									OnClick(p.dismissClipboard).
 									Children(func() {
@@ -838,294 +859,273 @@ func (p *Panel) View() {
 									})
 							})
 						})
-					})
 
-					ui.Show(func() bool {
-						return p.activeFeature.Get() == "" && p.attachedImage.Get() == nil && p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == ""
-					}, func() {
-						ui.Row().Label("剪贴板上下文").Style(attachPillStyle).Children(func() {
-							ui.Text(func() string {
-								if clip := p.clipContext.Get(); clip != nil {
-									return clipPreviewText(clip.Text, 24)
+						p.input = ui.TextInput(p.query).
+							Placeholder(func() string {
+								if id := p.activeFeature.Get(); id != "" {
+									if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {
+										return m.Placeholder
+									}
+									return ""
 								}
-								return ""
-							}).Style(attachLabelStyle)
+								if p.attachedImage.Get() != nil {
+									return "筛选图片工具或按回车处理…"
+								}
+								if p.clipContext.Get() != nil {
+									return "回车执行建议，或输入搜索…"
+								}
+								return "搜索功能 / 粘贴文本或图片…"
+							}).
+							OnPaste(func(text string) bool {
+								if p.activeFeature.Peek() != "" {
+									if p.pasteHandler != nil {
+										p.pasteHandler()
+										return true
+									}
+									return false
+								}
+								return p.tryPasteImage(c, text)
+							}).
+							OnSubmit(submitInput).
+							Label("万能搜索框").
+							OnKey(func(ev ui.KeyEvent) bool {
+								if ev.Key == ui.KeyTab && !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
+									if ev.Mods&ui.Shift != 0 {
+										p.cycleScopedTab(-1)
+									} else {
+										p.cycleScopedTab(1)
+									}
+									return true
+								}
+								if ev.Key == ui.KeyBackspace && p.query.Peek() == "" {
+									if p.activeFeature.Peek() != "" {
+										p.exitFeature()
+										return true
+									}
+									if p.attachedImage.Peek() != nil || p.clipContext.Peek() != nil {
+										p.dismissClipboard()
+										return true
+									}
+								}
+								if !p.isHomeGridPeek() {
+									return false
+								}
+								switch ev.Key {
+								case ui.KeyLeft:
+									p.moveHome(-1)
+									return true
+								case ui.KeyRight:
+									p.moveHome(1)
+									return true
+								}
+								return false
+							}).
+							Style(s.Dynamic(func() s.Attr {
+								if p.activeFeature.Get() == "" {
+									if p.hasPreview() {
+										return inputScopedStyle
+									}
+									return inputHomeStyle
+								}
+								return inputScopedStyle
+							})).
+							FocusRing(false)
+
+						ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
 							ui.Box().
-								Label("清除剪贴板建议").
+								Label("返回首页").
 								Style(headerCloseStyle).
-								OnClick(p.dismissClipboard).
+								OnClick(p.exitFeature).
 								Children(func() {
 									ui.Text("×").Style(headerCloseTextStyle)
 								})
 						})
 					})
-
-					p.input = ui.TextInput(p.query).
-						Placeholder(func() string {
-							if id := p.activeFeature.Get(); id != "" {
-								if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {
-									return m.Placeholder
-								}
-								return ""
-							}
-							if p.attachedImage.Get() != nil {
-								return "筛选图片工具或按回车处理…"
-							}
-							if p.clipContext.Get() != nil {
-								return "回车执行建议，或输入搜索…"
-							}
-							return "搜索功能 / 粘贴文本或图片…"
-						}).
-						OnPaste(func(text string) bool {
-							if p.activeFeature.Peek() != "" {
-								if p.pasteHandler != nil {
-									p.pasteHandler()
-									return true
-								}
-								return false
-							}
-							return p.tryPasteImage(c, text)
-						}).
-						OnSubmit(submitInput).
-						Label("万能搜索框").
-						OnKey(func(ev ui.KeyEvent) bool {
-							if ev.Key == ui.KeyTab && !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
-								if ev.Mods&ui.Shift != 0 {
-									p.cycleScopedTab(-1)
-								} else {
-									p.cycleScopedTab(1)
-								}
-								return true
-							}
-							if ev.Key == ui.KeyBackspace && p.query.Peek() == "" {
-								if p.activeFeature.Peek() != "" {
-									p.exitFeature()
-									return true
-								}
-								if p.attachedImage.Peek() != nil || p.clipContext.Peek() != nil {
-									p.dismissClipboard()
-									return true
-								}
-							}
-							if !p.isHomeGridPeek() {
-								return false
-							}
-							switch ev.Key {
-							case ui.KeyLeft:
-								p.moveHome(-1)
-								return true
-							case ui.KeyRight:
-								p.moveHome(1)
-								return true
-							}
-							return false
-						}).
-						Style(s.Dynamic(func() s.Attr {
-							if p.activeFeature.Get() == "" {
-								if p.hasPreview() {
-									return inputScopedStyle
-								}
-								return inputHomeStyle
-							}
-							return inputScopedStyle
-						})).
-						FocusRing(false)
-
-					ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
-						ui.Box().
-							Label("返回首页").
-							Style(headerCloseStyle).
-							OnClick(p.exitFeature).
-							Children(func() {
-								ui.Text("×").Style(headerCloseTextStyle)
-							})
-					})
-				})
-		})
-		ui.Divider().Style(theme.DividerStyle)
-
-		ui.Show(p.showPermissionBanner, func() {
-			ui.Row().Style(permBarStyle).Children(func() {
-				ui.Text(func() string {
-					return fmt.Sprintf("未开启「输入监控」权限，%s 暂不可用", p.triggerHint.Get())
-				}).Style(permTextStyle)
-				ui.Button("前往授权").Style(theme.ButtonPrimaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
-					if p.onRequestPermission != nil {
-						p.onRequestPermission()
-					}
-				})
-				ui.Button("重新检查").Style(theme.ButtonSecondaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
-					if p.onRecheckPermission != nil {
-						p.onRecheckPermission()
-					}
-				})
 			})
 			ui.Divider().Style(theme.DividerStyle)
-		})
 
-		ui.Show(func() bool { return p.actionError.Get() != "" }, func() {
-			ui.Row().Label("动作错误提示").Style(errBarStyle).Children(func() {
-				ui.Text(p.actionError).Style(errBarText)
-				ui.Box().
-					Label("关闭错误提示").
-					Style(headerCloseStyle).
-					OnClick(func() { p.actionError.Set("") }).
-					Children(func() {
-						ui.Text("×").Style(headerCloseTextStyle)
+			ui.Show(p.showPermissionBanner, func() {
+				ui.Row().Style(permBarStyle).Children(func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("未开启「输入监控」权限，%s 暂不可用", p.triggerHint.Get())
+					}).Style(permTextStyle)
+					ui.Button("前往授权").Style(theme.ButtonPrimaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
+						if p.onRequestPermission != nil {
+							p.onRequestPermission()
+						}
 					})
-			})
-			ui.Divider().Style(theme.DividerStyle)
-		})
-
-		ui.Box().Style(bodyAreaStyle).Children(func() {
-			ui.Show(p.isHomeGrid, func() {
-				ui.Column().Style(homeSectionStyle).Children(func() {
-					ui.Text("最近使用").Style(sectionTitle)
-					homeGrid = ui.Row().Style(gridRowStyle).Children(func() {
-						ui.For(p.homeTools, func(m feature.Metadata) string { return m.ID }, p.renderToolTile)
+					ui.Button("重新检查").Style(theme.ButtonSecondaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
+						if p.onRecheckPermission != nil {
+							p.onRecheckPermission()
+						}
 					})
 				})
-			}, func() {
-				ui.Show(p.isMarket, func() {
-					ui.Box().Style(resultsStyle).Children(func() {
-						p.marketList = ui.List(p.marketItems, func(e feature.CatalogEntry) string { return e.Meta.ID }, p.renderMarketRow).
-							Select(p.marketChosen).
-							SelectionColor(s.Transparent).
-							SelectionTextColor(theme.TextPrimary).
-							KeepFocus().
-							KeepOffset(true).
-							RowLabel(func(e feature.CatalogEntry) string { return e.Meta.Name }).
-							RowStyle(rowOuter).
-							Style(listStyle)
-						p.marketList.FocusRing(false)
-						ui.Show(func() bool { return len(p.marketItems.Get()) == 0 }, func() {
-							ui.Text("无匹配插件").Style(emptyStyle)
+				ui.Divider().Style(theme.DividerStyle)
+			})
+
+			ui.Show(func() bool { return p.actionError.Get() != "" }, func() {
+				ui.Row().Label("动作错误提示").Style(errBarStyle).Children(func() {
+					ui.Text(p.actionError).Style(errBarText)
+					ui.Box().
+						Label("关闭错误提示").
+						Style(headerCloseStyle).
+						OnClick(func() { p.actionError.Set("") }).
+						Children(func() {
+							ui.Text("×").Style(headerCloseTextStyle)
+						})
+				})
+				ui.Divider().Style(theme.DividerStyle)
+			})
+
+			ui.Box().Style(bodyAreaStyle).Children(func() {
+				ui.Show(p.isHomeGrid, func() {
+					ui.Column().Style(homeSectionStyle).Children(func() {
+						ui.Text("最近使用").Style(sectionTitle)
+						homeGrid = ui.Row().Style(gridRowStyle).Children(func() {
+							ui.For(p.homeTools, func(m feature.Metadata) string { return m.ID }, p.renderToolTile)
 						})
 					})
 				}, func() {
-					ui.Show(p.isCustomView, func() {
-						ui.DynamicOn(func() string {
-							return fmt.Sprintf("%s#%d", p.activeFeature.Get(), p.enterSeq.Get())
-						}, func(_ string) {
-							cf, ok := p.customFeatureByID(p.activeFeature.Peek())
-							if !ok {
-								return
-							}
-							cf.RenderView(feature.ViewHost{
-								SetPasteHandler: func(handler func()) { p.pasteHandler = handler },
-
-								Query:        p.query,
-								Submit:       submit,
-								InitialInput: p.enteredPayload,
-								Hide:         p.hide,
+					ui.Show(p.isMarket, func() {
+						ui.Box().Style(resultsStyle).Children(func() {
+							p.marketList = ui.List(p.marketItems, func(e feature.CatalogEntry) string { return e.Meta.ID }, p.renderMarketRow).
+								Select(p.marketChosen).
+								SelectionColor(s.Transparent).
+								SelectionTextColor(theme.TextPrimary).
+								KeepFocus().
+								KeepOffset(true).
+								RowLabel(func(e feature.CatalogEntry) string { return e.Meta.Name }).
+								RowStyle(rowOuter).
+								Style(listStyle)
+							p.marketList.FocusRing(false)
+							ui.Show(func() bool { return len(p.marketItems.Get()) == 0 }, func() {
+								ui.Text("无匹配插件").Style(emptyStyle)
 							})
 						})
 					}, func() {
-						ui.Column().Style(resultsColStyle).Children(func() {
-							ui.Show(func() bool { return len(p.scopedTabs()) > 0 }, func() {
-								ui.DynamicOn(p.activeFeature.Get, func(_ string) {
-									tabs := p.scopedTabsPeek()
-									if len(tabs) == 0 {
-										return
-									}
-									ui.Row().Label("分类筛选栏").Style(scopedTabBarStyle).Children(func() {
-										ui.Row().Style(scopedTabGroupStyle).Children(func() {
-											for _, tab := range tabs {
-												tabID := tab.ID
-												ui.Button(tab.Label).
-													Label("分类 " + tab.Label).
-													KeepFocus().
-													FocusRing(false).
-													Style(s.Dynamic(func() s.Attr {
-														if p.activeTab.Get() == tabID {
-															return scopedTabItemActiveStyle
-														}
-														return scopedTabItemStyle
-													})).
-													OnClick(func() { p.selectScopedTab(tabID) })
-											}
-										})
-										ui.Text(func() string {
-											return fmt.Sprintf("%d 条", len(p.results.Get()))
-										}).Label("当前分类条数").Style(scopedTabCountStyle)
-									})
+						ui.Show(p.isCustomView, func() {
+							ui.DynamicOn(func() string {
+								return fmt.Sprintf("%s#%d", p.activeFeature.Get(), p.enterSeq.Get())
+							}, func(_ string) {
+								cf, ok := p.customFeatureByID(p.activeFeature.Peek())
+								if !ok {
+									return
+								}
+								cf.RenderView(feature.ViewHost{
+									SetPasteHandler: func(handler func()) { p.pasteHandler = handler },
+
+									Query:        p.query,
+									Submit:       submit,
+									InitialInput: p.enteredPayload,
+									Hide:         p.hide,
 								})
 							})
-							ui.Box().Style(resultsStyle).Children(func() {
-								p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
-									Select(p.chosen).
-									SelectionColor(s.Transparent).
-									SelectionTextColor(theme.TextPrimary).
-									KeepFocus().
-									KeepOffset(true).
-									RowLabel(func(r feature.Result) string { return r.Title }).
-									RowStyle(rowOuter).
-									Style(listStyle, p.previewStyle(s.Padding(theme.SpaceXS, theme.SpaceMD)))
-								p.list.FocusRing(false)
-								ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
-									ui.Text(func() string {
-										if p.activeFeature.Get() == "" && p.attachedImage.Get() != nil {
-											return "暂无已启用的图片工具，可在插件市场添加「图片压缩」"
+						}, func() {
+							ui.Column().Style(resultsColStyle).Children(func() {
+								ui.Show(func() bool { return len(p.scopedTabs()) > 0 }, func() {
+									ui.DynamicOn(p.activeFeature.Get, func(_ string) {
+										tabs := p.scopedTabsPeek()
+										if len(tabs) == 0 {
+											return
 										}
-										if p.query.Get() == "" {
-											switch p.activeFeature.Get() {
-											case "clipboard":
-												switch p.activeTab.Get() {
-												case "text":
-													return "暂无文本记录"
-												case "image":
-													return "暂无图片记录"
-												case "files":
-													return "暂无文件记录"
-												default:
-													return "暂无剪贴板记录"
+										ui.Row().Label("分类筛选栏").Style(scopedTabBarStyle).Children(func() {
+											ui.Row().Style(scopedTabGroupStyle).Children(func() {
+												for _, tab := range tabs {
+													tabID := tab.ID
+													ui.Button(tab.Label).
+														Label("分类 " + tab.Label).
+														KeepFocus().
+														FocusRing(false).
+														Style(s.Dynamic(func() s.Attr {
+															if p.activeTab.Get() == tabID {
+																return scopedTabItemActiveStyle
+															}
+															return scopedTabItemStyle
+														})).
+														OnClick(func() { p.selectScopedTab(tabID) })
 												}
-											case "urlencode":
-												return "输入或粘贴文本开始编解码"
+											})
+											ui.Text(func() string {
+												return fmt.Sprintf("%d 条", len(p.results.Get()))
+											}).Label("当前分类条数").Style(scopedTabCountStyle)
+										})
+									})
+								})
+								ui.Box().Style(resultsStyle).Children(func() {
+									p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
+										Select(p.chosen).
+										SelectionColor(s.Transparent).
+										SelectionTextColor(theme.TextPrimary).
+										KeepFocus().
+										KeepOffset(true).
+										RowLabel(func(r feature.Result) string { return r.Title }).
+										RowStyle(rowOuter).
+										Style(listStyle, p.previewStyle(s.Padding(theme.SpaceXS, theme.SpaceMD)))
+									p.list.FocusRing(false)
+									ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
+										ui.Text(func() string {
+											if p.activeFeature.Get() == "" && p.attachedImage.Get() != nil {
+												return "暂无已启用的图片工具，可在插件市场添加「图片压缩」"
 											}
-											return "暂无内容"
-										}
-										return "无匹配结果"
-									}).Style(emptyStyle)
+											if p.query.Get() == "" {
+												switch p.activeFeature.Get() {
+												case "clipboard":
+													switch p.activeTab.Get() {
+													case "text":
+														return "暂无文本记录"
+													case "image":
+														return "暂无图片记录"
+													case "files":
+														return "暂无文件记录"
+													default:
+														return "暂无剪贴板记录"
+													}
+												case "urlencode":
+													return "输入或粘贴文本开始编解码"
+												}
+												return "暂无内容"
+											}
+											return "无匹配结果"
+										}).Style(emptyStyle)
+									})
 								})
 							})
 						})
 					})
 				})
 			})
-		})
-		ui.Divider().Style(theme.DividerStyle)
+			ui.Divider().Style(theme.DividerStyle)
 
-		ui.Row().Style(footerStyle).Children(func() {
-			ui.Text(func() string {
-				status := p.triggerHint.Get()
-				if p.permissionNeeded.Get() {
-					status += " · 需授权"
-				}
-				if p.activeFeature.Get() != "" {
-					return status + " · 点 × 返回"
-				}
-				return status
-			}).Style(hintStyle, s.Grow(1))
-			ui.Text(func() string {
-				switch {
-				case p.isHomeGrid():
-					if p.showPermissionBanner() || p.query.Get() != "" || p.actionError.Get() != "" {
-						return "←→ 选择 · ↵ 进入 · Esc 返回"
+			ui.Row().Style(footerStyle).Children(func() {
+				ui.Text(func() string {
+					status := p.triggerHint.Get()
+					if p.permissionNeeded.Get() {
+						status += " · 需授权"
 					}
-					return "←→ 选择 · ↵ 进入 · Esc 隐藏"
-				case p.isMarket():
-					return "↑↓ 选择 · ↵ 切换 · Esc 返回"
-				case p.isCustomView():
-					return "Esc 返回"
-				case len(p.scopedTabs()) > 0:
-					return "Tab 切换分类 · ↑↓ 选择 · ↵ 执行 · Esc 返回"
-				default:
-					return "↑↓ 选择 · ↵ 执行 · Esc 返回"
-				}
-			}).Style(hintStyle)
+					if p.activeFeature.Get() != "" {
+						return status + " · 点 × 返回"
+					}
+					return status
+				}).Style(hintStyle, s.Grow(1))
+				ui.Text(func() string {
+					switch {
+					case p.isHomeGrid():
+						if p.showPermissionBanner() || p.query.Get() != "" || p.actionError.Get() != "" {
+							return "←→ 选择 · ↵ 进入 · Esc 返回"
+						}
+						return "←→ 选择 · ↵ 进入 · Esc 隐藏"
+					case p.isMarket():
+						return "↑↓ 选择 · ↵ 切换 · Esc 返回"
+					case p.isCustomView():
+						return "Esc 返回"
+					case len(p.scopedTabs()) > 0:
+						return "Tab 切换分类 · ↑↓ 选择 · ↵ 执行 · Esc 返回"
+					default:
+						return "↑↓ 选择 · ↵ 执行 · Esc 返回"
+					}
+				}).Style(hintStyle)
+			})
 		})
-	})
 }
 
 func (p *Panel) showPermissionBanner() bool {
