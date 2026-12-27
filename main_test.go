@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/apptest"
 
+	"atools/internal/appview"
 	"atools/internal/config"
 	"atools/internal/hotkey"
 )
@@ -65,6 +66,7 @@ func TestWindowCloseHidesAndDoubleCtrlReopensWithoutQuitting(t *testing.T) {
 
 	var fake *fakeDoubleCtrlListener
 	app := newAToolsApp()
+	app.readClipboard = func() *appview.ClipboardSnapshot { return nil }
 	app.newListener = func(_ time.Duration, onToggle func()) doubleCtrlListener {
 		fake = &fakeDoubleCtrlListener{onToggle: onToggle}
 		return fake
@@ -156,6 +158,7 @@ func TestSettingsHotSwitchTriggerProxyAndLogin(t *testing.T) {
 	openAtLogin := false
 
 	app := newAToolsApp()
+	app.readClipboard = func() *appview.ClipboardSnapshot { return nil }
 	app.newListener = func(_ time.Duration, onToggle func()) doubleCtrlListener {
 		fake = &fakeDoubleCtrlListener{onToggle: onToggle}
 		return fake

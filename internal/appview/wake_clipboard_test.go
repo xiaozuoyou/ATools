@@ -1,0 +1,202 @@
+package appview
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"atools/internal/feature"
+	imgcompressfeature "atools/internal/feature/imgcompress"
+	timestampfeature "atools/internal/feature/timestamp"
+	urlencodefeature "atools/internal/feature/urlencode"
+	"atools/internal/quickaction"
+)
+
+func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
+	home := t.TempDir()
+	downloads := filepath.Join(home, "Downloads")
+	if err := os.MkdirAll(downloads, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sampleFile := filepath.Join(downloads, "notes.txt")
+	if err := os.WriteFile(sampleFile, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var revealed, openedPath, openedURL, copiedText string
+	var openErr error
+	hiddenCount := 0
+
+	reg := feature.NewRegistry()
+	reg.AddContextActionProvider(quickaction.New(quickaction.Options{
+		RevealPath: func(path string) error {
+			if openErr != nil {
+				return openErr
+			}
+			revealed = path
+			return nil
+		},
+		OpenPath: func(path string) error {
+			openedPath = path
+			return nil
+		},
+		OpenURL: func(raw string) error {
+			openedURL = raw
+			return nil
+		},
+		CopyText: func(s string) error {
+			copiedText = s
+			return nil
+		},
+		UserHomeDir: func() (string, error) { return home, nil },
+	}))
+	reg.Register(imgcompressfeature.New(nil, nil))
+	reg.Register(timestampfeature.New(nil))
+	reg.Register(urlencodefeature.New(nil))
+
+	var snap *ClipboardSnapshot
+	panel := NewPanel(Options{
+		Registry:        reg,
+		TriggerHint:     "双击 Ctrl",
+		InitialEnabled:  []string{"imgcompress", "urlencode"},
+		OnReadClipboard: func() *ClipboardSnapshot { return snap },
+		OnHide:          func() { hiddenCount++ },
+	})
+
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	defer tt.Close()
+
+	// 1. Clipboard has an existing local path -> auto-suggests Finder reveal & open even without enabling any plugin.
+	snap = &ClipboardSnapshot{Text: "~/Downloads/notes.txt"}
+	panel.PrepareShow()
+	tt.Frame()
+	if panel.isHomeGridPeek() {
+		t.Fatal("expected wake with existing local path to show contextual suggestions instead of home grid")
+	}
+	joined := strings.Join(tt.Texts(), "\n")
+	if !strings.Contains(joined, "在 Finder 中显示") || !strings.Contains(joined, "打开文件") {
+		t.Fatalf("missing local path suggestions:\n%s", joined)
+	}
+
+	// Execute error surfaces friendly banner and keeps window open.
+	openErr = errors.New("Finder unavailable")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if hiddenCount != 0 || !strings.Contains(strings.Join(tt.Texts(), "\n"), "在 Finder 中显示失败") {
+		t.Fatalf("expected error banner without hiding: hidden=%d texts=%v", hiddenCount, tt.Texts())
+	}
+
+	// Succeeding reveal invokes handler and hides panel.
+	openErr = nil
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if revealed != sampleFile || hiddenCount != 1 {
+		t.Fatalf("reveal = (%q, hidden=%d), want (%q, 1)", revealed, hiddenCount, sampleFile)
+	}
+	_ = openedPath
+
+	// 2. Clipboard has a non-existent path -> no false positive, normal home grid shown.
+	snap = &ClipboardSnapshot{Text: "~/Downloads/missing-file.txt"}
+	panel.PrepareShow()
+	tt.Frame()
+	if !panel.isHomeGridPeek() {
+		t.Fatalf("expected normal home grid for non-existent path, results=%+v", panel.results.Peek())
+	}
+
+	// 3. Clipboard has an HTTP URL -> shows "在浏览器中打开" (system) AND "URL 编码" (enabled plugin),
+	// while disabled timestamp plugin does not appear.
+	snap = &ClipboardSnapshot{Text: "https://example.com/docs"}
+	panel.PrepareShow()
+	tt.Frame()
+	res := panel.results.Peek()
+	if len(res) < 2 || res[0].Title != "在浏览器中打开" {
+		t.Fatalf("expected browser open first + urlencode suggestion, got %+v", res)
+	}
+	hasURLEncode := slices.ContainsFunc(res, func(r feature.Result) bool { return r.FeatureID == "urlencode" })
+	if !hasURLEncode {
+		t.Fatalf("expected enabled urlencode plugin suggestion alongside browser open, got %+v", res)
+	}
+
+	// Typing manually into the search box seamlessly switches to normal manual search without interference.
+	tt.Focus("万能搜索框")
+	tt.Type("插件")
+	tt.Frame()
+	if !slices.ContainsFunc(panel.results.Peek(), func(r feature.Result) bool { return r.FeatureID == feature.MarketID }) {
+		t.Fatalf("expected manual search for 插件 to match Plugin Market, got %+v", panel.results.Peek())
+	}
+	// Clearing typed text returns to clipboard URL suggestion; Enter opens URL.
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if openedURL != "https://example.com/docs" || hiddenCount != 2 {
+		t.Fatalf("openURL = (%q, hidden=%d), want (https://example.com/docs, 2)", openedURL, hiddenCount)
+	}
+
+	// 4. Disabled plugin (timestamp) produces NO wake suggestion for a Unix timestamp.
+	snap = &ClipboardSnapshot{Text: "1735286400"}
+	panel.PrepareShow()
+	tt.Frame()
+	if !panel.isHomeGridPeek() {
+		t.Fatalf("expected disabled timestamp plugin to produce no wake suggestion, got %+v", panel.results.Peek())
+	}
+
+	// 5. Clipboard has a math expression -> system quick action works regardless of enabled plugins.
+	snap = &ClipboardSnapshot{Text: "18 * 4 + 2"}
+	panel.PrepareShow()
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if copiedText != "74" || hiddenCount != 3 {
+		t.Fatalf("copied math = (%q, hidden=%d), want (74, 3)", copiedText, hiddenCount)
+	}
+
+	// 6. Clipboard has a raw PNG image -> auto-attaches image chip and shows enabled imgcompress;
+	// typing and clearing query keeps the image chip active for re-matching.
+	snap = &ClipboardSnapshot{Image: samplePNG(t)}
+	panel.PrepareShow()
+	tt.Frame()
+	if panel.attachedImage.Peek() == nil {
+		t.Fatal("expected clipboard image to auto-attach on wake")
+	}
+	if !slices.ContainsFunc(panel.results.Peek(), func(r feature.Result) bool { return r.FeatureID == "imgcompress" }) {
+		t.Fatalf("expected imgcompress suggestion for wake clipboard image, got %+v", panel.results.Peek())
+	}
+	tt.Focus("万能搜索框")
+	tt.Type("不存在的工具")
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if panel.attachedImage.Peek() == nil || !slices.ContainsFunc(panel.results.Peek(), func(r feature.Result) bool { return r.FeatureID == "imgcompress" }) {
+		t.Fatal("clearing typed query should keep wake clipboard image and its suggestions intact")
+	}
+
+	// Clearing image chip via Backspace returns cleanly to the home tool grid.
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if panel.attachedImage.Peek() != nil || !panel.isHomeGridPeek() {
+		t.Fatal("Backspace with empty query should dismiss image chip and return to home grid")
+	}
+
+	// 7. Ordinary text / empty clipboard -> stays on normal home navigation grid.
+	snap = &ClipboardSnapshot{Text: "普通一段中文内容"}
+	panel.PrepareShow()
+	tt.Frame()
+	if !panel.isHomeGridPeek() {
+		t.Fatalf("ordinary text should stay on home grid, got %+v", panel.results.Peek())
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked reactive reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+}

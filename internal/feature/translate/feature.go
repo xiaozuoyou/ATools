@@ -229,12 +229,20 @@ func shouldSuggestTranslate(trimmed string, meta feature.Metadata) bool {
 		return false
 	}
 	lower := strings.ToLower(trimmed)
-	// Skip URLs and percent-encoded strings (handled by URL tool).
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+	// Skip URLs, local paths, hex colors, and percent-encoded strings handled by dedicated tools/actions.
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "file://") {
 		return false
 	}
-	if strings.Contains(trimmed, "%") && !strings.ContainsAny(trimmed, " \t\n") {
-		return false
+	if !strings.ContainsAny(trimmed, " \t\n") {
+		if strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, "/") {
+			return false
+		}
+		if strings.HasPrefix(trimmed, "#") && (len(trimmed) == 4 || len(trimmed) == 7 || len(trimmed) == 9) {
+			return false
+		}
+		if strings.Contains(trimmed, "%") {
+			return false
+		}
 	}
 	// Avoid duplicating the plain feature entry when the user explicitly typed a translate keyword.
 	if score, ok := feature.MatchKeywords(meta, trimmed); ok && score >= 100 {

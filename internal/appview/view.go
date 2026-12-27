@@ -37,12 +37,20 @@ const (
 	maxThumbs   = 256
 )
 
+// ClipboardSnapshot carries the latest system clipboard content read on launcher wake.
+type ClipboardSnapshot struct {
+	Files []string
+	Image []byte
+	Text  string
+}
+
 // Options configures the uTools-style launcher Panel.
 type Options struct {
 	Registry            *feature.Registry
 	TriggerHint         string
 	InitialRecent       []string
 	InitialEnabled      []string
+	OnReadClipboard     func() *ClipboardSnapshot
 	OnRecordRecent      func(featureID string) []string
 	OnSetPluginEnabled  func(featureID string, enabled bool) []string
 	OnHide              func()
@@ -61,6 +69,8 @@ type Panel struct {
 	enterSeq         *ui.Signal[uint64]
 	query            *ui.Signal[string]
 	attachedImage    *ui.Signal[*feature.InputPayload]
+	clipContext      *ui.Signal[*feature.InputPayload]
+	actionError      *ui.Signal[string]
 	enteredPayload   *feature.InputPayload
 	revision         *ui.Signal[uint64]
 	permissionNeeded *ui.Signal[bool]
@@ -80,6 +90,7 @@ type Panel struct {
 	thumbs     map[string]*ui.Bitmap
 	svgs       map[string]*ui.SVG
 
+	onReadClipboard     func() *ClipboardSnapshot
 	onRecordRecent      func(featureID string) []string
 	onSetPluginEnabled  func(featureID string, enabled bool) []string
 	onHide              func()
@@ -117,6 +128,8 @@ func NewPanel(opts Options) *Panel {
 		enterSeq:            ui.NewSignal[uint64](0),
 		query:               ui.NewSignal(""),
 		attachedImage:       ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
+		clipContext:         ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
+		actionError:         ui.NewSignal(""),
 		revision:            ui.NewSignal[uint64](0),
 		permissionNeeded:    ui.NewSignal(false),
 		recentIDs:           ui.NewSignalFunc(slices.Clone(opts.InitialRecent), slices.Equal),
@@ -126,6 +139,7 @@ func NewPanel(opts Options) *Panel {
 		chosen:              ui.NewSignal(""),
 		thumbs:              map[string]*ui.Bitmap{},
 		svgs:                map[string]*ui.SVG{},
+		onReadClipboard:     opts.OnReadClipboard,
 		onRecordRecent:      opts.OnRecordRecent,
 		onSetPluginEnabled:  opts.OnSetPluginEnabled,
 		onHide:              opts.OnHide,
@@ -163,12 +177,16 @@ func (p *Panel) SetTriggerHint(hint string) {
 	p.triggerHint.Set(hint)
 }
 
-// PrepareShow resets the panel to the home tool-navigation screen and focuses the search box.
+// PrepareShow resets the panel, inspects the latest system clipboard snapshot for
+// smart suggestions (image or recognized text), and focuses the search box.
 func (p *Panel) PrepareShow() {
 	p.activeFeature.Set("")
 	p.query.Set("")
 	p.attachedImage.Set(nil)
+	p.clipContext.Set(nil)
+	p.actionError.Set("")
 	p.enteredPayload = nil
+	p.applyClipboardOnWake()
 	p.Refresh()
 	if p.homeTools != nil {
 		tools := p.homeTools.Peek()
@@ -180,6 +198,46 @@ func (p *Panel) PrepareShow() {
 	}
 	if p.input.Valid() {
 		p.input.Focus()
+	}
+}
+
+func (p *Panel) applyClipboardOnWake() {
+	if p.onReadClipboard == nil {
+		return
+	}
+	snap := p.onReadClipboard()
+	if snap == nil {
+		return
+	}
+
+	// 1. Copied files: prefer image attachments when image files are present;
+	// otherwise treat the first file/folder path as a text path context.
+	if len(snap.Files) > 0 {
+		if p.attachImageFromFiles(snap.Files) {
+			return
+		}
+		if path := strings.TrimSpace(snap.Files[0]); path != "" {
+			payload := feature.InputPayload{Kind: feature.InputText, Text: path}
+			if len(p.registry.SearchContext(payload, p.enabledIDs.Peek())) > 0 {
+				p.clipContext.Set(&payload)
+				return
+			}
+		}
+	}
+
+	// 2. Raw clipboard image bytes (e.g. screenshot).
+	if len(snap.Image) > 0 {
+		if p.attachImageBytes(snap.Image, "剪贴板图片.png") {
+			return
+		}
+	}
+
+	// 3. Clipboard text: only surface suggestions when at least one contextual matcher hits.
+	if text := strings.TrimSpace(snap.Text); text != "" {
+		payload := feature.InputPayload{Kind: feature.InputText, Text: text}
+		if len(p.registry.SearchContext(payload, p.enabledIDs.Peek())) > 0 {
+			p.clipContext.Set(&payload)
+		}
 	}
 }
 
@@ -301,7 +359,10 @@ var (
 		s.Gap(theme.SpaceMD),
 		s.Background(theme.BgBannerWarn),
 	)
-	permTextStyle = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextPrimary))
+	permTextStyle  = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextPrimary))
+	errBarStyle    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceMD), s.Background(theme.BgDangerHover))
+	errBarText     = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.DangerText))
+	clipChipTag    = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Semibold), s.TextColor(theme.Accent), s.NoShrink(true))
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
@@ -466,16 +527,26 @@ func (p *Panel) View() {
 		_ = p.revision.Get()
 		active := p.activeFeature.Get()
 		q := p.query.Get()
-		var input feature.InputPayload
 		if active == "" {
 			if img := p.attachedImage.Get(); img != nil {
-				input = *img
-			} else if strings.TrimSpace(q) != "" {
-				input = feature.InputPayload{Kind: feature.InputText, Text: q}
+				return p.registry.SearchInput("", *img, q, p.enabledIDs.Get())
 			}
+			if strings.TrimSpace(q) != "" {
+				return p.registry.SearchInput("", feature.InputPayload{Kind: feature.InputText, Text: q}, q, p.enabledIDs.Get())
+			}
+			if clip := p.clipContext.Get(); clip != nil {
+				return p.registry.SearchContext(*clip, p.enabledIDs.Get())
+			}
+			return nil
 		}
-		return p.registry.SearchInput(active, input, q, p.enabledIDs.Get())
+		return p.registry.SearchInput(active, feature.InputPayload{}, q, p.enabledIDs.Get())
 	}, resultsEqual)
+
+	ui.Watch(p.query.Get, func(next, prev string) {
+		if next != prev && p.actionError.Peek() != "" {
+			p.actionError.Set("")
+		}
+	})
 
 	ui.WatchFunc(p.homeTools.Get, func(tools, _ []feature.Metadata) {
 		if len(tools) == 0 {
@@ -665,6 +736,30 @@ func (p *Panel) View() {
 						})
 					})
 
+					ui.Show(func() bool {
+						return p.activeFeature.Get() == "" && p.attachedImage.Get() == nil && p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == ""
+					}, func() {
+						ui.Row().Label("剪贴板上下文").Style(attachPillStyle).Children(func() {
+							ui.Text("剪贴板").Style(clipChipTag)
+							ui.Text(func() string {
+								if clip := p.clipContext.Get(); clip != nil {
+									return clipPreviewText(clip.Text, 24)
+								}
+								return ""
+							}).Style(attachLabelStyle)
+							ui.Box().
+								Label("清除剪贴板建议").
+								Style(headerCloseStyle).
+								OnClick(func() {
+									p.clipContext.Set(nil)
+									p.actionError.Set("")
+								}).
+								Children(func() {
+									ui.Text("×").Style(headerCloseTextStyle)
+								})
+						})
+					})
+
 					p.input = ui.TextInput(p.query).
 						Placeholder(func() string {
 							if id := p.activeFeature.Get(); id != "" {
@@ -675,6 +770,9 @@ func (p *Panel) View() {
 							}
 							if p.attachedImage.Get() != nil {
 								return "筛选图片工具或按回车处理…"
+							}
+							if p.clipContext.Get() != nil {
+								return "回车执行建议，或输入搜索…"
 							}
 							return "搜索功能 / 粘贴文本或图片…"
 						}).
@@ -701,6 +799,11 @@ func (p *Panel) View() {
 									p.attachedImage.Set(nil)
 									return true
 								}
+								if p.clipContext.Peek() != nil {
+									p.clipContext.Set(nil)
+									p.actionError.Set("")
+									return true
+								}
 							}
 							if !p.isHomeGridPeek() {
 								return false
@@ -717,7 +820,7 @@ func (p *Panel) View() {
 						}).
 						Style(s.Dynamic(func() s.Attr {
 							if p.activeFeature.Get() == "" {
-								if p.attachedImage.Get() != nil {
+								if p.attachedImage.Get() != nil || (p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == "") {
 									return inputScopedStyle
 								}
 								return inputHomeStyle
@@ -754,6 +857,20 @@ func (p *Panel) View() {
 						p.onRecheckPermission()
 					}
 				})
+			})
+			ui.Divider().Style(theme.DividerStyle)
+		})
+
+		ui.Show(func() bool { return p.actionError.Get() != "" }, func() {
+			ui.Row().Label("动作错误提示").Style(errBarStyle).Children(func() {
+				ui.Text(p.actionError).Style(errBarText)
+				ui.Box().
+					Label("关闭错误提示").
+					Style(headerCloseStyle).
+					OnClick(func() { p.actionError.Set("") }).
+					Children(func() {
+						ui.Text("×").Style(headerCloseTextStyle)
+					})
 			})
 			ui.Divider().Style(theme.DividerStyle)
 		})
@@ -862,11 +979,17 @@ func (p *Panel) View() {
 }
 
 func (p *Panel) isHomeGrid() bool {
-	return p.activeFeature.Get() == "" && strings.TrimSpace(p.query.Get()) == "" && p.attachedImage.Get() == nil
+	return p.activeFeature.Get() == "" &&
+		strings.TrimSpace(p.query.Get()) == "" &&
+		p.attachedImage.Get() == nil &&
+		p.clipContext.Get() == nil
 }
 
 func (p *Panel) isHomeGridPeek() bool {
-	return p.activeFeature.Peek() == "" && strings.TrimSpace(p.query.Peek()) == "" && p.attachedImage.Peek() == nil
+	return p.activeFeature.Peek() == "" &&
+		strings.TrimSpace(p.query.Peek()) == "" &&
+		p.attachedImage.Peek() == nil &&
+		p.clipContext.Peek() == nil
 }
 
 func (p *Panel) isMarket() bool {
@@ -1134,6 +1257,8 @@ func (p *Panel) enterFeature(featureID string) {
 
 func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.InputPayload) {
 	p.attachedImage.Set(nil)
+	p.clipContext.Set(nil)
+	p.actionError.Set("")
 	if featureID == feature.MarketID {
 		p.enteredPayload = nil
 		p.activeFeature.Set(feature.MarketID)
@@ -1195,6 +1320,7 @@ func (p *Panel) togglePlugin(featureID string, enabled bool) {
 }
 
 func (p *Panel) activate(res feature.Result) {
+	p.actionError.Set("")
 	switch res.Kind {
 	case feature.ResultEnter:
 		p.enterFeatureWithPayload(res.FeatureID, res.Payload)
@@ -1203,7 +1329,10 @@ func (p *Panel) activate(res feature.Result) {
 			p.recordRecent(res.FeatureID)
 		}
 		if res.Execute != nil {
-			_ = res.Execute()
+			if err := res.Execute(); err != nil {
+				p.actionError.Set(err.Error())
+				return
+			}
 		}
 		p.hide()
 	}
@@ -1327,6 +1456,8 @@ func (p *Panel) exitFeature() {
 	p.activeFeature.Set("")
 	p.enteredPayload = nil
 	p.attachedImage.Set(nil)
+	p.clipContext.Set(nil)
+	p.actionError.Set("")
 	p.query.Set("")
 	if p.homeTools != nil {
 		if tools := p.homeTools.Peek(); len(tools) > 0 {
@@ -1336,6 +1467,15 @@ func (p *Panel) exitFeature() {
 	if p.input.Valid() {
 		p.input.Focus()
 	}
+}
+
+func clipPreviewText(raw string, maxRunes int) string {
+	single := strings.Join(strings.Fields(raw), " ")
+	runes := []rune(single)
+	if len(runes) <= maxRunes {
+		return single
+	}
+	return string(runes[:maxRunes]) + "…"
 }
 
 func (p *Panel) hide() {

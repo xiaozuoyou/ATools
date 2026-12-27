@@ -198,6 +198,13 @@ type ContextMatcher interface {
 	MatchInput(input InputPayload) []Result
 }
 
+// ContextActionProvider produces system-level contextual actions (e.g. reveal/open local path,
+// open URL in browser, quick color/base64/JSON/math helpers) that work regardless of plugin
+// enablement and do not appear as home tiles or in the Plugin Market.
+type ContextActionProvider interface {
+	MatchInput(input InputPayload) []Result
+}
+
 // ViewHost exposes minimal launcher services to a CustomViewFeature.
 type ViewHost struct {
 	Query        *ui.Signal[string]
@@ -259,9 +266,10 @@ func EnterResult(meta Metadata, metaText string, score int) Result {
 
 // Registry manages registered features, MRU ordering, plugin enablement, and search.
 type Registry struct {
-	features []Feature
-	byID     map[string]Feature
-	market   Metadata
+	features        []Feature
+	byID            map[string]Feature
+	contextActions  []ContextActionProvider
+	market          Metadata
 }
 
 // NewRegistry creates an empty feature registry with the built-in Plugin Market metadata.
@@ -270,6 +278,14 @@ func NewRegistry() *Registry {
 		byID:   map[string]Feature{},
 		market: MarketMetadata(""),
 	}
+}
+
+// AddContextActionProvider registers a system-level contextual action provider.
+func (r *Registry) AddContextActionProvider(p ContextActionProvider) {
+	if p == nil {
+		return
+	}
+	r.contextActions = append(r.contextActions, p)
 }
 
 // SetMarketVersion updates the displayed version on the Plugin Market entry.
@@ -406,6 +422,39 @@ func (r *Registry) Search(activeFeatureID, query string, enabledIDs []string) []
 	return r.SearchInput(activeFeatureID, input, query, enabledIDs)
 }
 
+// SearchContext runs only contextual matchers (system ContextActionProviders and enabled
+// ContextMatcher plugins) against input without plain keyword matching. Used on launcher wake
+// to surface smart suggestions for clipboard content while leaving ordinary text on the home grid.
+func (r *Registry) SearchContext(input InputPayload, enabledIDs []string) []Result {
+	if input.Kind == InputNone {
+		return nil
+	}
+	enabled := toSet(enabledIDs)
+	var all []Result
+
+	for _, provider := range r.contextActions {
+		all = append(all, provider.MatchInput(input)...)
+	}
+	for _, f := range r.features {
+		meta := f.Meta()
+		if !meta.BuiltInSystem {
+			if _, ok := enabled[meta.ID]; !ok {
+				continue
+			}
+		}
+		cm, ok := f.(ContextMatcher)
+		if !ok {
+			continue
+		}
+		all = append(all, cm.MatchInput(input)...)
+	}
+
+	slices.SortStableFunc(all, func(a, b Result) int {
+		return cmp.Compare(b.Score, a.Score)
+	})
+	return all
+}
+
 // SearchInput queries either a single scoped feature or all enabled features using
 // typed text and/or an attached contextual payload (such as a pasted image).
 // Disabled features never appear in suggestions or search results.
@@ -434,6 +483,14 @@ func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query
 
 	if input.Kind == InputImage {
 		var all []Result
+		for _, provider := range r.contextActions {
+			for _, res := range provider.MatchInput(input) {
+				if trimmed != "" && !strings.Contains(strings.ToLower(res.Title), strings.ToLower(trimmed)) {
+					continue
+				}
+				all = append(all, res)
+			}
+		}
 		for _, f := range r.features {
 			meta := f.Meta()
 			if _, ok := enabled[meta.ID]; !ok {
@@ -466,6 +523,10 @@ func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query
 	}
 
 	var all []Result
+	for _, provider := range r.contextActions {
+		all = append(all, provider.MatchInput(textPayload)...)
+	}
+
 	if score, ok := MatchKeywords(r.market, trimmed); ok {
 		all = append(all, EnterResult(r.market, "内置", score+55))
 	}

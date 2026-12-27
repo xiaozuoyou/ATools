@@ -37,6 +37,7 @@ import (
 	urlencodefeature "atools/internal/feature/urlencode"
 	"atools/internal/history"
 	"atools/internal/hotkey"
+	"atools/internal/quickaction"
 	"atools/internal/recent"
 	"atools/internal/theme"
 	"atools/internal/version"
@@ -72,6 +73,10 @@ type atoolsApp struct {
 	unregisterShortcut func(string)
 	openAtLoginGet     func() bool
 	openAtLoginSet     func(bool) error
+	readClipboard      func() *appview.ClipboardSnapshot
+	revealPath         func(string) error
+	openPath           func(string) error
+	openURL            func(string) error
 
 	permMu       sync.Mutex
 	permNeeded   bool
@@ -98,7 +103,24 @@ func newAToolsApp() *atoolsApp {
 		},
 		openAtLoginGet: mygo.App.OpenAtLogin,
 		openAtLoginSet: mygo.App.SetOpenAtLogin,
+		readClipboard:  readSystemClipboard,
+		revealPath:     mygo.Shell.RevealItem,
+		openPath:       mygo.Shell.OpenPath,
+		openURL:        mygo.Shell.OpenExternal,
 	}
+}
+
+func readSystemClipboard() *appview.ClipboardSnapshot {
+	if files, err := mygo.Clipboard.ReadFiles(); err == nil && len(files) > 0 {
+		return &appview.ClipboardSnapshot{Files: files}
+	}
+	if img := mygo.Clipboard.ReadImage(); len(img) > 0 {
+		return &appview.ClipboardSnapshot{Image: img}
+	}
+	if text := mygo.Clipboard.ReadText(); strings.TrimSpace(text) != "" {
+		return &appview.ClipboardSnapshot{Text: text}
+	}
+	return nil
 }
 
 func main() {
@@ -157,6 +179,12 @@ func (a *atoolsApp) ready() {
 
 	a.registry = feature.NewRegistry()
 	a.registry.SetMarketVersion(version.Current)
+	a.registry.AddContextActionProvider(quickaction.New(quickaction.Options{
+		RevealPath: a.revealPath,
+		OpenPath:   a.openPath,
+		OpenURL:    a.openURL,
+		CopyText:   a.copyToolText,
+	}))
 	a.registry.Register(clipboardfeature.New(store, a.selectClipboardItem))
 	a.registry.Register(timestampfeature.New(a.copyToolText))
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
@@ -191,6 +219,7 @@ func (a *atoolsApp) ready() {
 		TriggerHint:         a.currentTriggerLabel(),
 		InitialRecent:       initialRecent,
 		InitialEnabled:      cfg.EnabledList(),
+		OnReadClipboard:     a.readClipboard,
 		OnRecordRecent:      a.recordRecentFeature,
 		OnSetPluginEnabled:  a.setPluginEnabled,
 		OnHide:              a.hide,
