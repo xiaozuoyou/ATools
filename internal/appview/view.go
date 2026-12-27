@@ -23,6 +23,7 @@ import (
 	"atools/internal/config"
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 const (
@@ -92,6 +93,7 @@ type Panel struct {
 	list       *ui.ListElement[feature.Result, string]
 	marketList *ui.ListElement[feature.CatalogEntry, string]
 	input      ui.Element
+	ctx        *ui.Context
 	thumbs     map[string]*ui.Bitmap
 	// iconBitmaps caches decoded tool icon PNGs, keyed by their raw bytes.
 	iconBitmaps map[string]*ui.Bitmap
@@ -276,6 +278,7 @@ func (p *Panel) PrepareShow() {
 	p.actionError.Set("")
 	p.enteredPayload = nil
 	p.consumeWake = nil
+	toast.Dismiss(p.ctx)
 	p.applyClipboardOnWake()
 	p.Refresh()
 	if p.homeTools != nil {
@@ -643,10 +646,17 @@ var (
 // View constructs the MyGo native UI tree for the uTools-style launcher.
 func (p *Panel) View() {
 	c := ui.Current()
+	p.ctx = c
+	ui.OnCleanup(func() {
+		if p.ctx == c {
+			p.ctx = nil
+		}
+	})
 	p.applyAppearance(c)
 	ui.Watch(p.appearance.Get, func(_, _ string) {
 		p.applyAppearance(c)
 	})
+	toast.Mount(theme.ToastTopOffsetPanel)
 	p.homeTools = ui.NewMemoFunc(func() []feature.Metadata {
 		return p.registry.HomeTools(p.recentIDs.Get(), p.enabledIDs.Get())
 	}, metasEqual)

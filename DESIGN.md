@@ -29,6 +29,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | `BgResultField` | `#F4F4F6` | `#1F1F22` | 卡片内只读结果展示框（相对卡片略微内凹） |
 | `BgFooter` | `#EDEDF0` | `#1F1F22` | 页脚提示条底色（不透明，仅比画布略深/略浅） |
 | `BgBannerWarn` | `#FDF6E3` | `#2A2413` | 警告横幅背景（暖色提示） |
+| `BgToast` | `#1F1F23` | `#34343B` | Toast 轻提示胶囊底色（浅色反色墨底，深色抬升石墨底） |
 
 ### 2.2 交互状态色（悬停 / 选中 / 按下 / 危险悬停）
 
@@ -49,6 +50,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | `BorderControl` | `#D2D2D8` | `#44444C` | 次按钮与输入控件边框 |
 | `BorderSelected` | `#D8D8DE` | `#3E3E45` | 首页选中磁贴 1px 边框 |
 | `BorderDangerHover` | `#F2B8B8` | `#7A2B2B` | 移除/危险按钮悬停边框 |
+| `BorderToast` | `#2E2E34` | `#4B4B55` | Toast 轻提示胶囊 1px 轮廓边 |
 
 ### 2.4 文字与语义状态色（对比度约束）
 
@@ -61,6 +63,9 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | `TextMuted` | `#66666E` | `#9A9AA3` | 副标题、版本号、表单标签、页脚提示、占位提示 |
 | `TextDisabled` | `#85858D` | `#7A7A83` | 禁用按钮与不可操作态文字 |
 | `TextOnAccent` | `#FFFFFF` | `#FFFFFF` | 仅用于实心 `Accent` 主按钮及彩色图标内白色 SVG |
+| `TextToast` | `#F5F5F7` | `#F5F5F7` | Toast 轻提示正文（在 `BgToast` 上满足 AAA ≥ 7:1 对比度） |
+| `ToastIconSuccess` | `#4ADE80` | `#5FD28F` | Toast 成功态对勾图标 |
+| `ToastIconError` | `#F87171` | `#F5A3A3` | Toast 错误态警示图标 |
 | `Accent` | `#4C51D9` | `#5A60E0` | 主按钮底色、列表选中左侧细条、密码最高强度（靛蓝，仅用于少量焦点） |
 | `AccentHover` | `#4348C4` | `#6B70EA` | 主按钮悬停底色 |
 | `AccentPressed` | `#3A3FAE` | `#4E54CF` | 主按钮按下底色 |
@@ -113,6 +118,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 - `RadiusMD = 8`：通用列表行、`32×32` 列表图标
 - `RadiusLG = 9`：插件市场行容器
 - `RadiusXL = 10`：顶栏分段外框、工具卡片、首页磁贴
+- `RadiusToast = 16`：Toast 轻提示胶囊圆角
 - `RadiusWindow = 16`：主窗口圆角
 
 ### 4.3 图标与标准尺寸
@@ -172,7 +178,7 @@ list.FocusRing(false)
 
 ### 6.3 交互反馈与拖拽
 
-- 复制类操作统一展示 `1500ms` 的「已复制」即时反馈后自动恢复。
+- 复制与保存成功等瞬时确认反馈统一使用顶部 Toast 轻提示（见 [6.5 Toast 轻提示规范](#65-toast-轻提示规范)），按钮文字保持固定，禁止通过临时改成「已复制」引起按钮宽度跳动。
 - 窗口非交互空白区（背景、顶栏空白、页脚）支持拖拽移动，交互控件不得被直接拖窗拦截。首页及工具页的顶部搜索框允许鼠标主键移动达到 5 DIP 后拖窗；有文字时按起拖方向区分纵向移窗与横向选字。
 
 ### 6.4 分离窗口自定义标题栏
@@ -183,3 +189,11 @@ list.FocusRing(false)
 - **置顶按钮状态**：未置顶为透明底 + `TextSecondary` 线框图钉（悬停 `BgHoverStrong` + `TextPrimary`，按下 `BgPressed`）；已置顶切换 `Accent` 实心底 + `TextOnAccent` 实心图钉（悬停 `AccentHover`，按下 `AccentPressed`），并配动态 Tooltip（「置顶窗口」/「取消置顶」）。
 - **标题栏交互**：整条标题栏挂载 `DragWindow()`，非交互区支持原生拖窗与系统双击惯例（按 macOS `AppleActionOnDoubleClick` 执行放大/还原或最小化）；`Ctrl+Cmd+F` 切换原生全屏，按钮与输入框不触发拖窗。
 - **默认位置**：首次分离任意工具在当前屏幕工作区居中打开；同一工具多开时，首个居中，后续以 `(+28, +28)` 避让偏移避免完全重叠。
+
+### 6.5 Toast 轻提示规范
+
+- **定位与层级**：基于 MyGo 原生窗口级顶层覆盖层（`ui.ToastViewportBase` + `Context.AddToast`）挂载在主面板与每个分离独立窗口各自根部；水平居中悬浮于顶栏/标题栏分割线正下方——主面板 `Top(ToastTopOffsetPanel = 64)`，独立窗口 `Top(ToastTopOffsetDetached = 50)`，避免遮挡顶栏输入、红绿灯或置顶按钮。
+- **外观令牌**：统一使用 `theme.ToastStyle` / `theme.ToastTextStyle` / `theme.ToastIconStyle`：胶囊圆角 `RadiusToast = 16`、内边距 `Padding(SpaceSM, Space2XL)`、最大宽度 `ToastMaxWidth = 360`、`1px BorderToast` 描边、浅/深色自适应投影 `ShadowToast`（`Y: 4, Blur: 14`）。浅色模式为深墨反色底（`#1F1F23`），深色模式为抬升石墨底（`#34343B`），搭配 `FontSizeSub (12pt)` Medium `TextToast (#F5F5F7)` 与 `14×14` 语义图标（成功 `ToastIconSuccess` / 失败 `ToastIconError`），全场景满足 WCAG 对比度约束。
+- **行为与时长**：默认停留 `ToastDuration = 1500ms` 后自动消失；全槽位单例（固定 ID），连续触发时直接替换文案并重置计时，绝不堆叠；整层设置 `IgnoreInput(true)`，不拦截点击、悬停、滚轮或焦点，也不需要用户手动关闭；主面板再次唤出（`PrepareShow`）时立即清理残留提示，窗口关闭时由框架自动取消计时器。
+- **轻量动效**：入场 `150ms` `EaseOut`（`Opacity 0 → 1`，`Y -6 → 0`），退场 `100ms` `EaseIn`（`Opacity 1 → 0`，`Y 0 → -6`），配合 `AfterExits` 防止快速连续触发时新旧文字重叠；遵循系统减弱动态效果偏好。
+- **使用边界**：仅用于复制成功、保存成功、重新生成等无需停留确认的瞬时反馈；需要用户阅读定位的解析错误、保存失败详情、设置项当前生效说明仍保留在页面内联区域。

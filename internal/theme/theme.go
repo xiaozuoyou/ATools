@@ -3,6 +3,8 @@
 package theme
 
 import (
+	"time"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -57,6 +59,12 @@ type PaletteSpec struct {
 	SyntaxNumber string
 	SyntaxBool   string
 	SyntaxNull   string
+
+	BgToast          string
+	BorderToast      string
+	TextToast        string
+	ToastIconSuccess string
+	ToastIconError   string
 }
 
 // LightColors defines the Light theme color palette.
@@ -104,6 +112,12 @@ var LightColors = PaletteSpec{
 	SyntaxNumber: "#A24B08",
 	SyntaxBool:   "#8B2D7B",
 	SyntaxNull:   "#585E6B",
+
+	BgToast:          "#1F1F23",
+	BorderToast:      "#2E2E34",
+	TextToast:        "#F5F5F7",
+	ToastIconSuccess: "#4ADE80",
+	ToastIconError:   "#F87171",
 }
 
 // DarkColors defines the Dark theme color palette.
@@ -151,6 +165,12 @@ var DarkColors = PaletteSpec{
 	SyntaxNumber: "#F0A95C",
 	SyntaxBool:   "#DE9CEB",
 	SyntaxNull:   "#A1A8B5",
+
+	BgToast:          "#34343B",
+	BorderToast:      "#4B4B55",
+	TextToast:        "#F5F5F7",
+	ToastIconSuccess: "#5FD28F",
+	ToastIconError:   "#F5A3A3",
 }
 
 func ld(lightHex, darkHex string) s.Color {
@@ -202,6 +222,13 @@ var (
 	SyntaxNumber = ld(LightColors.SyntaxNumber, DarkColors.SyntaxNumber)
 	SyntaxBool   = ld(LightColors.SyntaxBool, DarkColors.SyntaxBool)
 	SyntaxNull   = ld(LightColors.SyntaxNull, DarkColors.SyntaxNull)
+
+	BgToast          = ld(LightColors.BgToast, DarkColors.BgToast)
+	BorderToast      = ld(LightColors.BorderToast, DarkColors.BorderToast)
+	TextToast        = ld(LightColors.TextToast, DarkColors.TextToast)
+	ToastIconSuccess = ld(LightColors.ToastIconSuccess, DarkColors.ToastIconSuccess)
+	ToastIconError   = ld(LightColors.ToastIconError, DarkColors.ToastIconError)
+	ShadowToast      = s.LightDark(s.RGBA(0, 0, 0, 0.18), s.RGBA(0, 0, 0, 0.42))
 )
 
 // Spacing scale (4pt base).
@@ -227,6 +254,7 @@ const (
 	RadiusMD     float32 = 8
 	RadiusLG     float32 = 9
 	RadiusXL     float32 = 10
+	RadiusToast  float32 = 16
 	RadiusWindow         = 16
 )
 
@@ -266,6 +294,16 @@ const (
 	TitleBarInputMinWidth  float32 = 160
 	TitleBarInputMaxWidth  float32 = 300
 	TitleBarDragMinWidth   float32 = 48
+
+	ToastIconSize          float32 = 14
+	ToastMaxWidth          float32 = 360
+	ToastTopOffsetPanel    float32 = 64
+	ToastTopOffsetDetached float32 = 50
+	ToastTopOffsetDefault  float32 = 16
+	ToastMotionOffsetY     float32 = -6
+	ToastDuration                  = 1500 * time.Millisecond
+	ToastEnterDuration             = 150 * time.Millisecond
+	ToastExitDuration              = 100 * time.Millisecond
 )
 
 // Home tile name tokens: names wrap to at most two lines, and the name area always
@@ -503,5 +541,31 @@ var (
 			s.BorderColor(BorderSubtle),
 			s.Opacity(1),
 		),
+	)
+
+	ToastStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(SpaceSM),
+		s.Padding(SpaceSM, Space2XL),
+		s.MaxWidth(ToastMaxWidth),
+		s.Radius(RadiusToast),
+		s.Background(BgToast),
+		s.BorderWidth(1),
+		s.BorderColor(BorderToast),
+		s.Shadow(s.BoxShadow{Y: 4, Blur: 14, Color: ShadowToast}),
+	)
+
+	ToastTextStyle = s.Of(
+		s.FontSize(FontSizeSub),
+		s.FontWeight(s.Medium),
+		s.TextColor(TextToast),
+		s.SingleLine(true),
+	)
+
+	ToastIconStyle = s.Of(
+		s.Width(ToastIconSize),
+		s.Height(ToastIconSize),
+		s.NoShrink(true),
 	)
 )

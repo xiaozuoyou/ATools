@@ -79,6 +79,11 @@ func TestPaletteContrastWCAG(t *testing.T) {
 				{"SyntaxBool on BgSelected", p.SyntaxBool, p.BgSelected, 4.5},
 				{"SyntaxNull on BgResultField", p.SyntaxNull, p.BgResultField, 4.5},
 				{"SyntaxNull on BgSelected", p.SyntaxNull, p.BgSelected, 4.5},
+
+				// Toast pill text and status icons must stay crisp on BgToast in both appearances.
+				{"TextToast on BgToast", p.TextToast, p.BgToast, 7.0},
+				{"ToastIconSuccess on BgToast", p.ToastIconSuccess, p.BgToast, 4.5},
+				{"ToastIconError on BgToast", p.ToastIconError, p.BgToast, 4.5},
 			}
 
 			for _, ch := range checks {

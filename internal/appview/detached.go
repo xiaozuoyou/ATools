@@ -6,6 +6,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 const (
@@ -274,6 +275,7 @@ func (d *DetachedView) View() {
 	ui.Watch(d.appearance.Get, func(mode, _ string) {
 		applyAppearanceMode(c, mode)
 	})
+	toast.Mount(theme.ToastTopOffsetDetached)
 
 	bar := c.TitleBar()
 	submitInput := func() {
