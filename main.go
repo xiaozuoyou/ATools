@@ -29,6 +29,7 @@ import (
 	"atools/internal/config"
 	"atools/internal/feature"
 	clipboardfeature "atools/internal/feature/clipboard"
+	cropfeature "atools/internal/feature/crop"
 	imgcompressfeature "atools/internal/feature/imgcompress"
 	randomfeature "atools/internal/feature/random"
 	settingsfeature "atools/internal/feature/settings"
@@ -197,6 +198,15 @@ func (a *atoolsApp) ready() {
 		PickFiles:     a.pickImageFiles,
 		SaveFile:      a.saveCompressedImage,
 		PickDirectory: a.pickSaveDirectory,
+	}))
+	a.registry.Register(cropfeature.New(cropfeature.Options{
+		CopyImage: func(data []byte) error { return a.coord.WriteImageBytes(data) },
+		PickFiles: func(done func([]string, error)) {
+			a.openImages("选择要剪裁的图片", false, []string{"png", "jpg", "jpeg"}, done)
+		},
+		SaveFile: func(name string, data []byte, done func(string, error)) {
+			a.saveImage("另存为剪裁后的图片", name, data, done)
+		},
 	}))
 	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{
 		CopyText:         a.copyToolText,
@@ -683,6 +693,10 @@ func (a *atoolsApp) copyCompressedImage(pngData []byte) error {
 }
 
 func (a *atoolsApp) saveCompressedImage(defaultName string, data []byte, done func(string, error)) {
+	a.saveImage("另存为压缩后的图片", defaultName, data, done)
+}
+
+func (a *atoolsApp) saveImage(title, defaultName string, data []byte, done func(string, error)) {
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(defaultName)), ".")
 	var filters []mygo.FileFilter
 	if ext != "" {
@@ -694,7 +708,7 @@ func (a *atoolsApp) saveCompressedImage(defaultName string, data []byte, done fu
 		defer a.dialogOpen.Store(false)
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent:      parent,
-			Title:       "另存为压缩后的图片",
+			Title:       title,
 			DefaultPath: defaultName,
 			Filters:     filters,
 		})
@@ -708,16 +722,20 @@ func (a *atoolsApp) saveCompressedImage(defaultName string, data []byte, done fu
 }
 
 func (a *atoolsApp) pickImageFiles(done func([]string, error)) {
+	a.openImages("选择要压缩的图片", true, []string{"png", "jpg", "jpeg", "gif"}, done)
+}
+
+func (a *atoolsApp) openImages(title string, multiple bool, extensions []string, done func([]string, error)) {
 	parent := a.win
 	a.dialogOpen.Store(true)
 	go func() {
 		defer a.dialogOpen.Store(false)
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:   parent,
-			Title:    "选择要压缩的图片",
-			Multiple: true,
+			Title:    title,
+			Multiple: multiple,
 			Filters: []mygo.FileFilter{
-				{Name: "图片文件", Extensions: []string{"png", "jpg", "jpeg", "gif"}},
+				{Name: "图片文件", Extensions: extensions},
 			},
 		})
 		if done != nil {

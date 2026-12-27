@@ -440,3 +440,10 @@ func SaveItemsToDir(dir string, items []BatchItem) (int, error) {
 	}
 	return saved, nil
 }
+
+func OrientJPEG(src image.Image, raw []byte) image.Image {
+	if orientation := readJPEGExifOrientation(raw); orientation > 1 {
+		return applyExifOrientation(src, orientation)
+	}
+	return src
+}
