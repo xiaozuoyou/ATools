@@ -28,6 +28,7 @@ import (
 	imgcompressfeature "atools/internal/feature/imgcompress"
 	imgconvertfeature "atools/internal/feature/imgconvert"
 	imgresizefeature "atools/internal/feature/imgresize"
+	jsonformatfeature "atools/internal/feature/jsonformat"
 	launcherfeature "atools/internal/feature/launcher"
 	qrcodefeature "atools/internal/feature/qrcode"
 	randomfeature "atools/internal/feature/random"
@@ -190,6 +191,7 @@ func (a *atoolsApp) ready() {
 	a.registry.Register(timestampfeature.New(a.copyToolText))
 	a.registry.Register(calculatorfeature.New(dataDir, a.copyToolText))
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
+	a.registry.Register(jsonformatfeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
 	if runtime.GOOS == "darwin" {
 		a.launcher = launcherfeature.New(a.openPath, func() { a.postMain(func() { a.panel.Refresh() }) })

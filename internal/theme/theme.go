@@ -51,6 +51,12 @@ type PaletteSpec struct {
 	WarningText string
 	Danger      string
 	DangerText  string
+
+	SyntaxKey    string
+	SyntaxString string
+	SyntaxNumber string
+	SyntaxBool   string
+	SyntaxNull   string
 }
 
 // LightColors defines the Light theme color palette.
@@ -92,6 +98,12 @@ var LightColors = PaletteSpec{
 	WarningText: "#8A5A00",
 	Danger:      "#D64545",
 	DangerText:  "#A62B2B",
+
+	SyntaxKey:    "#3B42B0",
+	SyntaxString: "#136F40",
+	SyntaxNumber: "#A24B08",
+	SyntaxBool:   "#8B2D7B",
+	SyntaxNull:   "#585E6B",
 }
 
 // DarkColors defines the Dark theme color palette.
@@ -133,6 +145,12 @@ var DarkColors = PaletteSpec{
 	WarningText: "#E8B84A",
 	Danger:      "#E5484D",
 	DangerText:  "#F5A3A3",
+
+	SyntaxKey:    "#9BA3FA",
+	SyntaxString: "#6AD496",
+	SyntaxNumber: "#F0A95C",
+	SyntaxBool:   "#DE9CEB",
+	SyntaxNull:   "#A1A8B5",
 }
 
 func ld(lightHex, darkHex string) s.Color {
@@ -178,6 +196,12 @@ var (
 	WarningText = ld(LightColors.WarningText, DarkColors.WarningText)
 	Danger      = ld(LightColors.Danger, DarkColors.Danger)
 	DangerText  = ld(LightColors.DangerText, DarkColors.DangerText)
+
+	SyntaxKey    = ld(LightColors.SyntaxKey, DarkColors.SyntaxKey)
+	SyntaxString = ld(LightColors.SyntaxString, DarkColors.SyntaxString)
+	SyntaxNumber = ld(LightColors.SyntaxNumber, DarkColors.SyntaxNumber)
+	SyntaxBool   = ld(LightColors.SyntaxBool, DarkColors.SyntaxBool)
+	SyntaxNull   = ld(LightColors.SyntaxNull, DarkColors.SyntaxNull)
 )
 
 // Spacing scale (4pt base).

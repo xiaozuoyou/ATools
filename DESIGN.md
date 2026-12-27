@@ -71,6 +71,11 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | `WarningText` | `#8A5A00` | `#E8B84A` | 体积增大警告文字（满足 AA 对比度） |
 | `Danger` | `#D64545` | `#E5484D` | 密码「弱」强度指示条 |
 | `DangerText` | `#A62B2B` | `#F5A3A3` | 移除/危险按钮悬停文字 |
+| `SyntaxKey` | `#3B42B0` | `#9BA3FA` | JSON 等结构化视图的键名着色 |
+| `SyntaxString` | `#136F40` | `#6AD496` | 字符串字面量着色 |
+| `SyntaxNumber` | `#A24B08` | `#F0A95C` | 数值字面量着色 |
+| `SyntaxBool` | `#8B2D7B` | `#DE9CEB` | 布尔字面量着色 |
+| `SyntaxNull` | `#585E6B` | `#A1A8B5` | `null` 字面量着色 |
 
 ---
 

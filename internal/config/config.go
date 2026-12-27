@@ -50,6 +50,7 @@ var DefaultEnabledPlugins = []string{
 	"timestamp",
 	"calculator",
 	"urlencode",
+	"jsonformat",
 	"random",
 	"launcher",
 	"filesearch",

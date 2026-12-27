@@ -67,6 +67,18 @@ func TestPaletteContrastWCAG(t *testing.T) {
 				{"SuccessText on BgSurface", p.SuccessText, p.BgSurface, 4.5},
 				{"WarningText on BgSurface", p.WarningText, p.BgSurface, 4.5},
 				{"DangerText on BgDangerHover", p.DangerText, p.BgDangerHover, 4.5},
+
+				// Syntax tokens must stay AA readable on result field, card surface, and selected rows.
+				{"SyntaxKey on BgResultField", p.SyntaxKey, p.BgResultField, 4.5},
+				{"SyntaxKey on BgSelected", p.SyntaxKey, p.BgSelected, 4.5},
+				{"SyntaxString on BgResultField", p.SyntaxString, p.BgResultField, 4.5},
+				{"SyntaxString on BgSelected", p.SyntaxString, p.BgSelected, 4.5},
+				{"SyntaxNumber on BgResultField", p.SyntaxNumber, p.BgResultField, 4.5},
+				{"SyntaxNumber on BgSelected", p.SyntaxNumber, p.BgSelected, 4.5},
+				{"SyntaxBool on BgResultField", p.SyntaxBool, p.BgResultField, 4.5},
+				{"SyntaxBool on BgSelected", p.SyntaxBool, p.BgSelected, 4.5},
+				{"SyntaxNull on BgResultField", p.SyntaxNull, p.BgResultField, 4.5},
+				{"SyntaxNull on BgSelected", p.SyntaxNull, p.BgSelected, 4.5},
 			}
 
 			for _, ch := range checks {
