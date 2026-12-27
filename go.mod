@@ -7,6 +7,7 @@ require (
 	github.com/disintegration/imaging v1.6.2
 	github.com/ebitengine/purego v0.11.1
 	github.com/egoist/mygo v1.0.0-beta.14
+	github.com/mozillazg/go-pinyin v0.21.0
 	golang.org/x/image v0.46.0
 )
 

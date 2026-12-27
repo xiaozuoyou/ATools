@@ -33,6 +33,7 @@ import (
 	imgcompressfeature "atools/internal/feature/imgcompress"
 	imgconvertfeature "atools/internal/feature/imgconvert"
 	imgresizefeature "atools/internal/feature/imgresize"
+	launcherfeature "atools/internal/feature/launcher"
 	randomfeature "atools/internal/feature/random"
 	settingsfeature "atools/internal/feature/settings"
 	timestampfeature "atools/internal/feature/timestamp"
@@ -64,6 +65,7 @@ type atoolsApp struct {
 	recentStore *recent.Store
 	coord       *clipboard.Coordinator
 	registry    *feature.Registry
+	launcher    *launcherfeature.Feature
 	panel       *appview.Panel
 	win         *mygo.Window
 	tray        *mygo.Tray
@@ -195,6 +197,10 @@ func (a *atoolsApp) ready() {
 	a.registry.Register(timestampfeature.New(a.copyToolText))
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
+	if runtime.GOOS == "darwin" {
+		a.launcher = launcherfeature.New(a.openPath, func() { a.postMain(func() { a.panel.Refresh() }) })
+		a.registry.Register(a.launcher)
+	}
 	a.registry.Register(imgcompressfeature.NewWithOptions(imgcompressfeature.Options{
 		CopyImage: a.copyImage,
 		PickFiles: a.imagePicker("png", "jpg", "jpeg", "gif"),
@@ -257,6 +263,10 @@ func (a *atoolsApp) ready() {
 		OnRequestPermission: a.requestInputPermission,
 		OnRecheckPermission: a.tryStartDoubleCtrl,
 	})
+
+	if a.launcher != nil && slices.Contains(cfg.EnabledList(), launcherfeature.FeatureID) {
+		a.launcher.Refresh()
+	}
 
 	a.coord = clipboard.NewCoordinator(clipboard.MyGoSystem{}, store, func([]history.Item) {
 		a.postMain(func() {
@@ -810,6 +820,9 @@ func (a *atoolsApp) recordRecentFeature(featureID string) []string {
 }
 
 func (a *atoolsApp) setPluginEnabled(featureID string, enabled bool) []string {
+	if a.launcher != nil && featureID == launcherfeature.FeatureID && enabled {
+		a.launcher.Refresh()
+	}
 	a.cfgMu.Lock()
 	list := a.cfg.EnabledList()
 	if enabled {
