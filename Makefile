@@ -1,8 +1,10 @@
 VERSION := $(shell tr -d ' \t\r\n' < VERSION)
 SHORT_VERSION := $(patsubst v%,%,$(VERSION))
 LDFLAGS := -X atools/internal/version.Current=$(VERSION) -X github.com/egoist/mygo.packageVersion=$(SHORT_VERSION)
+HOST_ARCH := $(shell go env GOARCH)
+APP_BUNDLE := build/darwin-$(HOST_ARCH)/ATools.app
 
-.PHONY: version check-version bump-version vet test build build-app build-dmg
+.PHONY: version check-version bump-version vet test build build-app build-dmg verify-app-sign
 
 version:
 	@echo $(VERSION)
@@ -24,8 +26,33 @@ test:
 build: check-version
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o build/atools .
 
+verify-app-sign:
+	@if [ "$$(uname -s)" != "Darwin" ]; then \
+		echo "跳过 codesign 校验（非 macOS 环境）"; \
+		exit 0; \
+	fi; \
+	if [ ! -d "$(APP_BUNDLE)" ]; then \
+		echo "签名校验失败：未找到应用包 $(APP_BUNDLE)" >&2; \
+		exit 1; \
+	fi; \
+	codesign --verify --deep --strict --verbose=2 "$(APP_BUNDLE)" || { \
+		echo "签名校验失败：$(APP_BUNDLE) 未通过 codesign 严格校验，请检查打包过程" >&2; \
+		exit 1; \
+	}; \
+	sign_info=$$(codesign -dv "$(APP_BUNDLE)" 2>&1) || { \
+		echo "签名校验失败：无法读取 $(APP_BUNDLE) 签名信息（可能未签名）" >&2; \
+		exit 1; \
+	}; \
+	echo "$$sign_info" | grep -q "Signature=" || { \
+		echo "签名校验失败：$(APP_BUNDLE) 缺少有效签名字段（Signature=）" >&2; \
+		exit 1; \
+	}; \
+	echo "$$sign_info" | grep -E "^(Identifier|Format|Signature)="
+
 build-app: check-version
 	CGO_ENABLED=0 go tool mygo build -skip-dmg -version $(VERSION)
+	@$(MAKE) --no-print-directory verify-app-sign
 
 build-dmg: check-version
 	CGO_ENABLED=0 go tool mygo build -version $(VERSION)
+	@$(MAKE) --no-print-directory verify-app-sign

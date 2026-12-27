@@ -90,12 +90,22 @@ CGO_ENABLED=0 go run .
 # 查看二进制版本
 make build && ./build/atools -version
 
-# 打包 macOS .app（输出至 build/darwin-arm64/ATools.app）
+# 打包 macOS .app（输出至 build/darwin-arm64/ATools.app，并自动校验签名）
 make build-app
 
-# 打包 macOS .app 与 .dmg
+# 打包 macOS .app 与 .dmg（并自动校验签名）
 make build-dmg
 ```
+
+#### macOS 首次打开与权限
+
+当前版本未接入 Apple Developer 账号，因此 `make build-app` / `make build-dmg` 产出的 `ATools.app` 使用 `mygo` 自动附加的 **ad-hoc 签名**（`Signature=adhoc`，无 Developer ID 证书、未经苹果公证）：
+
+- **本机构建、本机运行**：本地执行 `make build-app` 产出的 `.app` 不带下载隔离属性，直接双击或执行 `open build/darwin-arm64/ATools.app` 即可打开。
+- **从浏览器或 GitHub Releases 下载**：下载的 `.app` / `.dmg` 会由 macOS 附加隔离属性（`com.apple.quarantine`）且未公证，首次打开可能提示“无法验证开发者”；请在访达中**右键应用 → 打开**，或在 **系统设置 → 隐私与安全性** 底部点击 **仍要打开** 放行一次即可。
+- **双击 Ctrl 的「输入监控」权限**：首次使用全局双击 `Ctrl` 时需在 **系统设置 → 隐私与安全性 → 输入监控** 中勾选 **ATools**；若勾选后未立即生效，退出并重新打开应用即可。
+- **重新编译后权限可能重新提示**：由于 ad-hoc 签名没有固定开发者证书，每次重新编译后应用的签名指纹（CDHash）都会变化，macOS 可能会要求重新授权「输入监控」（如仍无法触发，可在输入监控列表中移除旧的 ATools 条目再重新勾选）。这是无开发者证书时的正常现象。
+- **后续规划**：待接入 Apple Developer 账号后再补齐 Developer ID 签名与苹果公证（Notarization），当前版本暂不做。
 
 ## 版本管理与发版（CalVer）
 
