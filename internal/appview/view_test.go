@@ -261,7 +261,7 @@ func (f layoutStubFeature) MatchScoped(string) []feature.Result { return nil }
 
 func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 	reg := feature.NewRegistry()
-	names := []string{"剪贴板", "时间戳转换", "URL 编解码", "随机数生成", "工具五", "工具六"}
+	names := []string{"剪贴板", "时间戳转换", "URL 编解码", "随机数生成", "工具五", "超出磁贴宽度的工具名称"}
 	enabled := make([]string, 0, len(names))
 	for i, name := range names {
 		id := string(rune('a' + i))
@@ -281,6 +281,7 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 
 	// Plugin Market + 6 enabled tools = 7 tiles must all fit on ONE horizontal row.
+	defer tt.Close()
 	firstTile, ok := tt.Find("插件市场")
 	if !ok {
 		t.Fatal("missing 插件市场 tile")
@@ -288,14 +289,19 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 	if firstTile.W < 70 || firstTile.W > 80 {
 		t.Fatalf("tile width = %.1f, want compact ~76 DIP", firstTile.W)
 	}
+	right := firstTile.X + firstTile.W
 	for _, name := range names {
 		box, ok := tt.Find(name)
 		if !ok {
 			t.Fatalf("missing tile %q", name)
 		}
-		if box.Y != firstTile.Y {
-			t.Fatalf("tile %q wrapped onto another row (y=%.1f vs first y=%.1f); expected 7 tiles on one row", name, box.Y, firstTile.Y)
+		if box.X < right || box.X+box.W > PanelWidth || box.W != firstTile.W {
+			t.Fatalf("tile %q does not fit after x=%.1f: %+v", name, right, box)
 		}
+		if box.Y < firstTile.Y-2 || box.Y > firstTile.Y+2 || box.H > firstTile.H+4 {
+			t.Fatalf("tile %q misaligned or wrapped: %+v, first: %+v", name, box, firstTile)
+		}
+		right = box.X + box.W
 	}
 
 	// Home icon box must be 42x42 DIP (within 40-44pt target).
@@ -318,6 +324,9 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 	}
 	if marketIcon.W != tileIconSize || marketIcon.H != tileIconSize {
 		t.Fatalf("market icon size = %.0fx%.0f, want %.0fx%.0f", marketIcon.W, marketIcon.H, tileIconSize, tileIconSize)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
 	}
 }
 

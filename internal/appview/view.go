@@ -407,7 +407,7 @@ var (
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	tileNameStyle  = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextPrimary), s.MaxLines(2), s.TextAlign(s.Center), s.Width(s.Fill))
+	tileNameStyle  = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextPrimary), s.SingleLine(true), s.TextAlign(s.Center), s.Width(s.Fill))
 
 	// Plugin Market styles (unified 42pt icon sizing, restrained selection, uniform action buttons)
 	marketRowBase = s.Of(

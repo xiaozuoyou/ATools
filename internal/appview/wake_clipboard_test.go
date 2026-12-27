@@ -243,9 +243,6 @@ func TestWakePreviewLayoutAndDismiss(t *testing.T) {
 		if label == "清除剪贴板建议" && (box.W < 24 || box.H < 24) {
 			t.Errorf("clear target too small: %+v", box)
 		}
-		if label == "在浏览器中打开" && (box.X != theme.SpaceMD || box.Y > 54 || box.H > 48 || box.H < theme.IconSizeRow) {
-			t.Errorf("unexpected suggestion bounds: %+v", box)
-		}
 		if !ok || tt.DragRegionAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}) {
 			t.Errorf("%s missing or draggable", label)
 		}
@@ -253,6 +250,14 @@ func TestWakePreviewLayoutAndDismiss(t *testing.T) {
 	chip, ok := tt.Find("剪贴板上下文")
 	if !ok || chip.X != theme.SpaceXL || chip.Y != theme.SpaceMD || chip.H > 30 {
 		t.Fatalf("unexpected preview bounds: %+v", chip)
+	}
+	input, _ := tt.Find("万能搜索框")
+	row, _ := tt.Find("在浏览器中打开")
+	headerBottom := max(chip.Y+chip.H, input.Y+input.H)
+	if row.Y < headerBottom || row.Y > headerBottom+theme.Space5XL ||
+		row.H < theme.IconSizeRow+2*theme.SpaceSM || row.H > 56 ||
+		row.X != theme.SpaceMD || row.X+row.W != PanelWidth-theme.SpaceMD || row.Y+row.H > PanelHeight {
+		t.Fatalf("unexpected suggestion bounds: %+v, header bottom: %.1f", row, headerBottom)
 	}
 	if !tt.DragRegionAt(ui.Point{X: chip.X / 2, Y: chip.Y + chip.H/2}) {
 		t.Error("blank header margin should drag the window")
