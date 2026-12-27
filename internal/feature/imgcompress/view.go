@@ -128,7 +128,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 
 	f.CancelBatch()
 	ctx, cancel := context.WithCancel(context.Background())
-	f.cancel = cancel
+	f.setCancel(cancel)
 	itemsSig := ui.NewSignalFunc([]BatchItem(nil), batchItemsEqual)
 	confirmOverwrite := ui.NewSignal(false)
 	statusMsg := ui.NewSignal("")
@@ -351,7 +351,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	clearAll := func() {
 		cancel()
 		ctx, cancel = context.WithCancel(context.Background())
-		f.cancel = cancel
+		f.setCancel(cancel)
 		copiedID.Set("")
 		itemsSig.Set(nil)
 		confirmOverwrite.Set(false)

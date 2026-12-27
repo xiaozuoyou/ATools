@@ -18,6 +18,7 @@ import (
 
 	"github.com/HugoSmits86/nativewebp"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	compressor "atools/internal/feature/imgcompress"
 )
@@ -30,14 +31,20 @@ type result struct {
 }
 
 func convertBatch(ctx context.Context, inputs []feature.ImageAttachment, target string) []result {
-	items := make([]result, 0, len(inputs))
-	for _, input := range inputs {
-		if ctx.Err() != nil {
-			break
-		}
+	return convertBatchWithPool(async.DefaultPool(), ctx, inputs, target)
+}
+
+func convertBatchWithPool(pool *async.Pool, ctx context.Context, inputs []feature.ImageAttachment, target string) []result {
+	if pool == nil {
+		pool = async.DefaultPool()
+	}
+	items, err := async.Map(pool, ctx, inputs, func(ctx context.Context, _ int, input feature.ImageAttachment) result {
 		item := result{ImageAttachment: input}
 		item.err = item.convert(ctx, target)
-		items = append(items, item)
+		return item
+	})
+	if err != nil {
+		return nil
 	}
 	return items
 }
@@ -123,9 +130,13 @@ func (item *result) convert(ctx context.Context, target string) error {
 	return nil
 }
 
+var (
+	sipsPath    = "/usr/bin/sips"
+	execCommand = exec.CommandContext
+)
+
 func decodeHEIC(ctx context.Context, raw []byte) ([]byte, error) {
-	const tool = "/usr/bin/sips"
-	if _, err := os.Stat(tool); err != nil {
+	if _, err := os.Stat(sipsPath); err != nil {
 		return nil, errors.New("当前系统不支持 HEIC")
 	}
 	dir, err := os.MkdirTemp("", "atools-heic-")
@@ -139,7 +150,7 @@ func decodeHEIC(ctx context.Context, raw []byte) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := exec.CommandContext(ctx, tool, "-s", "format", "png", src, "--out", dst).Run(); err != nil {
+	if err := execCommand(ctx, sipsPath, "-s", "format", "png", src, "--out", dst).Run(); err != nil {
 		return nil, errors.New("HEIC 解码失败，请检查文件或系统支持")
 	}
 	return os.ReadFile(dst)

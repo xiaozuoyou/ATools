@@ -15,6 +15,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 )
 
@@ -186,5 +187,113 @@ func TestHEICInput(t *testing.T) {
 	}
 	if _, err := png.Decode(bytes.NewReader(items[0].output)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestConvertBatchConcurrentOrderAndCancel(t *testing.T) {
+	base := sample(t)
+	inputs := []feature.ImageAttachment{
+		{Name: "one.png", Data: base.Data},
+		{Name: "bad.jpg", Data: []byte("corrupt")},
+		{Name: "two.png", Data: base.Data},
+		{Name: "three.png", Data: base.Data},
+	}
+	items := convertBatchWithPool(async.NewPool(2), t.Context(), inputs, "webp")
+	if len(items) != 4 {
+		t.Fatalf("len(items) = %d, want 4", len(items))
+	}
+	for idx, wantName := range []string{"one.webp", "", "two.webp", "three.webp"} {
+		if idx == 1 {
+			if items[idx].err == nil {
+				t.Fatalf("expected error at index 1")
+			}
+			continue
+		}
+		if items[idx].err != nil || items[idx].name != wantName {
+			t.Fatalf("item[%d] = (%q, %v), want %q", idx, items[idx].name, items[idx].err, wantName)
+		}
+	}
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := convertBatchWithPool(async.NewPool(2), canceled, inputs, "png"); got != nil {
+		t.Fatalf("canceled batch = %v, want nil", got)
+	}
+}
+
+func TestImgConvertHelperProcess(t *testing.T) {
+	mode := os.Getenv("ATOOLS_TEST_SIPS_HELPER")
+	if mode == "" {
+		return
+	}
+	if mode == "fail" {
+		os.Exit(1)
+	}
+	outPath := os.Getenv("ATOOLS_TEST_SIPS_OUT")
+	if outPath == "" {
+		os.Exit(2)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 12, 10))
+	img.SetNRGBA(1, 1, color.NRGBA{R: 10, G: 200, B: 50, A: 255})
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	if err := os.WriteFile(outPath, buf.Bytes(), 0600); err != nil {
+		os.Exit(3)
+	}
+	os.Exit(0)
+}
+
+func TestDecodeHEICCrossPlatform(t *testing.T) {
+	origPath := sipsPath
+	origExec := execCommand
+	t.Cleanup(func() {
+		sipsPath = origPath
+		execCommand = origExec
+	})
+
+	// 1) Missing sips binary reports unsupported system.
+	sipsPath = filepath.Join(t.TempDir(), "missing-sips")
+	items := convertBatch(t.Context(), []feature.ImageAttachment{{Name: "shot.heic", Data: []byte("fake")}}, "png")
+	if len(items) != 1 || items[0].err == nil || items[0].err.Error() != "当前系统不支持 HEIC" {
+		t.Fatalf("missing sips result = %+v", items)
+	}
+
+	// Create stub file so os.Stat(sipsPath) passes cross-platform.
+	stub := filepath.Join(t.TempDir(), "sips")
+	if err := os.WriteFile(stub, []byte("stub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	sipsPath = stub
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 2) Failing sips command returns decode error.
+	execCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestImgConvertHelperProcess$")
+		cmd.Env = append(os.Environ(), "ATOOLS_TEST_SIPS_HELPER=fail")
+		return cmd
+	}
+	items = convertBatch(t.Context(), []feature.ImageAttachment{{Name: "shot.heic", Data: []byte("fake")}}, "png")
+	if len(items) != 1 || items[0].err == nil || items[0].err.Error() != "HEIC 解码失败，请检查文件或系统支持" {
+		t.Fatalf("failing sips result = %+v", items)
+	}
+
+	// 3) Succeeding sips command converts HEIC to WebP cross-platform.
+	execCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		outPath := ""
+		for i := range len(args) - 1 {
+			if args[i] == "--out" {
+				outPath = args[i+1]
+			}
+		}
+		cmd := exec.CommandContext(ctx, exe, "-test.run=^TestImgConvertHelperProcess$")
+		cmd.Env = append(os.Environ(), "ATOOLS_TEST_SIPS_HELPER=ok", "ATOOLS_TEST_SIPS_OUT="+outPath)
+		return cmd
+	}
+	items = convertBatch(t.Context(), []feature.ImageAttachment{{Name: "shot.heic", Data: []byte("fake")}}, "webp")
+	if len(items) != 1 || items[0].err != nil || items[0].format != "heic" || items[0].name != "shot.webp" || items[0].Width != 12 || items[0].Height != 10 {
+		t.Fatalf("ok sips result = %+v", items)
 	}
 }

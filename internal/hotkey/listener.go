@@ -31,6 +31,7 @@ type Listener struct {
 	mu        sync.Mutex
 	detector  *DoubleCtrlDetector
 	mask      uint64
+	loadFlags func() (func() uint64, error)
 	readFlags func() uint64
 	onToggle  func()
 	stop      chan struct{}
@@ -58,7 +59,11 @@ func (listener *Listener) Start() error {
 		return nil
 	}
 	if listener.readFlags == nil {
-		read, err := systemFlagsReader()
+		loader := listener.loadFlags
+		if loader == nil {
+			loader = systemFlagsReader
+		}
+		read, err := loader()
 		if err != nil {
 			return err
 		}

@@ -112,3 +112,41 @@ func TestResizeView(t *testing.T) {
 		t.Fatalf("%v %v", tt.Untracked(), tt.StaticEffects())
 	}
 }
+
+func TestResizeViewConcurrentBatchLoadAndClose(t *testing.T) {
+	dir := t.TempDir()
+	att := sample(t, false)
+	p1 := filepath.Join(dir, "a.png")
+	p2 := filepath.Join(dir, "b.png")
+	bad := filepath.Join(dir, "broken.png")
+	for p, data := range map[string][]byte{p1: att.Data, p2: att.Data, bad: []byte("not-an-image")} {
+		if err := os.WriteFile(p, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tool := New(compress.Options{})
+	initial := feature.InputPayload{
+		Kind: feature.InputImage,
+		Images: []feature.ImageAttachment{
+			{Name: "a.png", SourcePath: p1},
+			{Name: "broken.png", SourcePath: bad},
+			{Name: "b.png", SourcePath: p2},
+		},
+	}
+	tt := ui.NewTester(func() { tool.RenderView(feature.ViewHost{InitialInput: &initial}) }, 680, 300)
+	deadline := time.Now().Add(3 * time.Second)
+	for !tt.HasText("2 张图片") {
+		if time.Now().After(deadline) {
+			t.Fatalf("batch load timed out: %v", tt.Texts())
+		}
+		time.Sleep(time.Millisecond)
+		tt.Frame()
+	}
+	if !tt.HasText("1 张无法读取或尺寸过大") || !tt.HasText("a.png") || !tt.HasText("b.png") {
+		t.Fatalf("unexpected texts: %v", tt.Texts())
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("%v %v", tt.Untracked(), tt.StaticEffects())
+	}
+	tt.Close()
+}

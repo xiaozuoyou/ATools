@@ -83,3 +83,28 @@ func TestPreviewAndExport(t *testing.T) {
 		t.Fatal(tt.Untracked(), tt.StaticEffects())
 	}
 }
+
+func TestCloseDropsLateCutoutCallback(t *testing.T) {
+	raw, err := os.ReadFile("../../icons/imgcompress.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	tool := New(Options{})
+	tool.process = func(data []byte) ([]byte, []byte, error) {
+		started <- struct{}{}
+		<-release
+		return data, raw, nil
+	}
+	input := feature.InputPayload{Kind: feature.InputImage, ImageData: raw}
+	tt := ui.NewTester(func() { tool.RenderView(feature.ViewHost{InitialInput: &input}) }, 660, 300)
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("process did not start")
+	}
+	tt.Close()
+	close(release)
+	time.Sleep(20 * time.Millisecond)
+}

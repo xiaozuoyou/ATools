@@ -2,6 +2,7 @@ package removebg
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -47,5 +48,44 @@ func TestSaveDoesNotOverwrite(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != "first" {
 		t.Fatal(err, string(data))
+	}
+}
+
+func TestPrepareErrorPathsAndDefaultName(t *testing.T) {
+	raw, err := os.ReadFile("../../icons/imgcompress.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := New(Options{})
+
+	// Missing source path.
+	if _, err := tool.prepare(feature.ImageAttachment{SourcePath: filepath.Join(t.TempDir(), "missing.png")}); err == nil || err.Error() != "读取图片失败" {
+		t.Fatalf("missing path err = %v", err)
+	}
+	// Unsupported/corrupt image data.
+	if _, err := tool.prepare(feature.ImageAttachment{Data: []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")}); err == nil || err.Error() != "请选择 PNG 或 JPEG 图片" {
+		t.Fatalf("gif err = %v", err)
+	}
+	// Cutout engine error propagates.
+	tool.process = func([]byte) ([]byte, []byte, error) {
+		return nil, nil, errors.New("未识别到主体")
+	}
+	if _, err := tool.prepare(feature.ImageAttachment{Data: raw}); err == nil || err.Error() != "未识别到主体" {
+		t.Fatalf("process err = %v", err)
+	}
+	// Corrupt preview outputs surface distinct errors.
+	tool.process = func([]byte) ([]byte, []byte, error) { return []byte("bad"), raw, nil }
+	if _, err := tool.prepare(feature.ImageAttachment{Data: raw}); err == nil || err.Error() != "原图预览失败" {
+		t.Fatalf("bad original preview err = %v", err)
+	}
+	tool.process = func(in []byte) ([]byte, []byte, error) { return in, []byte("bad"), nil }
+	if _, err := tool.prepare(feature.ImageAttachment{Data: raw}); err == nil || err.Error() != "结果预览失败" {
+		t.Fatalf("bad result preview err = %v", err)
+	}
+	// Unnamed clipboard image gets default output name.
+	tool.process = func(in []byte) ([]byte, []byte, error) { return in, raw, nil }
+	out, err := tool.prepare(feature.ImageAttachment{Data: raw})
+	if err != nil || out.name != "image-cutout.png" || out.dir != "" {
+		t.Fatalf("unnamed clipboard prepare = (%+v, %v)", out, err)
 	}
 }

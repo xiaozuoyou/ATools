@@ -1,6 +1,7 @@
 package imgresizefeature
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	compress "atools/internal/feature/imgcompress"
 	"atools/internal/theme"
@@ -28,17 +30,18 @@ var (
 type panel struct {
 	ctx                            *ui.Context
 	opts                           compress.Options
+	pool                           *async.Pool
+	runner                         *async.Runner
 	items                          *ui.Signal[[]*picture]
 	spec                           *ui.Signal[sizing]
 	width, height, percent, status *ui.Signal[string]
 	locked, confirm, busy          *ui.Signal[bool]
-	closed                         bool
 	cancelTimer                    func()
 }
 
 func (tool *Feature) RenderView(host feature.ViewHost) {
 	view := &panel{
-		ctx: ui.Current(), opts: tool.options,
+		ctx: ui.Current(), opts: tool.options, pool: tool.pool, runner: async.NewRunner(nil),
 		items: ui.NewSignalFunc([]*picture(nil), slices.Equal[[]*picture]),
 		spec:  ui.NewSignal(sizing{percent: 100}),
 		width: ui.NewSignal(""), height: ui.NewSignal(""), percent: ui.NewSignal("100"),
@@ -46,7 +49,7 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 		confirm: ui.NewSignal(false), busy: ui.NewSignal(false),
 	}
 	ui.OnCleanup(func() {
-		view.closed = true
+		view.runner.Close()
 		if view.cancelTimer != nil {
 			view.cancelTimer()
 		}
@@ -79,7 +82,7 @@ func (view *panel) choose() {
 		return
 	}
 	view.opts.PickFiles(func(paths []string, err error) {
-		if view.closed {
+		if view.runner.Closed() {
 			return
 		}
 		if err != nil {
@@ -124,37 +127,47 @@ func (view *panel) add(atts []feature.ImageAttachment) {
 	view.busy.Set(true)
 	view.confirm.Set(false)
 	view.status.Set("正在读取…")
-	go func() {
-		var added []*picture
-		for _, att := range atts {
+	pool := view.pool
+	if pool == nil {
+		pool = async.DefaultPool()
+	}
+	async.Run(view.runner, func(ctx context.Context) []*picture {
+		loaded, err := async.Map(pool, ctx, atts, func(_ context.Context, _ int, att feature.ImageAttachment) *picture {
 			if att.SourcePath != "" && len(att.Data) == 0 {
 				raw, err := os.ReadFile(att.SourcePath)
 				if err != nil {
-					continue
+					return nil
 				}
 				att.Data = raw
 			}
 			pic, err := inspect(att)
-			if err == nil {
-				added = append(added, &pic)
+			if err != nil {
+				return nil
+			}
+			return &pic
+		})
+		if err != nil {
+			return nil
+		}
+		var added []*picture
+		for _, pic := range loaded {
+			if pic != nil {
+				added = append(added, pic)
 			}
 		}
-		view.ctx.Post(func() {
-			if view.closed {
-				return
-			}
-			view.busy.Set(false)
-			view.status.Set("")
-			items := view.items.Peek()
-			view.items.Set(append(slices.Clone(items), added...))
-			if len(items) == 0 && len(added) > 0 {
-				view.reset(100)
-			}
-			if failed := len(atts) - len(added); failed > 0 {
-				view.status.Set(fmt.Sprintf("%d 张无法读取或尺寸过大", failed))
-			}
-		})
-	}()
+		return added
+	}, view.ctx.Post, func(added []*picture) {
+		view.busy.Set(false)
+		view.status.Set("")
+		items := view.items.Peek()
+		view.items.Set(append(slices.Clone(items), added...))
+		if len(items) == 0 && len(added) > 0 {
+			view.reset(100)
+		}
+		if failed := len(atts) - len(added); failed > 0 {
+			view.status.Set(fmt.Sprintf("%d 张无法读取或尺寸过大", failed))
+		}
+	})
 }
 
 func (view *panel) reset(percent int) {
@@ -270,7 +283,7 @@ func (view *panel) footer() {
 				return
 			}
 			view.opts.PickDirectory(func(dir string, err error) {
-				if view.closed {
+				if view.runner.Closed() {
 					return
 				}
 				if err != nil {
@@ -288,59 +301,62 @@ func (view *panel) run(items []*picture, dir string, copyOnly bool) {
 	view.busy.Set(true)
 	view.status.Set("处理中…")
 	spec := view.spec.Peek()
-	go func() {
-		var data []byte
-		var err error
-		count := 0
-		updated := slices.Clone(items)
+	type runResult struct {
+		data    []byte
+		err     error
+		count   int
+		updated []*picture
+	}
+	async.Run(view.runner, func(ctx context.Context) runResult {
+		res := runResult{updated: slices.Clone(items)}
 		for _, pic := range items {
-			data, err = pic.render(spec.target(pic.size), copyOnly)
-			if err != nil || copyOnly {
+			if ctx.Err() != nil {
 				break
 			}
-			if err = pic.save(dir, data); err != nil {
+			res.data, res.err = pic.render(spec.target(pic.size), copyOnly)
+			if res.err != nil || copyOnly {
+				break
+			}
+			if res.err = pic.save(dir, res.data); res.err != nil {
 				break
 			}
 			if dir == "" {
 				saved := *pic
-				saved.Data = data
+				saved.Data = res.data
 				saved.size = spec.target(pic.size)
-				updated[count] = &saved
+				res.updated[res.count] = &saved
 			}
-			count++
+			res.count++
 		}
-		view.ctx.Post(func() {
-			if view.closed {
+		return res
+	}, view.ctx.Post, func(res runResult) {
+		view.busy.Set(false)
+		if res.count > 0 && dir == "" {
+			view.items.Set(res.updated)
+			view.reset(100)
+		}
+		if res.err != nil {
+			view.status.Set(fmt.Sprintf("完成 %d 张 · %s", res.count, res.err))
+			return
+		}
+		if copyOnly {
+			if view.opts.CopyImage == nil || view.opts.CopyImage(res.data) != nil {
+				view.status.Set("复制失败")
 				return
 			}
-			view.busy.Set(false)
-			if count > 0 && dir == "" {
-				view.items.Set(updated)
-				view.reset(100)
+			view.status.Set("已复制")
+			if view.cancelTimer != nil {
+				view.cancelTimer()
 			}
-			if err != nil {
-				view.status.Set(fmt.Sprintf("完成 %d 张 · %s", count, err))
-				return
-			}
-			if copyOnly {
-				if view.opts.CopyImage == nil || view.opts.CopyImage(data) != nil {
-					view.status.Set("复制失败")
-					return
+			view.cancelTimer = view.ctx.After(1500*time.Millisecond, func() {
+				if !view.runner.Closed() && view.status.Peek() == "已复制" {
+					view.status.Set("")
 				}
-				view.status.Set("已复制")
-				if view.cancelTimer != nil {
-					view.cancelTimer()
-				}
-				view.cancelTimer = view.ctx.After(1500*time.Millisecond, func() {
-					if view.status.Peek() == "已复制" {
-						view.status.Set("")
-					}
-				})
-			} else if dir == "" {
-				view.status.Set(fmt.Sprintf("已覆盖 %d 张", count))
-			} else {
-				view.status.Set(fmt.Sprintf("已保存 %d 张", count))
-			}
-		})
-	}()
+			})
+		} else if dir == "" {
+			view.status.Set(fmt.Sprintf("已覆盖 %d 张", res.count))
+		} else {
+			view.status.Set(fmt.Sprintf("已保存 %d 张", res.count))
+		}
+	})
 }

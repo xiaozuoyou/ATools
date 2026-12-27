@@ -196,4 +196,37 @@ func TestUserAwareProxyPriorityAndHotReload(t *testing.T) {
 	if err != nil || got == nil || got.String() != envURL.String() {
 		t.Fatalf("system mode = %v (err=%v), want %s", got, err, envURL)
 	}
+
+	// 4) Invalid manual proxy address surfaces parse error.
+	cur = ProxySettings{Mode: "manual", Addr: "ftp://127.0.0.1:21"}
+	if got, err := proxyFn(req); err == nil || got != nil {
+		t.Fatalf("invalid manual proxy = (%v, %v), want error", got, err)
+	}
+}
+
+func TestSystemProxyExplicitSchemeBareIPv6AndCIDRBypass(t *testing.T) {
+	cfg := SystemProxyConfig{
+		HTTPEnable:  true,
+		HTTPProxy:   "https://proxy.corp",
+		HTTPPort:    443,
+		SOCKSEnable: true,
+		SOCKSProxy:  "::1",
+		Exceptions:  []string{".corp.internal", "10.0.0.0/8"},
+	}
+	u, _ := url.Parse("http://example.com/")
+	got, err := cfg.ProxyURLFor(u)
+	if err != nil || got == nil || got.String() != "https://proxy.corp:443" {
+		t.Fatalf("explicit scheme proxy = %v (err=%v)", got, err)
+	}
+	for _, bypassed := range []string{"http://api.corp.internal/", "https://10.20.30.40/test"} {
+		bu, _ := url.Parse(bypassed)
+		if p, err := cfg.ProxyURLFor(bu); err != nil || p != nil {
+			t.Fatalf("expected bypass for %s, got %v (err=%v)", bypassed, p, err)
+		}
+	}
+	other, _ := url.Parse("ftp://files.example.com/")
+	got, err = cfg.ProxyURLFor(other)
+	if err != nil || got == nil || got.String() != "socks5://[::1]" {
+		t.Fatalf("bare IPv6 SOCKS = %v (err=%v)", got, err)
+	}
 }

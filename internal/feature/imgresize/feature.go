@@ -3,6 +3,7 @@ package imgresizefeature
 import (
 	"fmt"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	compress "atools/internal/feature/imgcompress"
 	"atools/internal/icons"
@@ -11,9 +12,12 @@ import (
 
 const FeatureID = "imgresize"
 
-type Feature struct{ options compress.Options }
+type Feature struct {
+	options compress.Options
+	pool    *async.Pool
+}
 
-func New(opts compress.Options) *Feature { return &Feature{options: opts} }
+func New(opts compress.Options) *Feature { return &Feature{options: opts, pool: async.DefaultPool()} }
 
 func (*Feature) Meta() feature.Metadata {
 	return feature.Metadata{

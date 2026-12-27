@@ -1,6 +1,8 @@
 package clipboard
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -60,5 +62,48 @@ func TestWakeInitialHistory(t *testing.T) {
 	read := func() *Snapshot { reads++; return &Snapshot{Text: "123"} }
 	if tracker.Read(read) != nil || tracker.Read(read) != nil || reads != 1 {
 		t.Fatal("old history was not filtered")
+	}
+}
+
+func TestWakeEmptyRevisionFallbackAndCorruptState(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Unix(1700000000, 0)
+	reads := 0
+	read := func() *Snapshot { reads++; return &Snapshot{Text: "hello"} }
+
+	// Empty revision (non-darwin fallback path): does not persist state file, tracks via Changed().
+	tracker := NewWakeTracker(dir, 10*time.Minute, func() time.Time { return now }, func() string { return "" }, nil)
+	if _, err := os.Stat(filepath.Join(dir, "clipboard-context.json")); !os.IsNotExist(err) {
+		t.Fatalf("empty revision should not write state file, err=%v", err)
+	}
+	snap := tracker.Read(read)
+	if snap == nil {
+		t.Fatal("expected initial snapshot on empty-revision platform")
+	}
+	snap.Consume()
+	if tracker.Read(read) != nil || reads != 1 {
+		t.Fatalf("consumed snapshot reread: reads=%d", reads)
+	}
+	now = now.Add(15 * time.Minute)
+	tracker.Changed()
+	if tracker.Read(read) == nil {
+		t.Fatal("Changed() should reset observed time on empty-revision platform")
+	}
+	now = now.Add(10*time.Minute + time.Second)
+	if tracker.Read(read) != nil {
+		t.Fatal("expired copy should be skipped on empty-revision platform")
+	}
+
+	// Corrupt state file recovers cleanly; mid-read revision change drops snapshot.
+	if err := os.WriteFile(filepath.Join(dir, "clipboard-context.json"), []byte("{corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rev := "boot:10"
+	tracker2 := NewWakeTracker(dir, 10*time.Minute, func() time.Time { return now }, func() string { return rev }, nil)
+	if got := tracker2.Read(func() *Snapshot {
+		rev = "boot:11"
+		return &Snapshot{Text: "raced"}
+	}); got != nil {
+		t.Fatalf("mid-read revision change should return nil, got %+v", got)
 	}
 }

@@ -3,6 +3,7 @@ package imgconvertfeature
 import (
 	"fmt"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	"atools/internal/icons"
 	"atools/internal/version"
@@ -17,9 +18,12 @@ type Options struct {
 	PickDirectory func(func(string, error))
 }
 
-type Feature struct{ opts Options }
+type Feature struct {
+	opts Options
+	pool *async.Pool
+}
 
-func New(opts Options) *Feature { return &Feature{opts: opts} }
+func New(opts Options) *Feature { return &Feature{opts: opts, pool: async.DefaultPool()} }
 
 func (*Feature) Meta() feature.Metadata {
 	return feature.Metadata{

@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	"atools/internal/theme"
 )
@@ -116,25 +117,15 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	errMsg := ui.NewSignal("")
 	copied := ui.NewSignal(false)
 
+	runner := async.NewRunner(nil)
 	var (
-		cleaned         bool
-		reqID           uint64
-		cancelInFlight  context.CancelFunc
 		cancelDebounce  func()
 		cancelCopyTimer func()
 		cancelInitTimer func()
 	)
 
-	stopInFlight := func() {
-		if cancelInFlight != nil {
-			cancelInFlight()
-			cancelInFlight = nil
-		}
-	}
-
 	ui.OnCleanup(func() {
-		cleaned = true
-		stopInFlight()
+		runner.Close()
 		if cancelDebounce != nil {
 			cancelDebounce()
 		}
@@ -147,7 +138,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	})
 
 	runTranslate := func() {
-		if cleaned {
+		if runner.Closed() {
 			return
 		}
 		if cancelDebounce != nil {
@@ -156,8 +147,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 		text := strings.TrimSpace(sourceText.Peek())
 		if text == "" {
-			stopInFlight()
-			reqID++
+			runner.Cancel()
 			loading.Set(false)
 			translatedText.Set("")
 			detectedLang.Set("")
@@ -165,38 +155,32 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 
-		stopInFlight()
-		reqID++
-		myID := reqID
 		mode := DirectionMode(modeIdx.Peek())
 		translatedText.Set("")
 		copied.Set(false)
-
-		ctx, cancel := context.WithCancel(context.Background())
-		cancelInFlight = cancel
 		loading.Set(true)
 		errMsg.Set("")
 
-		go func() {
+		type translateResult struct {
+			resp Response
+			err  error
+		}
+		async.Run(runner, func(ctx context.Context) translateResult {
 			resp, err := f.client.Translate(ctx, text, mode)
-			cancel()
-			c.Post(func() {
-				if cleaned || myID != reqID {
+			return translateResult{resp: resp, err: err}
+		}, c.Post, func(res translateResult) {
+			loading.Set(false)
+			if res.err != nil {
+				if errors.Is(res.err, context.Canceled) {
 					return
 				}
-				loading.Set(false)
-				if err != nil {
-					if errors.Is(err, context.Canceled) {
-						return
-					}
-					errMsg.Set(err.Error())
-					return
-				}
-				errMsg.Set("")
-				translatedText.Set(resp.Translated)
-				detectedLang.Set(resp.DetectedLang)
-			})
-		}()
+				errMsg.Set(res.err.Error())
+				return
+			}
+			errMsg.Set("")
+			translatedText.Set(res.resp.Translated)
+			detectedLang.Set(res.resp.DetectedLang)
+		})
 	}
 
 	scheduleTranslate := func() {
@@ -232,7 +216,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			cancelCopyTimer()
 		}
 		cancelCopyTimer = c.After(1500*time.Millisecond, func() {
-			if !cleaned {
+			if !runner.Closed() {
 				copied.Set(false)
 			}
 		})

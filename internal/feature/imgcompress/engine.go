@@ -20,6 +20,11 @@ import (
 
 const toolExecTimeout = 20 * time.Second
 
+var (
+	resolveToolsFunc = resolveTools
+	execCommand      = exec.CommandContext
+)
+
 // ItemStatus reports the compression outcome for one image.
 type ItemStatus string
 
@@ -37,7 +42,7 @@ type toolPaths struct {
 
 // ToolsAvailable reports whether bundled or system pngquant and cjpeg executables are available.
 func ToolsAvailable() (hasPNGQuant, hasCJPEG bool) {
-	tp, err := resolveTools()
+	tp, err := resolveToolsFunc()
 	if err != nil {
 		return false, false
 	}
@@ -99,7 +104,7 @@ func optimizeImage(parent context.Context, raw []byte) (OptimizeResult, error) {
 		Status:    StatusUnchanged,
 	}
 
-	tp, err := resolveTools()
+	tp, err := resolveToolsFunc()
 	if err != nil {
 		return base, nil
 	}
@@ -155,8 +160,12 @@ func optimizeImage(parent context.Context, raw []byte) (OptimizeResult, error) {
 // runPNGQuant invokes pngquant in visually-lossless mode (target up to 95, floor 65, metadata stripped).
 // Exit codes 98 (larger than input) and 99 (below min quality floor) are treated as graceful "no change".
 func runPNGQuant(ctx context.Context, binPath string, raw []byte) ([]byte, bool, error) {
-	cmd := exec.CommandContext(ctx, binPath, "--quality=65-95", "--speed", "3", "--strip", "--force", "-")
-	cmd.Env = append(os.Environ(), "RAYON_NUM_THREADS=1", "OMP_NUM_THREADS=1")
+	cmd := execCommand(ctx, binPath, "--quality=65-95", "--speed", "3", "--strip", "--force", "-")
+	env := cmd.Env
+	if len(env) == 0 {
+		env = os.Environ()
+	}
+	cmd.Env = append(env, "RAYON_NUM_THREADS=1", "OMP_NUM_THREADS=1")
 	cmd.Stdin = bytes.NewReader(raw)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -199,7 +208,7 @@ func runMozJPEG(ctx context.Context, binPath string, raw []byte) ([]byte, int, i
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, binPath, "-quality", "82", "-optimize", "-progressive")
+	cmd := execCommand(ctx, binPath, "-quality", "82", "-optimize", "-progressive")
 	cmd.Stdin = bytes.NewReader(inputBytes)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

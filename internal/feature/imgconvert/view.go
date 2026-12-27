@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	compressor "atools/internal/feature/imgcompress"
 	"atools/internal/theme"
@@ -51,7 +52,7 @@ func summarize(items []result) *batch {
 
 func (f *Feature) RenderView(host feature.ViewHost) {
 	c := ui.Current()
-	ctx, closeView := context.WithCancel(context.Background())
+	runner := async.NewRunner(nil)
 	current := ui.NewSignal(&batch{})
 	target := ui.NewSignal(0)
 	busy := ui.NewSignal(false)
@@ -59,9 +60,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	message := ui.NewSignal("")
 	copied := ui.NewSignal[*result](nil)
 	var stopTimer func()
-	var cancelJob context.CancelFunc
 	ui.OnCleanup(func() {
-		closeView()
+		runner.Close()
 		if stopTimer != nil {
 			stopTimer()
 		}
@@ -69,9 +69,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 
 	var inputs []feature.ImageAttachment
 	convert := func(added []feature.ImageAttachment, reset bool) {
-		if cancelJob != nil {
-			cancelJob()
-		}
+		runner.Cancel()
 		confirm.Set(false)
 		message.Set("")
 		copied.Set(nil)
@@ -87,27 +85,20 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		offset := len(current.Peek().rows)
 		pending := slices.Clone(inputs[offset:])
 		format := []string{"png", "jpeg", "webp"}[target.Peek()]
-		job, cancel := context.WithCancel(ctx)
-		cancelJob = cancel
 		busy.Set(true)
-		go func() {
-			items := convertBatch(job, pending, format)
-			c.Post(func() {
-				if job.Err() != nil {
-					return
-				}
-				cancel()
-				all := make([]result, 0, len(inputs))
-				for _, row := range current.Peek().rows {
-					all = append(all, *row)
-				}
-				for index, item := range items {
-					inputs[offset+index] = item.ImageAttachment
-				}
-				current.Set(summarize(append(all, items...)))
-				busy.Set(false)
-			})
-		}()
+		async.Run(runner, func(job context.Context) []result {
+			return convertBatchWithPool(f.pool, job, pending, format)
+		}, c.Post, func(items []result) {
+			all := make([]result, 0, len(inputs))
+			for _, row := range current.Peek().rows {
+				all = append(all, *row)
+			}
+			for index, item := range items {
+				inputs[offset+index] = item.ImageAttachment
+			}
+			current.Set(summarize(append(all, items...)))
+			busy.Set(false)
+		})
 	}
 	lastTarget := target.Peek()
 	ui.Watch(target.Get, func(next, _ int) {
@@ -145,7 +136,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 		f.opts.PickFiles(func(paths []string, err error) {
-			if ctx.Err() != nil {
+			if runner.Closed() {
 				return
 			}
 			if err != nil {
@@ -183,7 +174,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if len(items) == 1 && f.opts.SaveFile != nil {
 			item := items[0]
 			f.opts.SaveFile(item.name, item.output, func(path string, err error) {
-				if ctx.Err() != nil {
+				if runner.Closed() {
 					return
 				}
 				if err != nil {
@@ -194,7 +185,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			})
 		} else if f.opts.PickDirectory != nil {
 			f.opts.PickDirectory(func(dir string, err error) {
-				if ctx.Err() != nil {
+				if runner.Closed() {
 					return
 				}
 				if err != nil {

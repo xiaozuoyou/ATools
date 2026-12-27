@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 
@@ -74,6 +75,7 @@ type Options struct {
 // Feature provides automatic zero-config lossless PNG/JPEG compression and contextual image recognition.
 type Feature struct {
 	pool          compressor
+	cancelMu      sync.Mutex
 	cancel        context.CancelFunc
 	copyImage     func(pngData []byte) error
 	pickFiles     func(done func(paths []string, err error))

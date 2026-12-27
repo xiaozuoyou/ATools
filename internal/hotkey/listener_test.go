@@ -1,6 +1,7 @@
 package hotkey
 
 import (
+	"errors"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -63,4 +64,52 @@ func TestModifierPolling(t *testing.T) {
 			t.Fatalf("restart: got %d toggles", toggles)
 		}
 	})
+}
+
+func TestListenerStartErrorAndLifecycle(t *testing.T) {
+	var loadCalls atomic.Int32
+	fail := true
+	listener := NewListener(300*time.Millisecond, nil)
+	listener.loadFlags = func() (func() uint64, error) {
+		loadCalls.Add(1)
+		if fail {
+			return nil, ErrUnsupported
+		}
+		return func() uint64 { return 0 }, nil
+	}
+
+	// Stop before Start is a safe no-op.
+	listener.Stop()
+	if listener.Active() {
+		t.Fatal("listener should not be active before Start")
+	}
+
+	// Start propagates loader error and leaves listener inactive.
+	if err := listener.Start(); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("Start error = %v, want ErrUnsupported", err)
+	}
+	if listener.Active() {
+		t.Fatal("listener must remain inactive after failed Start")
+	}
+
+	// Retry succeeds and subsequent Start calls are idempotent.
+	fail = false
+	if err := listener.Start(); err != nil {
+		t.Fatalf("retry Start failed: %v", err)
+	}
+	if !listener.Active() {
+		t.Fatal("listener should be active after Start")
+	}
+	if err := listener.Start(); err != nil {
+		t.Fatalf("second Start failed: %v", err)
+	}
+	if loadCalls.Load() != 2 {
+		t.Fatalf("loadCalls = %d, want 2", loadCalls.Load())
+	}
+
+	listener.Stop()
+	listener.Stop()
+	if listener.Active() {
+		t.Fatal("listener should be inactive after Stop")
+	}
 }

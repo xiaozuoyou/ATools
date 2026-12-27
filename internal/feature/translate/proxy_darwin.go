@@ -10,10 +10,18 @@ import (
 
 const scutilTimeout = 1500 * time.Millisecond
 
+var execScutil = func(ctx context.Context) ([]byte, error) {
+	return exec.CommandContext(ctx, "scutil", "--proxy").Output()
+}
+
 func readSystemProxy() SystemProxyConfig {
-	ctx, cancel := context.WithTimeout(context.Background(), scutilTimeout)
+	return readSystemProxyWith(scutilTimeout, execScutil)
+}
+
+func readSystemProxyWith(timeout time.Duration, run func(context.Context) ([]byte, error)) SystemProxyConfig {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "scutil", "--proxy").Output()
+	out, err := run(ctx)
 	if err != nil {
 		return SystemProxyConfig{}
 	}

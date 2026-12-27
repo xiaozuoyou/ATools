@@ -288,3 +288,54 @@ func TestTranslatePasteSubmitAndScroll(t *testing.T) {
 		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }
+
+func TestTranslateSupersedingRequestCancelsPrevious(t *testing.T) {
+	firstStarted := make(chan struct{}, 1)
+	firstCanceled := make(chan struct{}, 1)
+	var calls atomic.Int32
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			firstStarted <- struct{}{}
+			<-r.Context().Done()
+			firstCanceled <- struct{}{}
+			return
+		}
+		_, _ = w.Write([]byte(`[["最新译文","en"]]`))
+	})
+	tool := NewWithEndpoint(nil, "https://translate.test/single", newTestHTTPClient(handler, 2*time.Second))
+	tool.debounceDelay = 0
+	tt := ui.NewTester(func() {
+		tool.RenderView(feature.ViewHost{
+			InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: "hello"},
+		})
+	}, 680, 320)
+	defer tt.Close()
+
+	// Pump frames so c.After(0, ...) fires the initial request.
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		tt.Frame()
+		select {
+		case <-firstStarted:
+			goto started
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("first translation request did not start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+started:
+	if err := tt.Click("英 → 中"); err != nil {
+		t.Fatalf("switch direction: %v", err)
+	}
+	select {
+	case <-firstCanceled:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first in-flight request was not canceled by superseding request")
+	}
+	waitForCondition(t, tt, func() bool { return tt.HasText("最新译文") }, "superseding translation")
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}

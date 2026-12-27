@@ -1,6 +1,7 @@
 package removebg
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	"atools/internal/theme"
 )
@@ -23,10 +25,10 @@ var (
 
 func (tool *Feature) RenderView(host feature.ViewHost) {
 	ctx := ui.Current()
+	runner := async.NewRunner(nil)
 	result := ui.NewSignal[*preview](nil)
 	status := ui.NewSignal("")
 	busy := ui.NewSignal(false)
-	var closed bool
 	var cancel func()
 	clear := func() {
 		if cancel != nil {
@@ -36,32 +38,33 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 		status.Set("")
 	}
 	ui.OnCleanup(func() {
-		closed = true
+		runner.Close()
 		if cancel != nil {
 			cancel()
 		}
 	})
 	start := func(photo feature.ImageAttachment) {
-		if closed || busy.Peek() {
+		if runner.Closed() || busy.Peek() {
 			return
 		}
 		clear()
 		busy.Set(true)
 		result.Set(nil)
-		go func() {
+		type cutoutResult struct {
+			output *preview
+			err    error
+		}
+		async.Run(runner, func(context.Context) cutoutResult {
 			output, err := tool.prepare(photo)
-			ctx.Post(func() {
-				if closed {
-					return
-				}
-				busy.Set(false)
-				if err != nil {
-					status.Set(err.Error())
-					return
-				}
-				result.Set(output)
-			})
-		}()
+			return cutoutResult{output: output, err: err}
+		}, ctx.Post, func(res cutoutResult) {
+			busy.Set(false)
+			if res.err != nil {
+				status.Set(res.err.Error())
+				return
+			}
+			result.Set(res.output)
+		})
 	}
 	drop := func(paths []string) {
 		if busy.Peek() {
@@ -76,7 +79,7 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 	}
 	pick := func() {
 		tool.options.PickFile(func(paths []string, err error) {
-			if closed {
+			if runner.Closed() {
 				return
 			}
 			if err != nil {
@@ -155,7 +158,7 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 					ui.Button("另存为…").Style(theme.ButtonSecondaryActionStyle).OnClick(func() {
 						clear()
 						tool.options.SaveFile(output.name, output.png, func(path string, err error) {
-							if closed || result.Peek() != output {
+							if runner.Closed() || result.Peek() != output {
 								return
 							}
 							if err != nil {
