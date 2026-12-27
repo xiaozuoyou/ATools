@@ -57,6 +57,7 @@ var DefaultEnabledPlugins = []string{
 	"crop",
 	"imgresize",
 	"removebg",
+	"qrcode",
 	"translate",
 }
 

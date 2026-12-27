@@ -41,6 +41,7 @@ ATools/
     │   ├── urlencode/            # URL 编解码插件（列表交互 + 上下文识别）
     │   ├── random/               # 随机数/密码/UUID 生成插件（自定义视图）
     │   ├── imgcompress/          # 视觉无损图片压缩插件（内置 darwin-arm64 pngquant + mozjpeg）
+    │   ├── qrcode/               # 独立二维码生成与识别插件（纯 Go gozxing）
     │   ├── translate/            # 翻译插件（Google + 用户/环境/macOS 系统代理）
     │   └── settings/             # 内置系统设置页（BuiltInSystem，固定展示在首页末尾）
     ├── history/                  # 剪贴板历史持久化（纯文本 + PNG 文件）

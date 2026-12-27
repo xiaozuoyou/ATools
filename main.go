@@ -28,6 +28,7 @@ import (
 	imgconvertfeature "atools/internal/feature/imgconvert"
 	imgresizefeature "atools/internal/feature/imgresize"
 	launcherfeature "atools/internal/feature/launcher"
+	qrcodefeature "atools/internal/feature/qrcode"
 	randomfeature "atools/internal/feature/random"
 	"atools/internal/feature/removebg"
 	settingsfeature "atools/internal/feature/settings"
@@ -229,6 +230,16 @@ func (a *atoolsApp) ready() {
 		},
 		SaveFile: func(name string, data []byte, done func(string, error)) {
 			a.saveImage("另存为透明背景图片", name, data, done)
+		},
+	}))
+	a.registry.Register(qrcodefeature.New(qrcodefeature.Options{
+		CopyText:  a.copyToolText,
+		CopyImage: a.copyImage,
+		PickFile: func(done func([]string, error)) {
+			a.openImages("选择要识别的二维码图片", false, []string{"png", "jpg", "jpeg", "gif", "webp", "bmp"}, done)
+		},
+		SaveFile: func(name string, data []byte, done func(string, error)) {
+			a.saveImage("保存二维码 PNG", name, data, done)
 		},
 	}))
 	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{

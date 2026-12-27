@@ -36,6 +36,11 @@ ATools bundles the following precompiled third-party command-line tools and shar
 - **Homepage**: https://github.com/HugoSmits86/nativewebp
 - **License**: MIT License (Copyright (c) 2024 Hugo Smits)
 
+## gozxing (Go library for QR code encoding and decoding)
+- **Version**: v0.1.1
+- **Homepage**: https://github.com/makiuchi-d/gozxing
+- **License**: MIT License (Copyright (c) 2018 Daisuke MAKIUCHI)
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
