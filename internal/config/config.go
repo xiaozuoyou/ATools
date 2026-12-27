@@ -10,12 +10,13 @@ import (
 )
 
 const (
-	DefaultTriggerMode  = "double_ctrl"
-	DefaultDoubleCtrlMs = 300
-	MinDoubleCtrlMs     = 120
-	MaxDoubleCtrlMs     = 1000
-	DefaultMaxItems     = 200
-	fileName            = "config.json"
+	DefaultTriggerMode       = "double_ctrl"
+	DefaultDoubleCtrlMs      = 300
+	MinDoubleCtrlMs          = 120
+	MaxDoubleCtrlMs          = 1000
+	DefaultMaxItems          = 200
+	DefaultTranslateProvider = "google"
+	fileName                 = "config.json"
 )
 
 // DefaultEnabledPlugins lists built-in plugins enabled on first launch.
@@ -23,20 +24,22 @@ var DefaultEnabledPlugins = []string{"clipboard"}
 
 // Config holds persisted user settings for ATools.
 type Config struct {
-	TriggerMode    string    `json:"trigger_mode"`
-	DoubleCtrlMs   int       `json:"double_ctrl_ms"`
-	MaxItems       int       `json:"max_items"`
-	EnabledPlugins *[]string `json:"enabled_plugins,omitempty"`
+	TriggerMode       string    `json:"trigger_mode"`
+	DoubleCtrlMs      int       `json:"double_ctrl_ms"`
+	MaxItems          int       `json:"max_items"`
+	EnabledPlugins    *[]string `json:"enabled_plugins,omitempty"`
+	TranslateProvider string    `json:"translate_provider,omitempty"`
 }
 
 // Default returns the default ATools configuration.
 func Default() Config {
 	enabled := slices.Clone(DefaultEnabledPlugins)
 	return Config{
-		TriggerMode:    DefaultTriggerMode,
-		DoubleCtrlMs:   DefaultDoubleCtrlMs,
-		MaxItems:       DefaultMaxItems,
-		EnabledPlugins: &enabled,
+		TriggerMode:       DefaultTriggerMode,
+		DoubleCtrlMs:      DefaultDoubleCtrlMs,
+		MaxItems:          DefaultMaxItems,
+		EnabledPlugins:    &enabled,
+		TranslateProvider: DefaultTranslateProvider,
 	}
 }
 
@@ -115,6 +118,10 @@ func normalize(cfg Config) Config {
 	} else {
 		cleaned := dedupeIDs(*cfg.EnabledPlugins)
 		cfg.EnabledPlugins = &cleaned
+	}
+	cfg.TranslateProvider = strings.ToLower(strings.TrimSpace(cfg.TranslateProvider))
+	if cfg.TranslateProvider == "" {
+		cfg.TranslateProvider = DefaultTranslateProvider
 	}
 	return cfg
 }

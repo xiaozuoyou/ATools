@@ -16,7 +16,7 @@
   - **URL 编解码**（`url / 编码 / 解码 / urlencode / urldecode`）：默认未启用（插件市场开启）。支持 URL Query/Path 编解码（首页直接粘贴 `%XX` 编码内容也可即时解码并复制）。
   - **随机数生成**（`随机数 / uuid / pwd / random / sjs`）：默认未启用（插件市场开启）。独立交互面板，支持随机密码（长度滑块与输入、大小写/数字/符号勾选、排除相似字符、密码强度提示）、随机整数（自定义范围与个数）、UUID v4、Hex 字符串，支持一键复制与重新生成。
   - **图片压缩**（`图片压缩 / 压图 / compress / tpys`）：默认未启用（插件市场开启）。纯 Go 标准库实现（无 cgo），支持在首页粘贴剪贴板图片或拖入 PNG/JPEG/GIF 文件后自动推荐进入，可调节 JPEG 质量（10%–100%）、PNG/JPEG 格式、最大宽度缩放，实时显示压缩前后体积对比，并支持一键复制图片或保存为文件。
-  - **翻译**（`翻译 / translate / fy`）：默认未启用（插件市场开启）。接入免 Key Google 翻译公开接口（`net/http` 优先使用环境变量代理 `HTTP_PROXY`/`HTTPS_PROXY`，未设置时在 macOS 上通过 `scutil --proxy` 自动跟随系统 HTTP/HTTPS/SOCKS 代理并带超时控制），支持自动检测与英→中/中→英双向切换、多段译文拼接、一键复制译文与失败重试，并在首页输入中英文文本时给出上下文翻译建议，回车带入后自动翻译。
+  - **翻译**（`翻译 / translate / fy / youdao`）：默认未启用（插件市场开启）。支持可插拔多翻译源，首批内置 **Google** 与 **有道** 免 Key 公开接口（均复用 `net/http` 组合代理：环境变量 `HTTP_PROXY`/`HTTPS_PROXY` 优先，未设置时在 macOS 通过 `scutil --proxy` 自动跟随系统 HTTP/HTTPS/SOCKS 代理并带超时控制）；界面支持中英方向切换与翻译源切换（切换后自动持久化为默认源写入 `config.json`）、多段译文拼接、一键复制译文与来源错误提示/重试，并在首页输入中英文文本时使用当前默认源给出上下文翻译建议，回车带入后自动翻译。
 
 ## 呼出方式与 macOS 权限说明
 
@@ -48,13 +48,15 @@ macOS 限制后台应用全局监听按键事件，因此 ATools 使用只读 `C
   "max_items": 200,
   "enabled_plugins": [
     "clipboard"
-  ]
+  ],
+  "translate_provider": "google"
 }
 ```
 
 - `double_ctrl_ms`：双击 Ctrl 判定间隔（毫秒），默认 `300`，合法范围 `120` ~ `1000`。
 - `max_items`：剪贴板历史保留条数上限，默认 `200`。
 - `enabled_plugins`：已启用的插件 ID 列表，默认仅 `["clipboard"]`，可通过首页「插件市场」可视化添加或移除。
+- `translate_provider`：翻译默认源（`"google"` 或 `"youdao"`，默认 `"google"`），在翻译面板内切换后自动保存，重启保留。
 
 ## 开发与构建
 

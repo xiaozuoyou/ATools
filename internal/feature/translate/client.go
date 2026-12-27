@@ -14,10 +14,20 @@ import (
 )
 
 const (
+	ProviderGoogle = "google"
+	ProviderYoudao = "youdao"
+
 	defaultEndpoint = "https://translate.googleapis.com/translate_a/single"
 	defaultTimeout  = 8 * time.Second
 	maxResponseBody = 2 << 20 // 2 MiB safety cap
 )
+
+// Provider abstracts a pluggable translation backend (Google, Youdao, etc.).
+type Provider interface {
+	ID() string
+	Name() string
+	Translate(ctx context.Context, text string, mode DirectionMode) (Response, error)
+}
 
 // DirectionMode selects source/target language behavior.
 type DirectionMode int
@@ -28,12 +38,14 @@ const (
 	ModeZhToEn
 )
 
-// Response holds a parsed translation result from Google Translate.
+// Response holds a parsed translation result from a translation provider.
 type Response struct {
 	Translated   string
 	DetectedLang string
 	SourceLang   string
 	TargetLang   string
+	ProviderID   string
+	ProviderName string
 }
 
 // Client calls the public Google Translate endpoint using Go's net/http and system proxy defaults.
@@ -42,28 +54,40 @@ type Client struct {
 	httpClient *http.Client
 }
 
-// NewClient creates a Google Translate client with sensible timeout and default proxy support.
+var _ Provider = (*Client)(nil)
+
+func newDefaultHTTPClient() *http.Client {
+	var transport http.RoundTripper
+	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+		tr := dt.Clone()
+		tr.Proxy = defaultProxyFunc()
+		transport = tr
+	}
+	return &http.Client{
+		Timeout:   defaultTimeout,
+		Transport: transport,
+	}
+}
+
+// NewClient creates a Google Translate client with sensible timeout and combined proxy support.
 func NewClient(endpoint string, httpClient *http.Client) *Client {
 	if strings.TrimSpace(endpoint) == "" {
 		endpoint = defaultEndpoint
 	}
 	if httpClient == nil {
-		var transport http.RoundTripper
-		if dt, ok := http.DefaultTransport.(*http.Transport); ok {
-			tr := dt.Clone()
-			tr.Proxy = defaultProxyFunc()
-			transport = tr
-		}
-		httpClient = &http.Client{
-			Timeout:   defaultTimeout,
-			Transport: transport,
-		}
+		httpClient = newDefaultHTTPClient()
 	}
 	return &Client{
 		endpoint:   endpoint,
 		httpClient: httpClient,
 	}
 }
+
+// ID returns the stable identifier for Google Translate.
+func (c *Client) ID() string { return ProviderGoogle }
+
+// Name returns the display name for Google Translate.
+func (c *Client) Name() string { return "Google" }
 
 // ResolveLanguages decides (sourceLang, targetLang) for mode and input text.
 func ResolveLanguages(mode DirectionMode, text string) (srcLang, tgtLang string) {
@@ -139,22 +163,22 @@ func (c *Client) Translate(ctx context.Context, text string, mode DirectionMode)
 			return Response{}, context.Canceled
 		}
 		if errors.Is(err, context.DeadlineExceeded) || isTimeoutError(err) {
-			return Response{}, errors.New("翻译请求超时，请检查网络或代理设置后重试")
+			return Response{}, errors.New("Google 翻译请求超时，请检查网络或代理设置后重试")
 		}
-		return Response{}, fmt.Errorf("网络请求失败，请检查网络连接或代理设置 (%v)", err)
+		return Response{}, fmt.Errorf("Google 翻译网络请求失败，请检查网络连接或代理设置 (%v)", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return Response{}, errors.New("请求过于频繁（HTTP 429），请稍后重试")
+		return Response{}, errors.New("Google 翻译请求过于频繁（HTTP 429），请稍后重试")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return Response{}, fmt.Errorf("翻译接口返回异常状态码 HTTP %d", resp.StatusCode)
+		return Response{}, fmt.Errorf("Google 翻译接口返回异常状态码 HTTP %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody))
 	if err != nil {
-		return Response{}, fmt.Errorf("读取翻译响应失败: %w", err)
+		return Response{}, fmt.Errorf("读取 Google 翻译响应失败: %w", err)
 	}
 
 	translated, detected, err := parseGoogleResponse(body)
@@ -166,6 +190,8 @@ func (c *Client) Translate(ctx context.Context, text string, mode DirectionMode)
 		DetectedLang: detected,
 		SourceLang:   sl,
 		TargetLang:   tl,
+		ProviderID:   c.ID(),
+		ProviderName: c.Name(),
 	}, nil
 }
 
@@ -189,15 +215,15 @@ func (c *Client) buildURL(text, sl, tl string) (string, error) {
 func parseGoogleResponse(body []byte) (translated, detectedLang string, err error) {
 	var root []any
 	if err := json.Unmarshal(body, &root); err != nil {
-		return "", "", errors.New("翻译结果解析失败：接口返回格式异常")
+		return "", "", errors.New("Google 翻译结果解析失败：接口返回格式异常")
 	}
 	if len(root) == 0 {
-		return "", "", errors.New("翻译结果为空")
+		return "", "", errors.New("Google 翻译结果为空")
 	}
 
 	segments, ok := root[0].([]any)
 	if !ok {
-		return "", "", errors.New("翻译结果解析失败：缺少译文段落")
+		return "", "", errors.New("Google 翻译结果解析失败：缺少译文段落")
 	}
 
 	var sb strings.Builder
@@ -219,7 +245,7 @@ func parseGoogleResponse(body []byte) (translated, detectedLang string, err erro
 
 	out := sb.String()
 	if strings.TrimSpace(out) == "" {
-		return "", detectedLang, errors.New("未获取到有效译文")
+		return "", detectedLang, errors.New("Google 翻译未返回有效译文")
 	}
 	return out, detectedLang, nil
 }

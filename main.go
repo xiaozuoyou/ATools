@@ -144,7 +144,11 @@ func (a *atoolsApp) ready() {
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
 	a.registry.Register(imgcompressfeature.New(a.copyCompressedImage, a.saveCompressedImage))
-	a.registry.Register(translatefeature.New(a.copyToolText))
+	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{
+		CopyText:          a.copyToolText,
+		DefaultProviderID: cfg.TranslateProvider,
+		OnSelectProvider:  a.setTranslateProvider,
+	}))
 
 	var initialRecent []string
 	if a.recentStore != nil {
@@ -434,6 +438,16 @@ func (a *atoolsApp) setPluginEnabled(featureID string, enabled bool) []string {
 		log.Printf("save enabled plugins: %v", err)
 	}
 	return a.cfg.EnabledList()
+}
+
+func (a *atoolsApp) setTranslateProvider(providerID string) {
+	a.cfg.TranslateProvider = providerID
+	if err := config.Save(a.dataDir, a.cfg); err != nil {
+		log.Printf("save translate provider: %v", err)
+	}
+	if a.panel != nil {
+		a.panel.Refresh()
+	}
 }
 
 func (a *atoolsApp) show() {

@@ -26,6 +26,9 @@ func TestLoadCreatesDefaultConfigWithDefaultPlugins(t *testing.T) {
 	if got := cfg.EnabledList(); !slices.Equal(got, DefaultEnabledPlugins) {
 		t.Fatalf("EnabledList = %v, want %v", got, DefaultEnabledPlugins)
 	}
+	if cfg.TranslateProvider != DefaultTranslateProvider {
+		t.Fatalf("TranslateProvider = %q, want %q", cfg.TranslateProvider, DefaultTranslateProvider)
+	}
 	if _, err := os.Stat(Path(dir)); err != nil {
 		t.Fatalf("expected config.json to be created: %v", err)
 	}
@@ -43,8 +46,21 @@ func TestLoadPreservesCustomValuesAndEmptyEnabledPlugins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load legacy failed: %v", err)
 	}
-	if cfg.DoubleCtrlMs != 260 || cfg.MaxItems != DefaultMaxItems || !slices.Equal(cfg.EnabledList(), DefaultEnabledPlugins) {
+	if cfg.DoubleCtrlMs != 260 || cfg.MaxItems != DefaultMaxItems || !slices.Equal(cfg.EnabledList(), DefaultEnabledPlugins) || cfg.TranslateProvider != DefaultTranslateProvider {
 		t.Fatalf("unexpected legacy normalized cfg: %+v", cfg)
+	}
+
+	// Saving custom translate provider persists across reload.
+	cfg.TranslateProvider = "Youdao"
+	if err := Save(dir, cfg); err != nil {
+		t.Fatalf("Save translate provider: %v", err)
+	}
+	reloadedProvider, err := Load(dir)
+	if err != nil {
+		t.Fatalf("reload translate provider: %v", err)
+	}
+	if reloadedProvider.TranslateProvider != "youdao" {
+		t.Fatalf("TranslateProvider = %q, want youdao", reloadedProvider.TranslateProvider)
 	}
 
 	// Explicitly saving an empty list must persist as empty across restart.
