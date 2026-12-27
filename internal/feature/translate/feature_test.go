@@ -862,3 +862,64 @@ func TestTranslateSpeechIconStatesAndThemes(t *testing.T) {
 		t.Errorf("static effects: %v", st)
 	}
 }
+
+func TestDetachedTranslateSpeechIsolatedFromPanelStopSpeech(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tts" {
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write([]byte("ID3-ok"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[[["你好","hello"]],null,"en"]`))
+	})
+
+	playCtxCh := make(chan context.Context, 2)
+	f := NewWithEndpoint(nil, "https://translate.test/single", newTestHTTPClient(handler, 2*time.Second))
+	f.client.SetTTSEndpoint("https://translate.test/tts")
+	f.debounceDelay = 0
+	f.playAudio = func(ctx context.Context, _ []byte) error {
+		playCtxCh <- ctx
+		<-ctx.Done()
+		return ctx.Err()
+	}
+
+	tt := ui.NewTester(func() {
+		f.RenderView(feature.ViewHost{
+			InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: "hello"},
+			Detached:     true,
+		})
+	}, 680, 340)
+
+	waitForCondition(t, tt, func() bool { return tt.HasText("你好") }, "detached translation ready")
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatalf("click 朗读原文: %v", err)
+	}
+	var detachedPlayCtx context.Context
+	select {
+	case detachedPlayCtx = <-playCtxCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("detached playback did not start")
+	}
+
+	// Main panel hide calls StopSpeech: must NOT interrupt detached window's playback.
+	f.StopSpeech()
+	if detachedPlayCtx.Err() != nil {
+		t.Fatal("StopSpeech unexpectedly canceled detached window TTS playback")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
+	}
+
+	// Closing the detached window stops its playback via ui.OnCleanup.
+	tt.Close()
+	select {
+	case <-detachedPlayCtx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("closing detached window did not cancel TTS playback")
+	}
+}

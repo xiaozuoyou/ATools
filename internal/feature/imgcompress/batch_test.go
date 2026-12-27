@@ -154,3 +154,40 @@ func TestClearAndCloseCancelCompression(t *testing.T) {
 	tt.Close()
 	receive(t, current.Done())
 }
+
+func TestDetachedBatchIsolatedFromPanelCancelBatch(t *testing.T) {
+	started := make(chan context.Context, 2)
+	plugin := New(nil, nil)
+	plugin.pool = newCompressor(2, func(ctx context.Context, id string, input feature.ImageAttachment) BatchItem {
+		started <- ctx
+		<-ctx.Done()
+		return loadingItem(id, input)
+	})
+
+	input := feature.InputPayload{Kind: feature.InputImage, Images: []feature.ImageAttachment{{Name: "a.png"}}}
+	detachedTT := ui.NewTester(func() {
+		plugin.RenderView(feature.ViewHost{InitialInput: &input, Detached: true})
+	}, 680, 380)
+	detachedCtx := receive(t, started)
+
+	panelTT := ui.NewTester(func() {
+		plugin.RenderView(feature.ViewHost{InitialInput: &input})
+	}, 680, 380)
+	panelCtx := receive(t, started)
+
+	// Main panel hide calls CancelBatch: must cancel panel batch ONLY, not detached window.
+	plugin.CancelBatch()
+	receive(t, panelCtx.Done())
+	if detachedCtx.Err() != nil {
+		t.Fatal("CancelBatch unexpectedly canceled detached compression batch")
+	}
+
+	panelTT.Close()
+	if detachedCtx.Err() != nil {
+		t.Fatal("closing panel view unexpectedly canceled detached compression batch")
+	}
+
+	// Closing detached window cancels its own batch via ui.OnCleanup.
+	detachedTT.Close()
+	receive(t, detachedCtx.Done())
+}

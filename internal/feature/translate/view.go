@@ -206,19 +206,23 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		cancelInitTimer func()
 	)
 
-	f.setSpeechController(speechRunner, func() {
-		speechGen.Add(1)
-		c.Post(func() {
-			if !speechRunner.Closed() {
-				speechSideSig.Set(speechSideNone)
-				speechPhaseSig.Set(speechIdle)
-			}
+	if !host.Detached {
+		f.setSpeechController(speechRunner, func() {
+			speechGen.Add(1)
+			c.Post(func() {
+				if !speechRunner.Closed() {
+					speechSideSig.Set(speechSideNone)
+					speechPhaseSig.Set(speechIdle)
+				}
+			})
 		})
-	})
+	}
 
 	ui.OnCleanup(func() {
 		speechGen.Add(1)
-		f.clearSpeechController(speechRunner)
+		if !host.Detached {
+			f.clearSpeechController(speechRunner)
+		}
 		speechRunner.Close()
 		runner.Close()
 		if cancelDebounce != nil {

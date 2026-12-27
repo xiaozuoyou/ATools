@@ -10,9 +10,11 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/apptest"
+	"github.com/egoist/mygo/ui"
 
 	"atools/internal/appview"
 	"atools/internal/config"
+	"atools/internal/feature"
 	"atools/internal/hotkey"
 )
 
@@ -288,5 +290,197 @@ func TestSettingsHotSwitchTriggerProxyAndLogin(t *testing.T) {
 	}
 	if fake.Modifier() != hotkey.ModCtrl || !fake.Active() {
 		t.Fatalf("after restore = (%v, active=%v), want (ModCtrl, true)", fake.Modifier(), fake.Active())
+	}
+}
+
+type appSpyCustomFeature struct {
+	id         string
+	name       string
+	cleanedUp  atomic.Int32
+	mountCount atomic.Int32
+}
+
+func (f *appSpyCustomFeature) Meta() feature.Metadata {
+	return feature.Metadata{
+		ID:          f.id,
+		Name:        f.name,
+		Placeholder: "测试输入",
+	}
+}
+func (f *appSpyCustomFeature) Match(string) []feature.Result       { return nil }
+func (f *appSpyCustomFeature) MatchScoped(string) []feature.Result { return nil }
+func (f *appSpyCustomFeature) RenderView(host feature.ViewHost) {
+	f.mountCount.Add(1)
+	ui.OnCleanup(func() { f.cleanedUp.Add(1) })
+	ui.Text(f.name)
+}
+
+func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
+	apptest.Reset()
+	dir := t.TempDir()
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
+
+	var fake *fakeDoubleCtrlListener
+	app := newAToolsApp()
+	app.readClipboard = func() *appview.ClipboardSnapshot { return nil }
+	app.newListener = func(_ time.Duration, onToggle func()) doubleCtrlListener {
+		fake = &fakeDoubleCtrlListener{onToggle: onToggle}
+		return fake
+	}
+
+	runOnMain(app.ready)
+	spy := &appSpyCustomFeature{id: "spy-detach", name: "独立测试工具"}
+	runOnMain(func() { app.registry.Register(spy) })
+	t.Cleanup(func() {
+		runOnMain(func() {
+			app.shutdown()
+			if app.win != nil && !app.win.IsDestroyed() {
+				app.win.Destroy()
+			}
+		})
+	})
+
+	// Show main panel first.
+	runOnMain(app.show)
+	if !app.win.IsVisible() {
+		t.Fatal("expected main panel to be visible")
+	}
+
+	// Non-custom feature (clipboard) must not open a detached window.
+	var nonCustomWin *mygo.Window
+	runOnMain(func() {
+		nonCustomWin = app.detachFeature(appview.DetachRequest{FeatureID: "clipboard"})
+	})
+	if nonCustomWin != nil {
+		t.Fatal("expected nil window when detaching non-CustomViewFeature")
+	}
+
+	// Detach custom feature into a standard independent window.
+	var w1 *mygo.Window
+	runOnMain(func() {
+		w1 = app.detachFeature(appview.DetachRequest{
+			FeatureID:    spy.id,
+			InitialQuery: "abc",
+		})
+	})
+	if w1 == nil || w1 == app.win || w1.IsDestroyed() || !w1.IsVisible() {
+		t.Fatalf("expected visible independent detached window, got %v", w1)
+	}
+	if w1.IsPanel() {
+		t.Fatal("detached window must be a standard window, not a Panel")
+	}
+	if w1.Title() != spy.name {
+		t.Fatalf("detached title = %q, want %q", w1.Title(), spy.name)
+	}
+	if !w1.IsResizable() {
+		t.Fatal("detached window must be resizable")
+	}
+	if w1.IsAlwaysOnTop() {
+		t.Fatal("detached window should start unpinned (not always on top)")
+	}
+	if got := len(app.detachedSnapshot()); got != 1 {
+		t.Fatalf("detached count = %d, want 1", got)
+	}
+
+	// Toggle pin / always-on-top via DetachedView.
+	entry := app.detachedSnapshot()[0]
+	runOnMain(func() { entry.view.TogglePinned() })
+	if !w1.IsAlwaysOnTop() || !entry.view.Pinned() {
+		t.Fatalf("expected w1 AlwaysOnTop=true after pin toggle (win=%v view=%v)", w1.IsAlwaysOnTop(), entry.view.Pinned())
+	}
+	runOnMain(func() { entry.view.TogglePinned() })
+	if w1.IsAlwaysOnTop() || entry.view.Pinned() {
+		t.Fatalf("expected w1 AlwaysOnTop=false after second toggle (win=%v view=%v)", w1.IsAlwaysOnTop(), entry.view.Pinned())
+	}
+
+	// Detached window must NOT hide on blur.
+	w1.Blur()
+	if !w1.IsVisible() || w1.IsDestroyed() {
+		t.Fatalf("detached window must stay visible on blur (visible=%v destroyed=%v)", w1.IsVisible(), w1.IsDestroyed())
+	}
+
+	// Main panel OnBlur hides main panel without affecting detached window.
+	app.win.Blur()
+	if app.win.IsVisible() {
+		t.Fatal("expected main panel to hide on blur")
+	}
+	if !w1.IsVisible() || w1.IsDestroyed() {
+		t.Fatal("main panel hiding on blur must not affect detached window")
+	}
+
+	// Dialog parent prefers the focused detached window rather than hidden main panel.
+	w1.Focus()
+	var dlgParent *mygo.Window
+	runOnMain(func() { dlgParent = app.dialogParent() })
+	if dlgParent != w1 {
+		t.Fatalf("dialogParent() = %v, want focused detached window %v", dlgParent, w1)
+	}
+
+	// Dialog open guard still suppresses main panel hide on blur.
+	runOnMain(app.show)
+	app.dialogOpen.Add(1)
+	app.win.Blur()
+	if !app.win.IsVisible() {
+		t.Fatal("main panel should stay visible while dialogOpen > 0")
+	}
+	app.dialogOpen.Add(-1)
+	app.win.Blur()
+	if app.win.IsVisible() {
+		t.Fatal("main panel should hide on blur once dialog closes")
+	}
+
+	// Open a second detached window simultaneously and verify cascade offset & live appearance sync.
+	w1.SetPosition(200, 180)
+	var w2 *mygo.Window
+	runOnMain(func() {
+		w2 = app.detachFeature(appview.DetachRequest{FeatureID: spy.id})
+	})
+	if w2 == nil || w2 == w1 || !w2.IsVisible() {
+		t.Fatalf("expected second independent detached window, got %v", w2)
+	}
+	if got := len(app.detachedSnapshot()); got != 2 {
+		t.Fatalf("detached count = %d, want 2", got)
+	}
+	x1, y1 := w1.Position()
+	x2, y2 := w2.Position()
+	if x2 == x1 && y2 == y1 {
+		t.Fatalf("expected second detached window to cascade from (%d,%d), got (%d,%d)", x1, y1, x2, y2)
+	}
+	runOnMain(func() {
+		if err := app.applyAppearanceConfig(config.AppearanceDark); err != nil {
+			t.Fatalf("applyAppearanceConfig dark: %v", err)
+		}
+	})
+
+	// Closing w1 destroys only w1, removes it from tracking, and leaves w2 & app alive.
+	w1.Close()
+	if !w1.IsDestroyed() {
+		t.Fatal("expected w1 to be destroyed on Close")
+	}
+	if !w2.IsVisible() || w2.IsDestroyed() {
+		t.Fatal("closing w1 must not affect w2")
+	}
+	if got := len(app.detachedSnapshot()); got != 1 {
+		t.Fatalf("detached count after closing w1 = %d, want 1", got)
+	}
+
+	// Closing last detached window keeps app & double-Ctrl alive.
+	w2.Close()
+	if !w2.IsDestroyed() {
+		t.Fatal("expected w2 to be destroyed on Close")
+	}
+	if got := len(app.detachedSnapshot()); got != 0 {
+		t.Fatalf("detached count after closing w2 = %d, want 0", got)
+	}
+	if app.tray == nil || !fake.Active() {
+		t.Fatal("tray or double-Ctrl unexpectedly stopped after closing all detached windows")
+	}
+
+	// Main panel can still be reopened via double-Ctrl.
+	fake.onToggle()
+	runOnMain(func() {})
+	if !app.win.IsVisible() {
+		t.Fatal("expected double-Ctrl to reopen main panel after detached windows closed")
 	}
 }

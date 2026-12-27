@@ -126,9 +126,11 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		return fmt.Sprintf("img-%d", seq)
 	}
 
-	f.CancelBatch()
 	ctx, cancel := context.WithCancel(context.Background())
-	f.setCancel(cancel)
+	if !host.Detached {
+		f.CancelBatch()
+		f.setCancel(cancel)
+	}
 	itemsSig := ui.NewSignalFunc([]BatchItem(nil), batchItemsEqual)
 	confirmOverwrite := ui.NewSignal(false)
 	statusMsg := ui.NewSignal("")

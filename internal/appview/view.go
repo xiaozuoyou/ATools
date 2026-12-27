@@ -57,6 +57,7 @@ type Options struct {
 	OnRecordRecent     func(featureID string) []string
 	OnSetPluginEnabled func(featureID string, enabled bool) []string
 	OnMoveWindowBy     func(dx, dy int)
+	OnDetach           func(DetachRequest)
 	OnHide             func()
 	OnQuit             func()
 }
@@ -100,6 +101,7 @@ type Panel struct {
 	onRecordRecent     func(featureID string) []string
 	onSetPluginEnabled func(featureID string, enabled bool) []string
 	onMoveWindowBy     func(dx, dy int)
+	onDetach           func(DetachRequest)
 	onHide             func()
 	onQuit             func()
 }
@@ -149,6 +151,7 @@ func NewPanel(opts Options) *Panel {
 		onRecordRecent:     opts.OnRecordRecent,
 		onSetPluginEnabled: opts.OnSetPluginEnabled,
 		onMoveWindowBy:     opts.OnMoveWindowBy,
+		onDetach:           opts.OnDetach,
 		onHide:             opts.OnHide,
 		onQuit:             opts.OnQuit,
 	}
@@ -248,7 +251,11 @@ func (p *Panel) SetAppearance(mode string) {
 // applyAppearance makes the window follow the configured appearance: the
 // system's, or a forced light or dark theme.
 func (p *Panel) applyAppearance(c *ui.Context) {
-	switch p.appearance.Peek() {
+	applyAppearanceMode(c, p.appearance.Peek())
+}
+
+func applyAppearanceMode(c *ui.Context, mode string) {
+	switch mode {
 	case config.AppearanceLight:
 		c.SetTheme(theme.LightTheme())
 	case config.AppearanceDark:
@@ -382,6 +389,21 @@ var (
 		s.Hover(s.Background(theme.BgHoverStrong)),
 	)
 	headerCloseTextStyle = s.Of(s.FontSize(14), s.TextColor(theme.TextSecondary))
+	headerActionBtnStyle = s.Of(
+		s.Width(24),
+		s.Height(24),
+		s.Padding(0),
+		s.Radius(theme.RadiusSM),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+		s.BorderWidth(0),
+		s.Background(s.Transparent),
+		s.TextColor(theme.TextSecondary),
+		s.Hover(s.Background(theme.BgHoverStrong), s.TextColor(theme.TextPrimary)),
+		s.Pressed(s.Background(theme.BgPressed), s.TextColor(theme.TextPrimary)),
+	)
+	headerActionIconStyle = s.Of(s.Width(14), s.Height(14))
 
 	inputHomeStyle = s.Of(
 		s.Grow(1),
@@ -945,6 +967,19 @@ func (p *Panel) View() {
 								return inputScopedStyle
 							})).
 							FocusRing(false)
+
+						ui.Show(func() bool { return p.onDetach != nil && p.isCustomView() }, func() {
+							ui.ButtonBase().
+								Label("分离到独立窗口").
+								Tooltip("分离到独立窗口").
+								KeepFocus().
+								FocusRing(false).
+								Style(headerActionBtnStyle).
+								OnClick(p.detachActive).
+								Children(func() {
+									ui.Icon(detachIcon).Style(headerActionIconStyle)
+								})
+						})
 
 						ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
 							ui.Box().
@@ -1719,6 +1754,21 @@ func (p *Panel) hide() {
 	if p.onHide != nil {
 		p.onHide()
 	}
+}
+
+func (p *Panel) detachActive() {
+	if p.onDetach == nil {
+		return
+	}
+	id := p.activeFeature.Peek()
+	if _, ok := p.customFeatureByID(id); !ok {
+		return
+	}
+	p.onDetach(DetachRequest{
+		FeatureID:    id,
+		InitialInput: p.enteredPayload.Clone(),
+		InitialQuery: p.query.Peek(),
+	})
 }
 
 // iconBitmapOf decodes and caches a tool icon PNG (see internal/icons).

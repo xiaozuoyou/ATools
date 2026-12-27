@@ -56,6 +56,12 @@ type doubleCtrlListener interface {
 	SetModifier(hotkey.Modifier)
 }
 
+type detachedWindow struct {
+	featureID string
+	win       *mygo.Window
+	view      *appview.DetachedView
+}
+
 type atoolsApp struct {
 	dataDir     string
 	cfgMu       sync.RWMutex
@@ -70,6 +76,8 @@ type atoolsApp struct {
 	translate   *translatefeature.Feature
 	panel       *appview.Panel
 	win         *mygo.Window
+	detachedMu  sync.Mutex
+	detached    []*detachedWindow
 	tray        *mygo.Tray
 	updates     *settingsfeature.UpdateControls
 	listener    doubleCtrlListener
@@ -88,7 +96,7 @@ type atoolsApp struct {
 	openURL            func(string) error
 
 	positioned bool
-	dialogOpen atomic.Bool
+	dialogOpen atomic.Int32
 }
 
 func newAToolsApp() *atoolsApp {
@@ -290,6 +298,9 @@ func (a *atoolsApp) ready() {
 				w.SetPosition(left+dx, top+dy)
 			}
 		},
+		OnDetach: func(req appview.DetachRequest) {
+			a.detachFeature(req)
+		},
 		OnHide: a.hide,
 		OnQuit: mygo.App.Quit,
 	})
@@ -362,7 +373,7 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 		}
 	})
 	w.OnBlur(func() {
-		if a.dialogOpen.Load() {
+		if a.dialogOpen.Load() > 0 {
 			return
 		}
 		a.hide()
@@ -372,7 +383,113 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 	return w
 }
 
+func (a *atoolsApp) detachFeature(req appview.DetachRequest) *mygo.Window {
+	if a.registry == nil {
+		return nil
+	}
+	f, ok := a.registry.Get(req.FeatureID)
+	if !ok {
+		return nil
+	}
+	cf, ok := f.(feature.CustomViewFeature)
+	if !ok {
+		return nil
+	}
+
+	a.cfgMu.RLock()
+	appearance := a.cfg.Appearance
+	a.cfgMu.RUnlock()
+
+	var win *mygo.Window
+	dv := appview.NewDetachedView(appview.DetachedOptions{
+		Feature:           cf,
+		InitialInput:      req.InitialInput,
+		InitialQuery:      req.InitialQuery,
+		InitialAppearance: appearance,
+		OnSetPinned: func(pinned bool) {
+			if win != nil && !win.IsDestroyed() {
+				win.SetAlwaysOnTop(pinned)
+			}
+		},
+		OnClose: func() {
+			if win != nil && !win.IsDestroyed() {
+				win.Close()
+			}
+		},
+		OnQuit: mygo.App.Quit,
+	})
+
+	opts := mygo.WindowOptions{
+		Title:           cf.Meta().Name,
+		Width:           appview.DetachedWidth,
+		Height:          appview.DetachedHeight,
+		MinWidth:        appview.PanelMinWidth,
+		MinHeight:       appview.PanelMinHeight,
+		BackgroundColor: fmt.Sprintf("light-dark(%s, %s)", theme.LightColors.BgWindow, theme.DarkColors.BgWindow),
+		Content:         ui.View(dv.View),
+	}
+
+	if prev := a.lastDetachedWindow(); prev != nil {
+		px, py := prev.Position()
+		nx, ny := px+28, py+28
+		d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: px + opts.Width/2, Y: py + opts.Height/2})
+		if d.WorkArea.Width > 0 && d.WorkArea.Height > 0 {
+			nx = max(d.WorkArea.X, min(nx, d.WorkArea.X+max(0, d.WorkArea.Width-opts.Width)))
+			ny = max(d.WorkArea.Y, min(ny, d.WorkArea.Y+max(0, d.WorkArea.Height-opts.Height)))
+		}
+		opts.Position = &mygo.Point{X: nx, Y: ny}
+	}
+
+	win = mygo.NewWindow(opts)
+	entry := &detachedWindow{
+		featureID: req.FeatureID,
+		win:       win,
+		view:      dv,
+	}
+	a.detachedMu.Lock()
+	a.detached = append(a.detached, entry)
+	a.detachedMu.Unlock()
+
+	win.OnClosed(func() {
+		a.removeDetached(entry)
+	})
+	win.Show()
+	return win
+}
+
+func (a *atoolsApp) lastDetachedWindow() *mygo.Window {
+	a.detachedMu.Lock()
+	defer a.detachedMu.Unlock()
+	for i := len(a.detached) - 1; i >= 0; i-- {
+		if w := a.detached[i].win; w != nil && !w.IsDestroyed() {
+			return w
+		}
+	}
+	return nil
+}
+
+func (a *atoolsApp) removeDetached(entry *detachedWindow) {
+	a.detachedMu.Lock()
+	a.detached = slices.DeleteFunc(a.detached, func(d *detachedWindow) bool { return d == entry })
+	a.detachedMu.Unlock()
+}
+
+func (a *atoolsApp) detachedSnapshot() []*detachedWindow {
+	a.detachedMu.Lock()
+	defer a.detachedMu.Unlock()
+	return slices.Clone(a.detached)
+}
+
+func (a *atoolsApp) closeDetachedWindows() {
+	for _, d := range a.detachedSnapshot() {
+		if d.win != nil && !d.win.IsDestroyed() {
+			d.win.Destroy()
+		}
+	}
+}
+
 func (a *atoolsApp) shutdown() {
+	a.closeDetachedWindows()
 	a.unregisterActiveShortcut()
 	if a.listener != nil {
 		a.listener.Stop()
@@ -631,6 +748,11 @@ func (a *atoolsApp) applyAppearanceConfig(mode string) error {
 	if a.panel != nil {
 		a.panel.SetAppearance(mode)
 	}
+	for _, d := range a.detachedSnapshot() {
+		if d.view != nil {
+			d.view.SetAppearance(mode)
+		}
+	}
 	return nil
 }
 
@@ -673,16 +795,26 @@ func (a *atoolsApp) copyImage(pngData []byte) error {
 	return nil
 }
 
+func (a *atoolsApp) dialogParent() *mygo.Window {
+	if w := mygo.FocusedWindow(); w != nil && !w.IsDestroyed() && w.IsVisible() {
+		return w
+	}
+	if a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible() {
+		return a.win
+	}
+	return nil
+}
+
 func (a *atoolsApp) saveImage(title, defaultName string, data []byte, done func(string, error)) {
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(defaultName)), ".")
 	var filters []mygo.FileFilter
 	if ext != "" {
 		filters = []mygo.FileFilter{{Name: strings.ToUpper(ext), Extensions: []string{ext}}}
 	}
-	parent := a.win
-	a.dialogOpen.Store(true)
+	parent := a.dialogParent()
+	a.dialogOpen.Add(1)
 	go func() {
-		defer a.dialogOpen.Store(false)
+		defer a.dialogOpen.Add(-1)
 		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
 			Parent:      parent,
 			Title:       title,
@@ -703,10 +835,10 @@ func (a *atoolsApp) pickImageFiles(done func([]string, error)) {
 }
 
 func (a *atoolsApp) openImages(title string, multiple bool, extensions []string, done func([]string, error)) {
-	parent := a.win
-	a.dialogOpen.Store(true)
+	parent := a.dialogParent()
+	a.dialogOpen.Add(1)
 	go func() {
-		defer a.dialogOpen.Store(false)
+		defer a.dialogOpen.Add(-1)
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:   parent,
 			Title:    title,
@@ -723,10 +855,10 @@ func (a *atoolsApp) openImages(title string, multiple bool, extensions []string,
 
 func (a *atoolsApp) imagePicker(extensions ...string) func(func([]string, error)) {
 	return func(done func([]string, error)) {
-		parent := a.win
-		a.dialogOpen.Store(true)
+		parent := a.dialogParent()
+		a.dialogOpen.Add(1)
 		go func() {
-			defer a.dialogOpen.Store(false)
+			defer a.dialogOpen.Add(-1)
 			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 				Parent:   parent,
 				Title:    "选择图片",
@@ -743,10 +875,10 @@ func (a *atoolsApp) imagePicker(extensions ...string) func(func([]string, error)
 }
 
 func (a *atoolsApp) pickSaveDirectory(done func(string, error)) {
-	parent := a.win
-	a.dialogOpen.Store(true)
+	parent := a.dialogParent()
+	a.dialogOpen.Add(1)
 	go func() {
-		defer a.dialogOpen.Store(false)
+		defer a.dialogOpen.Add(-1)
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:            parent,
 			Title:             "选择保存副本的目录",

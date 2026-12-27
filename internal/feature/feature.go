@@ -129,6 +129,23 @@ func (p *InputPayload) Attachments() []ImageAttachment {
 	}}
 }
 
+// Clone returns a deep copy of the payload suitable for handing to an independent view.
+func (p *InputPayload) Clone() *InputPayload {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	cp.ImageData = slices.Clone(p.ImageData)
+	if len(p.Images) > 0 {
+		cp.Images = make([]ImageAttachment, len(p.Images))
+		for i, att := range p.Images {
+			att.Data = slices.Clone(att.Data)
+			cp.Images[i] = att
+		}
+	}
+	return &cp
+}
+
 // Equal compares two InputPayloads by identity and display fields.
 func (p *InputPayload) Equal(other *InputPayload) bool {
 	if p == nil || other == nil {
@@ -205,6 +222,9 @@ type ViewHost struct {
 	Query           *ui.Signal[string]
 	InitialInput    *InputPayload
 	Hide            func()
+	// Detached reports that the feature is hosted in an independent detached window
+	// rather than the main launcher panel.
+	Detached bool
 }
 
 // CustomViewFeature is an optional interface for tools that render an interactive
