@@ -443,9 +443,14 @@ func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
 	if err := tt.Click("朗读原文"); err != nil {
 		t.Fatalf("click 朗读原文: %v", err)
 	}
+	// 播放 goroutine 与 UI 标签更新存在竞态：标签可能在 playAudio 启动前就位，
+	// 必须同时等待 activePlay 非空，避免在慢速/无头平台上拿到 nil。
 	waitForCondition(t, tt, func() bool {
 		_, ok := tt.AccessNamed("停止朗读原文")
-		return ok
+		playMu.Lock()
+		started := activePlay != nil
+		playMu.Unlock()
+		return ok && started
 	}, "source playback active")
 	playMu.Lock()
 	firstPlay := activePlay
