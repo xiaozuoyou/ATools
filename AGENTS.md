@@ -150,7 +150,7 @@ make release                        # 默认 Beta；稳定版改用 make release
 
 - **CI**：`.github/workflows/ci.yml` 在 main 推送、面向 main 的 PR 和手动触发时仅使用 Ubuntu。检查 CalVer、Go 与 Darwin vet、MyGo vet、单测与竞态、二进制版本及 Darwin arm64/amd64 交叉编译。标签推送不触发工作流。
 - **本机发布**：`scripts/release-local.sh` 调用 `make build-dmg` 严格校验签名，核对 Info.plist 两个版本字段及包内二进制版本，在 `build/release/` 生成 DMG、保留应用目录的 ZIP、签名更新归档、JSON 清单和 `SHA256SUMS.txt`。
-- **上传**：新 Release 自动生成说明；已有 Release 覆盖同名附件并按所选模式更新标题及预发布状态，保留说明。无 gh 时可在 GitHub Releases 选择已推送的同名标签，按对应发布模式手动上传本次构建的五个文件，清单最后上传。
+- **上传**：Release 说明自动读取 `CHANGELOG.md` 中当前版本段落（新增/优化/修复等分类），缺少该段落时脚本会中止提示补充；新 Release 创建说明，已有 Release 覆盖同名附件并同步更新标题、说明及预发布状态。无 gh 时可在 GitHub Releases 选择已推送的同名标签，按对应发布模式手动上传本次构建的五个文件，清单最后上传。
 
 ---
 

@@ -28,6 +28,14 @@ check_source() {
 if [[ $dry_run == 0 ]]; then
     check_source
 fi
+notes_file=$(mktemp "${TMPDIR:-/tmp}/atools-release-notes.XXXXXX")
+trap 'rm -f "$notes_file"' EXIT
+awk -v ver="$tag" '
+    $0 ~ "^## \\[" ver "\\]" { found = 1; next }
+    found && /^## \[/ { exit }
+    found { print }
+' CHANGELOG.md > "$notes_file"
+[[ -s $notes_file ]] || fail "CHANGELOG.md 中未找到 $tag 的更新说明，请先按发版流程补充 CHANGELOG.md。"
 arch=$(go env GOARCH)
 short=${version#v}
 build=build/darwin-$arch
@@ -94,8 +102,8 @@ assets=("$out/$dmg" "$out/$zip" "$out/$archive" "$out/SHA256SUMS.txt")
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
     gh release upload "$tag" --repo "$repo" "${assets[@]}" --clobber
     gh release upload "$tag" --repo "$repo" "$out/$manifest" --clobber
-    gh release edit "$tag" --repo "$repo" --title "$title" --prerelease="$prerelease" --latest="$latest"
+    gh release edit "$tag" --repo "$repo" --title "$title" --prerelease="$prerelease" --latest="$latest" --notes-file "$notes_file"
 else
-    gh release create "$tag" --repo "$repo" "${assets[@]}" "$out/$manifest" --verify-tag --generate-notes \
+    gh release create "$tag" --repo "$repo" "${assets[@]}" "$out/$manifest" --verify-tag --notes-file "$notes_file" \
         --title "$title" --prerelease="$prerelease" --latest="$latest"
 fi
