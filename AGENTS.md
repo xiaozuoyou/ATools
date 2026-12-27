@@ -172,6 +172,7 @@ git push origin main "${VER}"
   "trigger_shortcut": "",
   "double_ctrl_ms": 300,
   "max_items": 200,
+  "clipboard_context_max_age_seconds": 600,
   "enabled_plugins": ["clipboard"],
   "proxy_mode": "system",
   "proxy_addr": ""
@@ -179,3 +180,8 @@ git push origin main "${VER}"
 ```
 
 - 新增配置字段时必须使用 `omitempty` 并在 `config.normalize` 中补齐合理默认值，保证旧 `config.json` 无痛升级。
+
+### 唤醒剪贴板上下文
+
+- 仅限制自动识别。`clipboard_context_max_age_seconds` 缺失、非正或超出时长范围时取 600 秒；超过时限或已消费时，唤醒跳过内容读取。成功执行建议、带入工具、× / Backspace 清除均消费当次复制；Esc、执行失败、普通搜索不消费。
+- MyGo 主线程串行处理监听、唤醒和消费。macOS 以启动会话和 NSPasteboard.changeCount 区分复制，监听与唤醒取先观察到的时间，同文重复制也重置。clipboard-context.json 仅保存版本、观察时间和状态，不存内容；同一版本重启沿用。无有效状态时首次识别按类型和哈希匹配历史 UpdatedAt，未知用首次观察时间。应用退出期间的新复制只能从重启观察时估算。无原生计数平台依赖变更通知，仅保证运行期跟踪。

@@ -159,3 +159,16 @@ func TestTriggerAndProxyConfigPersistenceAndValidation(t *testing.T) {
 		t.Fatalf("TriggerDisplayLabel double_option = %q", got)
 	}
 }
+
+func TestClipboardContextMaxAge(t *testing.T) {
+	for raw, want := range map[string]int{`{}`: 600, `{"clipboard_context_max_age_seconds":-1}`: 600, `{"clipboard_context_max_age_seconds":45}`: 45} {
+		dir := t.TempDir()
+		if err := os.WriteFile(Path(dir), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(dir)
+		if err != nil || cfg.ClipboardContextMaxAgeSeconds != want {
+			t.Fatalf("%s: %+v, %v", raw, cfg, err)
+		}
+	}
+}

@@ -212,12 +212,13 @@ func (a *atoolsApp) ready() {
 		initialRecent = a.recentStore.Order()
 	}
 
+	wake := clipboard.NewWakeTracker(dataDir, time.Duration(cfg.ClipboardContextMaxAgeSeconds)*time.Second, time.Now, clipboard.SystemRevision(), store)
 	a.panel = appview.NewPanel(appview.Options{
 		Registry:            a.registry,
 		TriggerHint:         a.currentTriggerLabel(),
 		InitialRecent:       initialRecent,
 		InitialEnabled:      cfg.EnabledList(),
-		OnReadClipboard:     a.readClipboard,
+		OnReadClipboard:     func() *appview.ClipboardSnapshot { return wake.Read(a.readClipboard) },
 		OnRecordRecent:      a.recordRecentFeature,
 		OnSetPluginEnabled:  a.setPluginEnabled,
 		OnHide:              a.hide,
@@ -237,6 +238,7 @@ func (a *atoolsApp) ready() {
 	a.ensureWindow()
 
 	a.stopClip = mygo.Clipboard.OnChanged(func() {
+		wake.Changed()
 		if _, err := a.coord.HandleChange(); err != nil {
 			log.Printf("clipboard change: %v", err)
 		}

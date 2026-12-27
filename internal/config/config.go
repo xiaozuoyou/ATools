@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/url"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -20,11 +22,12 @@ const (
 	TriggerDoubleCmd    = "double_cmd"
 	TriggerShortcut     = "shortcut"
 
-	DefaultTriggerMode  = TriggerDoubleCtrl
-	DefaultDoubleCtrlMs = 300
-	MinDoubleCtrlMs     = 120
-	MaxDoubleCtrlMs     = 1000
-	DefaultMaxItems     = 200
+	DefaultTriggerMode                   = TriggerDoubleCtrl
+	DefaultDoubleCtrlMs                  = 300
+	MinDoubleCtrlMs                      = 120
+	MaxDoubleCtrlMs                      = 1000
+	DefaultMaxItems                      = 200
+	DefaultClipboardContextMaxAgeSeconds = 600
 
 	ProxyModeSystem  = "system"
 	ProxyModeManual  = "manual"
@@ -39,24 +42,26 @@ var DefaultEnabledPlugins = []string{"clipboard"}
 
 // Config holds persisted user settings for ATools.
 type Config struct {
-	TriggerMode     string    `json:"trigger_mode"`
-	TriggerShortcut string    `json:"trigger_shortcut,omitempty"`
-	DoubleCtrlMs    int       `json:"double_ctrl_ms"`
-	MaxItems        int       `json:"max_items"`
-	EnabledPlugins  *[]string `json:"enabled_plugins,omitempty"`
-	ProxyMode       string    `json:"proxy_mode,omitempty"`
-	ProxyAddr       string    `json:"proxy_addr,omitempty"`
+	TriggerMode                   string    `json:"trigger_mode"`
+	TriggerShortcut               string    `json:"trigger_shortcut,omitempty"`
+	DoubleCtrlMs                  int       `json:"double_ctrl_ms"`
+	ClipboardContextMaxAgeSeconds int       `json:"clipboard_context_max_age_seconds,omitempty"`
+	MaxItems                      int       `json:"max_items"`
+	EnabledPlugins                *[]string `json:"enabled_plugins,omitempty"`
+	ProxyMode                     string    `json:"proxy_mode,omitempty"`
+	ProxyAddr                     string    `json:"proxy_addr,omitempty"`
 }
 
 // Default returns the default ATools configuration.
 func Default() Config {
 	enabled := slices.Clone(DefaultEnabledPlugins)
 	return Config{
-		TriggerMode:    DefaultTriggerMode,
-		DoubleCtrlMs:   DefaultDoubleCtrlMs,
-		MaxItems:       DefaultMaxItems,
-		EnabledPlugins: &enabled,
-		ProxyMode:      DefaultProxyMode,
+		TriggerMode:                   DefaultTriggerMode,
+		DoubleCtrlMs:                  DefaultDoubleCtrlMs,
+		MaxItems:                      DefaultMaxItems,
+		ClipboardContextMaxAgeSeconds: DefaultClipboardContextMaxAgeSeconds,
+		EnabledPlugins:                &enabled,
+		ProxyMode:                     DefaultProxyMode,
 	}
 }
 
@@ -214,6 +219,9 @@ func normalize(cfg Config) Config {
 		cfg.DoubleCtrlMs = MinDoubleCtrlMs
 	} else if cfg.DoubleCtrlMs > MaxDoubleCtrlMs {
 		cfg.DoubleCtrlMs = MaxDoubleCtrlMs
+	}
+	if cfg.ClipboardContextMaxAgeSeconds <= 0 || int64(cfg.ClipboardContextMaxAgeSeconds) > math.MaxInt64/int64(time.Second) {
+		cfg.ClipboardContextMaxAgeSeconds = DefaultClipboardContextMaxAgeSeconds
 	}
 	if cfg.MaxItems <= 0 {
 		cfg.MaxItems = DefaultMaxItems

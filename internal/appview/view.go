@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"atools/internal/clipboard"
 	"atools/internal/feature"
 	"atools/internal/theme"
 )
@@ -40,11 +41,7 @@ const (
 )
 
 // ClipboardSnapshot carries the latest system clipboard content read on launcher wake.
-type ClipboardSnapshot struct {
-	Files []string
-	Image []byte
-	Text  string
-}
+type ClipboardSnapshot = clipboard.Snapshot
 
 // Options configures the uTools-style launcher Panel.
 type Options struct {
@@ -94,6 +91,7 @@ type Panel struct {
 	// iconBitmaps caches decoded tool icon PNGs, keyed by their raw bytes.
 	iconBitmaps map[string]*ui.Bitmap
 
+	consumeWake         func()
 	onReadClipboard     func() *ClipboardSnapshot
 	onRecordRecent      func(featureID string) []string
 	onSetPluginEnabled  func(featureID string, enabled bool) []string
@@ -192,6 +190,7 @@ func (p *Panel) PrepareShow() {
 	p.clipContext.Set(nil)
 	p.actionError.Set("")
 	p.enteredPayload = nil
+	p.consumeWake = nil
 	p.applyClipboardOnWake()
 	p.Refresh()
 	if p.homeTools != nil {
@@ -216,6 +215,13 @@ func (p *Panel) applyClipboardOnWake() {
 		return
 	}
 
+	p.applySnapshot(snap)
+	if p.clipContext.Peek() != nil || p.attachedImage.Peek() != nil {
+		p.consumeWake = snap.Consume
+	}
+}
+
+func (p *Panel) applySnapshot(snap *ClipboardSnapshot) {
 	// 1. Copied files: prefer image attachments when image files are present;
 	// otherwise treat the first file/folder path as a text path context.
 	if len(snap.Files) > 0 {
@@ -765,7 +771,7 @@ func (p *Panel) View() {
 								ui.Box().
 									Label("清除图片").
 									Style(headerCloseStyle).
-									OnClick(func() { p.attachedImage.Set(nil) }).
+									OnClick(p.dismissClipboard).
 									Children(func() {
 										ui.Text("×").Style(headerCloseTextStyle)
 									})
@@ -786,10 +792,7 @@ func (p *Panel) View() {
 							ui.Box().
 								Label("清除剪贴板建议").
 								Style(headerCloseStyle).
-								OnClick(func() {
-									p.clipContext.Set(nil)
-									p.actionError.Set("")
-								}).
+								OnClick(p.dismissClipboard).
 								Children(func() {
 									ui.Text("×").Style(headerCloseTextStyle)
 								})
@@ -839,13 +842,8 @@ func (p *Panel) View() {
 									p.exitFeature()
 									return true
 								}
-								if p.attachedImage.Peek() != nil {
-									p.attachedImage.Set(nil)
-									return true
-								}
-								if p.clipContext.Peek() != nil {
-									p.clipContext.Set(nil)
-									p.actionError.Set("")
+								if p.attachedImage.Peek() != nil || p.clipContext.Peek() != nil {
+									p.dismissClipboard()
 									return true
 								}
 							}
@@ -1386,6 +1384,7 @@ func (p *Panel) enterFeature(featureID string) {
 }
 
 func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.InputPayload) {
+	p.consumeWake = nil
 	p.attachedImage.Set(nil)
 	p.clipContext.Set(nil)
 	p.actionError.Set("")
@@ -1456,10 +1455,28 @@ func (p *Panel) togglePlugin(featureID string, enabled bool) {
 	p.enabledIDs.Set(cur)
 }
 
+func (p *Panel) consumeClipboard() {
+	if p.consumeWake != nil {
+		p.consumeWake()
+		p.consumeWake = nil
+	}
+}
+
+func (p *Panel) dismissClipboard() {
+	p.consumeClipboard()
+	p.attachedImage.Set(nil)
+	p.clipContext.Set(nil)
+	p.actionError.Set("")
+}
+
 func (p *Panel) activate(res feature.Result) {
 	p.actionError.Set("")
+	fromClipboard := p.attachedImage.Peek() != nil || (p.clipContext.Peek() != nil && strings.TrimSpace(p.query.Peek()) == "")
 	switch res.Kind {
 	case feature.ResultEnter:
+		if res.Payload != nil && fromClipboard {
+			p.consumeClipboard()
+		}
 		p.enterFeatureWithPayload(res.FeatureID, res.Payload)
 	case feature.ResultAction:
 		if res.FeatureID != "" && res.FeatureID != feature.MarketID {
@@ -1470,6 +1487,9 @@ func (p *Panel) activate(res feature.Result) {
 				p.actionError.Set(err.Error())
 				return
 			}
+		}
+		if fromClipboard {
+			p.consumeClipboard()
 		}
 		p.hide()
 	}
@@ -1524,6 +1544,8 @@ func (p *Panel) attachImageFromFiles(files []string) bool {
 	if len(attachments) > 1 {
 		key = fmt.Sprintf("%s+%d", first.Key, len(attachments))
 	}
+	p.consumeWake = nil
+	p.clipContext.Set(nil)
 	p.attachedImage.Set(&feature.InputPayload{
 		Kind:      feature.InputImage,
 		ImageData: first.Data,
@@ -1552,6 +1574,8 @@ func (p *Panel) attachImageBytes(raw []byte, name string) bool {
 		Height: cfg.Height,
 		Key:    key,
 	}
+	p.consumeWake = nil
+	p.clipContext.Set(nil)
 	p.attachedImage.Set(&feature.InputPayload{
 		Kind:      feature.InputImage,
 		ImageData: att.Data,

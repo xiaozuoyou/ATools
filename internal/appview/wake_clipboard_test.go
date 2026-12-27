@@ -160,7 +160,8 @@ func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
 
 	// 6. Clipboard has a raw PNG image -> auto-attaches image chip and shows enabled imgcompress;
 	// typing and clearing query keeps the image chip active for re-matching.
-	snap = &ClipboardSnapshot{Image: samplePNG(t)}
+	imageConsumed := false
+	snap = &ClipboardSnapshot{Image: samplePNG(t), Consume: func() { imageConsumed = true }}
 	panel.PrepareShow()
 	tt.Frame()
 	if panel.attachedImage.Peek() == nil {
@@ -186,6 +187,18 @@ func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
 		t.Fatal("Backspace with empty query should dismiss image chip and return to home grid")
 	}
 
+	if !imageConsumed {
+		t.Fatal("image dismissal did not consume")
+	}
+	imageConsumed = false
+	panel.PrepareShow()
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if !imageConsumed || panel.activeFeature.Peek() != "imgcompress" {
+		t.Fatal("image tool did not consume")
+	}
+
 	// 7. Ordinary text / empty clipboard -> stays on normal home navigation grid.
 	snap = &ClipboardSnapshot{Text: "普通一段中文内容"}
 	panel.PrepareShow()
@@ -207,10 +220,16 @@ func TestWakePreviewLayoutAndDismiss(t *testing.T) {
 	reg := feature.NewRegistry()
 	reg.AddContextActionProvider(quickaction.New(quickaction.Options{OpenURL: func(string) error { return nil }}))
 	hidden := false
+	consumed := false
 	panel := NewPanel(Options{
-		Registry:        reg,
-		OnReadClipboard: func() *ClipboardSnapshot { return &ClipboardSnapshot{Text: url} },
-		OnHide:          func() { hidden = true },
+		Registry: reg,
+		OnReadClipboard: func() *ClipboardSnapshot {
+			if consumed {
+				return nil
+			}
+			return &ClipboardSnapshot{Text: url, Consume: func() { consumed = true }}
+		},
+		OnHide: func() { hidden = true },
 	})
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 	defer tt.Close()
@@ -242,6 +261,8 @@ func TestWakePreviewLayoutAndDismiss(t *testing.T) {
 	if !hidden {
 		t.Error("Esc did not hide panel")
 	}
+	panel.PrepareShow()
+	tt.Frame()
 	if err := tt.Click("清除剪贴板建议"); err != nil {
 		t.Fatal(err)
 	}
@@ -251,11 +272,36 @@ func TestWakePreviewLayoutAndDismiss(t *testing.T) {
 	}
 	panel.PrepareShow()
 	tt.Frame()
+	if !panel.isHomeGridPeek() {
+		t.Fatal("closed suggestion returned")
+	}
+	consumed = false
+	panel.PrepareShow()
+	tt.Frame()
 	tt.Focus("万能搜索框")
 	tt.Key(0, ui.KeyBackspace)
 	tt.Frame()
 	if !panel.isHomeGridPeek() {
 		t.Fatal("Backspace did not restore home")
+	}
+	if !consumed {
+		t.Fatal("Backspace did not consume")
+	}
+	consumed = false
+	panel.PrepareShow()
+	tt.Frame()
+	if err := tt.Click("在浏览器中打开"); err != nil {
+		t.Fatal(err)
+	}
+	if !consumed {
+		t.Fatal("click did not consume")
+	}
+	consumed = false
+	panel.PrepareShow()
+	tt.Frame()
+	tt.Key(0, ui.KeyEnter)
+	if !consumed {
+		t.Fatal("Enter did not consume")
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
