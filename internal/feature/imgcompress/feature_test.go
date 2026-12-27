@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -329,7 +330,7 @@ func TestBatchOverwriteConfirmationAndSaveAsToDir(t *testing.T) {
 	if err := tt.Click("选择图片文件"); err != nil {
 		t.Fatalf("click 选择图片文件: %v", err)
 	}
-	tt.Frame()
+	waitForText(t, tt, "已优化 2 张")
 	if !tt.HasText("one.png") || !tt.HasText("two.jpg") || !tt.HasText("anim.gif") || !tt.HasText("已优化 2 张") || !tt.HasText("无需压缩") {
 		t.Fatalf("missing batch items/statuses: %q", tt.Texts())
 	}
@@ -439,7 +440,7 @@ func TestSingleClipboardImageCopyAndSaveAs(t *testing.T) {
 	if err := tt.Click("粘贴剪贴板图片"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	waitForText(t, tt, "240×160")
 	if !tt.HasText("剪贴板图片.png") || !tt.HasText("240×160") || tt.HasText("覆盖原文件") || !tt.HasText("图片另存为") {
 		t.Fatalf("expected single clipboard image listed: %q", tt.Texts())
 	}
@@ -478,6 +479,7 @@ func TestMixedClipboardAndFailedFileActions(t *testing.T) {
 		New(nil, nil).RenderView(feature.ViewHost{InitialInput: &input})
 	}, 680, 380)
 	tt.Frame()
+	waitForText(t, tt, "完成 1 张 · 失败 1 张")
 	if !tt.HasText("压缩失败") || !tt.HasText("完成 1 张 · 失败 1 张") || tt.HasText("覆盖原文件") || !tt.HasText("图片另存为") || !tt.HasText("复制图片") {
 		t.Fatalf("expected actions for the only valid clipboard image: %q", tt.Texts())
 	}
@@ -486,5 +488,17 @@ func TestMixedClipboardAndFailedFileActions(t *testing.T) {
 	}
 	if st := tt.StaticEffects(); len(st) > 0 {
 		t.Errorf("static effects: %v", st)
+	}
+}
+
+func waitForText(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !tt.HasText(label) {
+		if time.Now().After(deadline) {
+			t.Fatalf("waiting for %q: %q", label, tt.Texts())
+		}
+		time.Sleep(time.Millisecond)
+		tt.Frame()
 	}
 }

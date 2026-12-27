@@ -156,6 +156,7 @@ make release                        # 默认 Beta；稳定版改用 make release
 
 ### 图片压缩内置二进制（`internal/feature/imgcompress`）
 
+- **异步批处理**：先按输入顺序创建占位行，再后台读文件、压缩和生成缩略图。取 runtime.NumCPU() 与 runtime.GOMAXPROCS(0) 的较小值，乘 2/3 向下取整，限制在 1–5；同一插件的追加批次和重入共用信号量。通过 ui.Context.Post 按原下标回填。清空、视图卸载、隐藏窗口或重新进入时取消上下文，停止外部命令，丢弃迟到结果。
 - **引擎选型**：PNG 使用 `pngquant 3.0.3`（`--quality=65-95 --speed 3 --strip`，保留透明通道），JPEG 使用纯 Go 读取 EXIF 方向矫正后调用 `Mozilla mozjpeg 4.1.5 (cjpeg -quality 82 -optimize -progressive)`；压缩后未变小自动保留原图。
 - **打包方式**：`internal/feature/imgcompress/tools/darwin-arm64/` 通过 `go:embed` 内置自包含的 `pngquant`、`cjpeg` 及运行库（`libjpeg.62.dylib`、`libpng16.16.dylib`、`liblcms2.2.dylib`），运行期释放至临时缓存目录通过 `exec.Command` 调用，主程序仍保持零 cgo。
 - **跨平台降级**：非 `darwin/arm64` 环境回退查找系统 `PATH` 中的 `pngquant`/`cjpeg`，缺失时跳过实际压缩测试但核心逻辑测试保持运行。

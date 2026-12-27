@@ -2,6 +2,7 @@ package imgcompressfeature
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -24,20 +25,20 @@ const (
 
 // BatchItem represents one image in the automatic lossless compression batch.
 type BatchItem struct {
-	ID         string
-	Name       string
-	SourcePath string // empty for clipboard-only images
-	Format     string
-	Ext        string
-	Width      int
-	Height     int
-	OrigBytes  int
-	OutBytes   int
-	Status     ItemStatus
+	ID          string
+	Name        string
+	SourcePath  string // empty for clipboard-only images
+	Format      string
+	Ext         string
+	Width       int
+	Height      int
+	OrigBytes   int
+	OutBytes    int
+	Status      ItemStatus
 	Overwritten bool
-	ErrMsg     string
-	OutputData []byte
-	Thumb      *ui.Bitmap
+	ErrMsg      string
+	OutputData  []byte
+	Thumb       *ui.Bitmap
 }
 
 // SavedBytes returns bytes saved for this item (>= 0).
@@ -72,6 +73,8 @@ type Options struct {
 
 // Feature provides automatic zero-config lossless PNG/JPEG compression and contextual image recognition.
 type Feature struct {
+	pool          compressor
+	cancel        context.CancelFunc
 	copyImage     func(pngData []byte) error
 	pickFiles     func(done func(paths []string, err error))
 	saveFile      func(defaultName string, data []byte, done func(savedPath string, err error))
@@ -97,6 +100,7 @@ func New(
 // NewWithOptions creates the built-in image compressor plugin with full file/directory dialog callbacks.
 func NewWithOptions(opts Options) *Feature {
 	return &Feature{
+		pool:          defaultCompressor(),
 		copyImage:     opts.CopyImage,
 		pickFiles:     opts.PickFiles,
 		saveFile:      opts.SaveFile,
@@ -168,60 +172,47 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 
 // CompressAttachment runs automatic lossless compression on one image attachment.
 func CompressAttachment(id string, att feature.ImageAttachment) BatchItem {
-	name := strings.TrimSpace(att.Name)
-	if name == "" {
-		if att.SourcePath != "" {
-			name = filepath.Base(att.SourcePath)
-		} else {
-			name = "剪贴板图片.png"
+	return compressAttachment(context.Background(), id, att)
+}
+
+func compressAttachment(ctx context.Context, id string, att feature.ImageAttachment) BatchItem {
+	item := loadingItem(id, att)
+	if att.Data == nil && att.SourcePath != "" {
+		raw, err := os.ReadFile(att.SourcePath)
+		if err != nil {
+			item.Status = StatusFailed
+			item.ErrMsg = "读取文件失败"
+			return item
 		}
+		att.Data = raw
+		item.OrigBytes = len(raw)
 	}
-	res, err := OptimizeImage(att.Data)
+	if ctx.Err() != nil {
+		return item
+	}
+	res, err := optimizeImage(ctx, att.Data)
 	if err != nil {
-		return BatchItem{
-			ID:         id,
-			Name:       name,
-			SourcePath: att.SourcePath,
-			OrigBytes:  len(att.Data),
-			Status:     StatusFailed,
-			ErrMsg:     err.Error(),
+		item.Status = StatusFailed
+		item.ErrMsg = err.Error()
+		return item
+	}
+	item.Format, item.Ext = res.Format, res.Ext
+	item.Width, item.Height = res.Width, res.Height
+	item.OutBytes, item.Status, item.OutputData = res.OutBytes, res.Status, res.Data
+	if ctx.Err() == nil {
+		item.Thumb, _ = ui.DecodeBitmapScaled(res.Data, 144)
+		if item.Status == StatusCompressed && item.SourcePath != "" {
+			if info, err := os.Stat(item.SourcePath); err != nil || !info.Mode().IsRegular() {
+				item.SourcePath = ""
+			}
 		}
 	}
-	bm, _ := ui.DecodeBitmapScaled(res.Data, 144)
-	return BatchItem{
-		ID:         id,
-		Name:       name,
-		SourcePath: att.SourcePath,
-		Format:     res.Format,
-		Ext:        res.Ext,
-		Width:      res.Width,
-		Height:     res.Height,
-		OrigBytes:  res.OrigBytes,
-		OutBytes:   res.OutBytes,
-		Status:     res.Status,
-		OutputData: res.Data,
-		Thumb:      bm,
-	}
+	return item
 }
 
 // CompressFilePath reads path from disk and runs automatic lossless compression.
 func CompressFilePath(id, path string) BatchItem {
-	name := filepath.Base(path)
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return BatchItem{
-			ID:         id,
-			Name:       name,
-			SourcePath: path,
-			Status:     StatusFailed,
-			ErrMsg:     "读取文件失败",
-		}
-	}
-	return CompressAttachment(id, feature.ImageAttachment{
-		Data:       raw,
-		Name:       name,
-		SourcePath: path,
-	})
+	return CompressAttachment(id, feature.ImageAttachment{SourcePath: path})
 }
 
 // ToClipboardPNG converts encoded image bytes into PNG bytes suitable for mygo.Clipboard.WriteImage.

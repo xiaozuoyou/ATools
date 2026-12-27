@@ -24,6 +24,7 @@ const toolExecTimeout = 20 * time.Second
 type ItemStatus string
 
 const (
+	StatusLoading    ItemStatus = "loading"
 	StatusCompressed ItemStatus = "compressed"
 	StatusUnchanged  ItemStatus = "unchanged"
 	StatusFailed     ItemStatus = "failed"
@@ -71,6 +72,10 @@ func (r OptimizeResult) SavedBytes() int {
 //
 // If the optimized output is not strictly smaller than raw, raw is preserved untouched with StatusUnchanged.
 func OptimizeImage(raw []byte) (OptimizeResult, error) {
+	return optimizeImage(context.Background(), raw)
+}
+
+func optimizeImage(parent context.Context, raw []byte) (OptimizeResult, error) {
 	if len(raw) == 0 {
 		return OptimizeResult{Status: StatusFailed}, errors.New("图片内容为空")
 	}
@@ -99,7 +104,7 @@ func OptimizeImage(raw []byte) (OptimizeResult, error) {
 		return base, nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), toolExecTimeout)
+	ctx, cancel := context.WithTimeout(parent, toolExecTimeout)
 	defer cancel()
 
 	switch format {
@@ -151,6 +156,7 @@ func OptimizeImage(raw []byte) (OptimizeResult, error) {
 // Exit codes 98 (larger than input) and 99 (below min quality floor) are treated as graceful "no change".
 func runPNGQuant(ctx context.Context, binPath string, raw []byte) ([]byte, bool, error) {
 	cmd := exec.CommandContext(ctx, binPath, "--quality=65-95", "--speed", "3", "--strip", "--force", "-")
+	cmd.Env = append(os.Environ(), "RAYON_NUM_THREADS=1", "OMP_NUM_THREADS=1")
 	cmd.Stdin = bytes.NewReader(raw)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

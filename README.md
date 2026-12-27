@@ -103,6 +103,8 @@ ATools 以 **Go** 编写全部业务逻辑，通过 [MyGo](https://github.com/eg
 
 图片调整尺寸使用纯 Go [imaging](https://pkg.go.dev/github.com/disintegration/imaging) 的 Lanczos 重采样，无需安装外部工具。锁定比例时以最后修改的宽或高为准，每张图片分别保持原比例；输入框显示首张尺寸，列表按像素面积估算文件大小。PNG 保留透明度，JPEG 缩放时校正方向并以质量 95 编码，缩放后不保留原始元数据。GIF 和动态 PNG 仅导出首帧 PNG，不覆盖动图。另存副本自动避开同名文件。
 
+图片压缩先按导入顺序显示列表，再在后台逐张处理。根据可用 CPU 核数自动同时处理 1–5 张，单核和双核串行。已完成的图片可立即复制或另存，整批完成后显示节省空间，并可二次确认覆盖有源文件的压缩结果。清空、退出工具或隐藏面板会取消未完成的任务。
+
 图片压缩内置 [pngquant](https://pngquant.org/) 3.0.3 与 [Mozilla mozjpeg](https://github.com/mozilla/mozjpeg) 4.1.5（macOS arm64），翻译基于 Google 翻译接口；各组件版本与许可证详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 从源码构建

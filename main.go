@@ -62,6 +62,7 @@ type atoolsApp struct {
 	coord       *clipboard.Coordinator
 	registry    *feature.Registry
 	launcher    *launcherfeature.Feature
+	compressor  *imgcompressfeature.Feature
 	panel       *appview.Panel
 	win         *mygo.Window
 	tray        *mygo.Tray
@@ -190,14 +191,15 @@ func (a *atoolsApp) ready() {
 		a.launcher = launcherfeature.New(a.openPath, func() { a.postMain(func() { a.panel.Refresh() }) })
 		a.registry.Register(a.launcher)
 	}
-	a.registry.Register(imgcompressfeature.NewWithOptions(imgcompressfeature.Options{
+	a.compressor = imgcompressfeature.NewWithOptions(imgcompressfeature.Options{
 		CopyImage: a.copyImage,
 		PickFiles: a.imagePicker("png", "jpg", "jpeg", "gif"),
 		SaveFile: func(name string, data []byte, done func(string, error)) {
 			a.saveImage("另存为压缩后的图片", name, data, done)
 		},
 		PickDirectory: a.pickSaveDirectory,
-	}))
+	})
+	a.registry.Register(a.compressor)
 	a.registry.Register(imgconvertfeature.New(imgconvertfeature.Options{
 		CopyImage: a.copyImage,
 		PickFiles: a.imagePicker("png", "jpg", "jpeg", "gif", "webp", "heic", "heif"),
@@ -800,6 +802,9 @@ func (a *atoolsApp) centerWindowOn(w *mygo.Window, d mygo.Display, ww, wh int) {
 }
 
 func (a *atoolsApp) hide() {
+	if a.compressor != nil {
+		a.compressor.CancelBatch()
+	}
 	if a.win != nil && !a.win.IsDestroyed() {
 		a.win.Hide()
 	}

@@ -80,9 +80,7 @@ func TestHomeMultiImageDropToVisuallyLosslessCompressorAndOverwrite(t *testing.T
 
 	hasPNGQuant, hasCJPEG := imgcompressfeature.ToolsAvailable()
 	if hasPNGQuant && hasCJPEG {
-		if !tt.HasText("已优化 2 张") {
-			t.Fatalf("expected both images optimized via pngquant/mozjpeg: %q", tt.Texts())
-		}
+		waitText(t, tt, "已优化 2 张")
 		// Click 覆盖原文件 -> confirmation bar appears -> confirm -> both files shrunk on disk.
 		if err := tt.Click("覆盖原文件"); err != nil {
 			t.Fatal(err)

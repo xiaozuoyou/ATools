@@ -1,6 +1,7 @@
 package imgcompressfeature
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -125,46 +126,55 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		return fmt.Sprintf("img-%d", seq)
 	}
 
-	var initItems []BatchItem
-	if host.InitialInput != nil {
-		for _, att := range host.InitialInput.Attachments() {
-			initItems = append(initItems, CompressAttachment(nextID(), att))
-		}
-	}
-
-	itemsSig := ui.NewSignalFunc(initItems, batchItemsEqual)
+	f.CancelBatch()
+	ctx, cancel := context.WithCancel(context.Background())
+	f.cancel = cancel
+	itemsSig := ui.NewSignalFunc([]BatchItem(nil), batchItemsEqual)
 	confirmOverwrite := ui.NewSignal(false)
 	statusMsg := ui.NewSignal("")
 	copiedID := ui.NewSignal("")
 
-	var (
-		cleaned         bool
-		cancelCopyTimer func()
-	)
+	var cancelCopyTimer func()
 	ui.OnCleanup(func() {
-		cleaned = true
+		cancel()
 		if cancelCopyTimer != nil {
 			cancelCopyTimer()
 		}
 	})
 
-	appendPaths := func(paths []string) {
-		var added []BatchItem
-		for _, p := range paths {
-			if !IsSupportedImagePath(p) {
-				continue
-			}
-			added = append(added, CompressFilePath(nextID(), p))
+	enqueue := func(inputs []feature.ImageAttachment) {
+		if len(inputs) == 0 {
+			return
 		}
-		if len(added) == 0 {
+		rows := make([]BatchItem, len(inputs))
+		for index, input := range inputs {
+			rows[index] = loadingItem(nextID(), input)
+		}
+		current := itemsSig.Peek()
+		offset := len(current)
+		itemsSig.Set(append(slices.Clone(current), rows...))
+		confirmOverwrite.Set(false)
+		statusMsg.Set("")
+		f.pool.submit(ctx, rows, inputs, c.Post, func(index int, result BatchItem) {
+			updated := slices.Clone(itemsSig.Peek())
+			updated[offset+index] = result
+			itemsSig.Set(updated)
+		})
+	}
+	enqueue(host.InitialInput.Attachments())
+
+	appendPaths := func(paths []string) {
+		var inputs []feature.ImageAttachment
+		for _, path := range paths {
+			if IsSupportedImagePath(path) {
+				inputs = append(inputs, feature.ImageAttachment{SourcePath: path})
+			}
+		}
+		if len(inputs) == 0 {
 			statusMsg.Set("未找到支持的图片文件（PNG / JPEG / GIF）")
 			return
 		}
-		itemsSig.Update(func(cur []BatchItem) []BatchItem {
-			return append(slices.Clone(cur), added...)
-		})
-		confirmOverwrite.Set(false)
-		statusMsg.Set("")
+		enqueue(inputs)
 	}
 
 	pasteFromClipboard := func() {
@@ -182,15 +192,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			}
 		}
 		if pngBytes, err := data.Read(transfer.PNG); err == nil && len(pngBytes) > 0 {
-			item := CompressAttachment(nextID(), feature.ImageAttachment{
-				Data: pngBytes,
-				Name: "剪贴板图片.png",
-			})
-			itemsSig.Update(func(cur []BatchItem) []BatchItem {
-				return append(slices.Clone(cur), item)
-			})
-			confirmOverwrite.Set(false)
-			statusMsg.Set("")
+			enqueue([]feature.ImageAttachment{{Data: pngBytes}})
 			return
 		}
 		statusMsg.Set("剪贴板中未检测到图片")
@@ -201,8 +203,9 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			statusMsg.Set("当前环境不支持文件选择对话框")
 			return
 		}
+		batch := ctx
 		f.pickFiles(func(paths []string, err error) {
-			if cleaned {
+			if batch.Err() != nil {
 				return
 			}
 			if err != nil {
@@ -217,7 +220,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	hasOutput := func(it BatchItem) bool {
-		return it.Status != StatusFailed && len(it.OutputData) > 0
+		return (it.Status == StatusCompressed || it.Status == StatusUnchanged) && len(it.OutputData) > 0
 	}
 	canOverwrite := func(it BatchItem) bool {
 		return hasOutput(it) && it.Status == StatusCompressed && !it.Overwritten && it.SourcePath != ""
@@ -268,6 +271,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	saveAs := func() {
+		batch := ctx
 		confirmOverwrite.Set(false)
 		valid := validItems(itemsSig.Peek())
 		if len(valid) == 0 {
@@ -282,7 +286,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			defaultName := SuggestOutputName(it.Name, it.Ext)
 			dataCopy := slices.Clone(it.OutputData)
 			f.saveFile(defaultName, dataCopy, func(savedPath string, err error) {
-				if cleaned {
+				if batch.Err() != nil {
 					return
 				}
 				if err != nil {
@@ -303,7 +307,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 		snapshot := slices.Clone(valid)
 		f.pickDirectory(func(dir string, err error) {
-			if cleaned {
+			if batch.Err() != nil {
 				return
 			}
 			if err != nil {
@@ -338,27 +342,35 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			cancelCopyTimer()
 		}
 		cancelCopyTimer = c.After(1500*time.Millisecond, func() {
-			if !cleaned {
+			if ctx.Err() == nil {
 				copiedID.Set("")
 			}
 		})
 	}
 
 	clearAll := func() {
+		cancel()
+		ctx, cancel = context.WithCancel(context.Background())
+		f.cancel = cancel
+		copiedID.Set("")
 		itemsSig.Set(nil)
 		confirmOverwrite.Set(false)
 		statusMsg.Set("")
 	}
 
 	type batchSummary struct {
-		status, savings     string
-		valid, overwritable int
+		status, savings              string
+		valid, overwritable, pending int
 	}
 	summary := ui.NewMemo(func() batchSummary {
 		items := itemsSig.Get()
 		var result batchSummary
 		var origTotal, outTotal, optimized int
 		for _, it := range items {
+			if it.Status == StatusLoading {
+				result.pending++
+				continue
+			}
 			if !hasOutput(it) {
 				continue
 			}
@@ -371,6 +383,10 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			if it.Status == StatusCompressed {
 				optimized++
 			}
+		}
+		if result.pending > 0 {
+			result.status = fmt.Sprintf("压缩中 %d/%d", len(items)-result.pending, len(items))
+			return result
 		}
 		result.status = fmt.Sprintf("已优化 %d 张", optimized)
 		if optimized == 0 {
@@ -475,7 +491,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 								ui.Show(func() bool { return summary.Get().valid == 1 }, func() {
 									copyButton(validItems(itemsSig.Peek())[0], "复制图片", "复制图片")
 								})
-								ui.Show(func() bool { return summary.Get().overwritable > 0 }, func() {
+								ui.Show(func() bool { return summary.Get().pending == 0 && summary.Get().overwritable > 0 }, func() {
 									ui.Button("覆盖原文件").
 										Label("覆盖原文件").
 										Style(theme.ButtonDangerCompactStyle).
@@ -506,6 +522,9 @@ func renderBatchRow(it BatchItem) {
 	})
 	ui.Column().Style(icItemBodyStyle).Children(func() {
 		ui.Text(it.Name).Style(icItemNameStyle)
+		if it.Status == StatusLoading {
+			return
+		}
 		if it.Status == StatusFailed {
 			ui.Text(it.ErrMsg).Style(icItemErrStyle)
 			return
@@ -513,10 +532,14 @@ func renderBatchRow(it BatchItem) {
 		meta := fmt.Sprintf("%d×%d", it.Width, it.Height)
 		if it.Overwritten {
 			meta += " · 已覆盖"
+		} else if it.Status == StatusCompressed {
+			meta += " · 已压缩"
 		}
 		ui.Text(meta).Style(icItemMetaStyle)
 	})
 	switch it.Status {
+	case StatusLoading:
+		ui.Text("压缩中…").Style(icResultStyle, s.TextColor(theme.TextSecondary))
 	case StatusCompressed:
 		ui.Text(FormatByteSize(it.OrigBytes) + " → " + FormatByteSize(it.OutBytes)).Style(icSizeStyle)
 		ui.Text(FormatSavedPercent(it.OrigBytes, it.OutBytes)).Style(icResultStyle)
