@@ -160,6 +160,6 @@ jobs:
           else
             echo "Creating release $TAG_NAME..."
             gh release create "$TAG_NAME" "$DMG_FILE" "$ZIP_FILE" "$CHECKSUMS_FILE" \
-              --title "ATools ${TAG_NAME}" \
-              --verify-tag --generate-notes
+              --title "ATools ${TAG_NAME} Beta" \
+              --prerelease --verify-tag --generate-notes
           fi
