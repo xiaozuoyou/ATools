@@ -17,6 +17,7 @@ import (
 	"atools/internal/feature"
 	clipboardfeature "atools/internal/feature/clipboard"
 	imgcompressfeature "atools/internal/feature/imgcompress"
+	imgresizefeature "atools/internal/feature/imgresize"
 	randomfeature "atools/internal/feature/random"
 	timestampfeature "atools/internal/feature/timestamp"
 	urlencodefeature "atools/internal/feature/urlencode"
@@ -535,9 +536,25 @@ func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
 	if !ok || headerIcon.W != headerIconSize || headerIcon.H != headerIconSize {
 		t.Fatalf("header tool icon = %+v (ok=%v), want %.0fx%.0f", headerIcon, ok, headerIconSize, headerIconSize)
 	}
-	// Right side of compact top header remains a draggable blank area.
-	if !tt.DragRegionAt(ui.Point{X: PanelWidth - 24, Y: headerIcon.Y + headerIcon.H/2}) {
-		t.Fatal("expected blank area right of compact tool pill to be draggable")
+	// Custom view headers use the same full-width pill as standard tools.
+	pillBox, ok := tt.Find("顶部输入栏")
+	if !ok {
+		t.Fatal("missing header pill")
+	}
+	inputBox, ok := tt.Find("万能搜索框")
+	if !ok {
+		t.Fatal("missing header search input")
+	}
+	closeBox, ok := tt.Find("返回首页")
+	if !ok {
+		t.Fatal("missing header close button")
+	}
+	wantRight := float32(PanelWidth - theme.Space4XL)
+	if pillBox.X+pillBox.W < wantRight-2 || pillBox.W < 500 {
+		t.Fatalf("expected full-width header pill, got %+v, want right ~%.1f", pillBox, wantRight)
+	}
+	if inputBox.X+inputBox.W < closeBox.X-20 || inputBox.W < 300 {
+		t.Fatalf("expected search input to fill row before close button, got %+v (close %+v)", inputBox, closeBox)
 	}
 	if err := tt.Click("复制结果"); err != nil {
 		t.Fatalf("copy random password: %v", err)
@@ -1000,5 +1017,45 @@ func TestHomeGridResizeNavigation(t *testing.T) {
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestToolHeaderPillAlwaysFullWidth(t *testing.T) {
+	reg := feature.NewRegistry()
+	reg.Register(randomfeature.New(func(string) error { return nil }))
+	reg.Register(timestampfeature.New(nil))
+	reg.Register(urlencodefeature.New(nil))
+	reg.Register(imgresizefeature.New(imgcompressfeature.Options{}))
+	ids := []string{"random", "timestamp", "urlencode", "imgresize"}
+	panel := NewPanel(Options{Registry: reg, InitialEnabled: ids})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	defer tt.Close()
+
+	var wantW float32
+	for _, id := range ids {
+		panel.OpenFeature(id)
+		tt.Frame()
+		pill, ok := tt.Find("顶部输入栏")
+		if !ok {
+			t.Fatalf("%s: missing header pill", id)
+		}
+		input, ok := tt.Find("万能搜索框")
+		if !ok {
+			t.Fatalf("%s: missing header input", id)
+		}
+		if pill.W < float32(PanelWidth-theme.Space4XL*2)-1 {
+			t.Fatalf("%s: header pill not full width: %+v", id, pill)
+		}
+		if wantW == 0 {
+			wantW = pill.W
+		} else if pill.W != wantW {
+			t.Fatalf("%s: pill width %.1f differs from other tools %.1f", id, pill.W, wantW)
+		}
+		if input.W < pill.W/2 {
+			t.Fatalf("%s: inner input too narrow: input=%.1f pill=%.1f", id, input.W, pill.W)
+		}
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
 	}
 }

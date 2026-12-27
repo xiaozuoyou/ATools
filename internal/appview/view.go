@@ -347,17 +347,6 @@ var (
 		s.BorderWidth(1),
 		s.BorderColor(theme.BorderSubtle),
 	)
-	headerPillCompact = s.Of(
-		s.Direction(s.Horizontal),
-		s.Align(s.Center),
-		s.Width(380),
-		s.Gap(theme.SpaceSM),
-		s.Padding(theme.SpaceXS, theme.SpaceSM, theme.SpaceXS, theme.SpaceXS),
-		s.Radius(theme.RadiusXL),
-		s.Background(theme.BgSurfaceSubtle),
-		s.BorderWidth(1),
-		s.BorderColor(theme.BorderSubtle),
-	)
 	headerToolMetaStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
@@ -805,9 +794,6 @@ func (p *Panel) View() {
 					Style(s.Dynamic(func() s.Attr {
 						if p.activeFeature.Get() == "" {
 							return headerBarHomeStyle
-						}
-						if p.isCustomView() {
-							return headerPillCompact
 						}
 						return headerPillFull
 					})).
