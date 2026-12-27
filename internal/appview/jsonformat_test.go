@@ -71,7 +71,7 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 		}
 	}
 
-	// 3. Click node JSON.icons.16 -> updates path bar and copies path.
+	// 3. Click node JSON.icons.16 -> updates path bar and copies path, key, and value.
 	if err := tt.Click("JSON.icons.16"); err != nil {
 		t.Fatalf("click node JSON.icons.16: %v", err)
 	}
@@ -86,8 +86,22 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 	if len(copied) != 1 || copied[0] != "JSON.icons.16" {
 		t.Fatalf("copied path = %v, want [JSON.icons.16]", copied)
 	}
+	if err := tt.Click("复制 Key"); err != nil {
+		t.Fatalf("click 复制 Key: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 2 || copied[1] != "16" {
+		t.Fatalf("copied key = %v, want [16]", copied)
+	}
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 3 || copied[2] != "icon16.png" {
+		t.Fatalf("copied value = %v, want [icon16.png]", copied)
+	}
 
-	// 4. Fold JSON.icons via arrow -> hides children and displays "{…} 2 keys"; unfold restores.
+	// 4. Fold JSON.icons via arrow -> hides children and displays "{…} 2 keys"; also brings JSON.tags[0] into view.
 	if err := tt.Click("折叠 JSON.icons"); err != nil {
 		t.Fatalf("click 折叠 JSON.icons: %v", err)
 	}
@@ -99,6 +113,27 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 	if strings.Contains(foldedTexts, `"icon16.png"`) {
 		t.Fatalf("expected icon16.png to be hidden while JSON.icons is collapsed; got:\n%s", foldedTexts)
 	}
+
+	// 4a. Click array element JSON.tags[0] -> 复制 Key is disabled, 复制 Value copies element.
+	if err := tt.Click("JSON.tags[0]"); err != nil {
+		t.Fatalf("click node JSON.tags[0]: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("复制 Key"); err != nil {
+		t.Fatalf("click disabled 复制 Key on array element: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 3 {
+		t.Fatalf("disabled 复制 Key on array element must not copy; copied=%v", copied)
+	}
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value on array element: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 4 || copied[3] != "ui" {
+		t.Fatalf("copied array element value = %v, want [ui]", copied)
+	}
+
 	if err := tt.Click("展开 JSON.icons"); err != nil {
 		t.Fatalf("click 展开 JSON.icons: %v", err)
 	}
@@ -132,7 +167,7 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 		t.Fatalf("click 复制格式化结果 (pretty): %v", err)
 	}
 	tt.Frame()
-	if len(copied) != 2 || !strings.Contains(copied[1], "\n  \"icons\": {") {
+	if len(copied) != 5 || !strings.Contains(copied[4], "\n  \"icons\": {") {
 		t.Fatalf("copied pretty = %v", copied)
 	}
 
@@ -144,8 +179,8 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 		t.Fatalf("click 复制格式化结果 (compact): %v", err)
 	}
 	tt.Frame()
-	if len(copied) != 3 || copied[2] != sampleJSON {
-		t.Fatalf("copied compact = %q, want %q", copied[2], sampleJSON)
+	if len(copied) != 6 || copied[5] != sampleJSON {
+		t.Fatalf("copied compact = %q, want %q", copied[5], sampleJSON)
 	}
 
 	// 6. Responsive layout check across min/default/large panel sizes (no overlap or clipping).
@@ -159,10 +194,17 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 		left, leftOK := tt.Find("JSON 输入")
 		right, rightOK := tt.Find("JSON 树形区域")
 		pathBar, pathOK := tt.Find("节点路径")
-		if !leftOK || !rightOK || !pathOK || left.X+left.W >= right.X || right.X+right.W > size.Width ||
+		btnPath, btnPathOK := tt.Find("复制路径")
+		btnKey, btnKeyOK := tt.Find("复制 Key")
+		btnVal, btnValOK := tt.Find("复制 Value")
+		if !leftOK || !rightOK || !pathOK || !btnPathOK || !btnKeyOK || !btnValOK ||
+			left.X+left.W >= right.X || right.X+right.W > size.Width ||
 			left.Y != right.Y || left.Y+left.H > size.Height || pathBar.Y+pathBar.H > size.Height ||
-			right.Y+right.H >= pathBar.Y || left.W < 180 || right.W < 260 || left.H < 180 || right.H < 140 {
-			t.Fatalf("panel %v layout invalid: left=%+v right=%+v path=%+v", size, left, right, pathBar)
+			right.Y+right.H >= pathBar.Y || left.W < 180 || right.W < 260 || left.H < 180 || right.H < 140 ||
+			pathBar.X+pathBar.W >= btnPath.X || btnPath.X+btnPath.W >= btnKey.X ||
+			btnKey.X+btnKey.W >= btnVal.X || btnVal.X+btnVal.W > right.X+right.W+0.5 {
+			t.Fatalf("panel %v layout invalid: left=%+v right=%+v path=%+v btnPath=%+v btnKey=%+v btnVal=%+v",
+				size, left, right, pathBar, btnPath, btnKey, btnVal)
 		}
 	}
 

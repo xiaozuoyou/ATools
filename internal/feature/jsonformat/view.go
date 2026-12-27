@@ -214,7 +214,13 @@ var (
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.SpaceBetween),
-		s.Gap(theme.SpaceMD),
+		s.Gap(theme.SpaceSM),
+	)
+	jfPathBtnGroupStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(theme.SpaceXS),
+		s.NoShrink(true),
 	)
 	jfPathValueBoxStyle = s.Of(
 		s.Width(0),
@@ -341,6 +347,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		initErrSnip   string
 		initSelID     = -1
 		initSelPath   string
+		initSelHasKey bool
 		initPending   bool
 	)
 	if initialText != "" {
@@ -357,6 +364,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				initRows = out.rows
 				initSelID = out.doc.Root.ID
 				initSelPath = out.doc.Root.Path
+				initSelHasKey = out.doc.Root.IsObjEntry
 			}
 		} else {
 			initPending = true
@@ -371,9 +379,10 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	parsing := ui.NewSignal(initPending)
 	selectedID := ui.NewSignal(initSelID)
 	selectedPath := ui.NewSignal(initSelPath)
+	selectedHasKey := ui.NewSignal(initSelHasKey)
 	copyCompact := ui.NewSignal(false)
 	copiedResult := ui.NewSignal(false)
-	copiedPath := ui.NewSignal(false)
+	copiedNodeTag := ui.NewSignal("")
 
 	collapsed := initCollapsed
 
@@ -381,7 +390,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	var (
 		cancelDebounce   func()
 		cancelCopyResult func()
-		cancelCopyPath   func()
+		cancelCopyNode   func()
 		cancelInitTimer  func()
 	)
 
@@ -393,8 +402,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if cancelCopyResult != nil {
 			cancelCopyResult()
 		}
-		if cancelCopyPath != nil {
-			cancelCopyPath()
+		if cancelCopyNode != nil {
+			cancelCopyNode()
 		}
 		if cancelInitTimer != nil {
 			cancelInitTimer()
@@ -404,12 +413,18 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	applyParseOutput := func(out parseOutput) {
 		parsing.Set(false)
 		copiedResult.Set(false)
+		copiedNodeTag.Set("")
+		if cancelCopyNode != nil {
+			cancelCopyNode()
+			cancelCopyNode = nil
+		}
 		if out.err != nil {
 			docSig.Set(nil)
 			collapsed = nil
 			visibleRows.Set(nil)
 			selectedID.Set(-1)
 			selectedPath.Set("")
+			selectedHasKey.Set(false)
 			parseErrMsg.Set(out.err.Error())
 			parseErrSnippet.Set(out.err.Snippet)
 			return
@@ -423,6 +438,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			visibleRows.Set(nil)
 			selectedID.Set(-1)
 			selectedPath.Set("")
+			selectedHasKey.Set(false)
 			parseErrMsg.Set(out.rawErr.Error())
 			parseErrSnippet.Set("")
 			return
@@ -435,6 +451,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			visibleRows.Set(nil)
 			selectedID.Set(-1)
 			selectedPath.Set("")
+			selectedHasKey.Set(false)
 			return
 		}
 		docSig.Set(out.doc)
@@ -442,6 +459,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		visibleRows.Set(out.rows)
 		selectedID.Set(out.doc.Root.ID)
 		selectedPath.Set(out.doc.Root.Path)
+		selectedHasKey.Set(out.doc.Root.IsObjEntry)
 	}
 
 	triggerParse := func(text string) {
@@ -503,13 +521,16 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if !found && len(rows) > 0 {
 			selectedID.Set(rows[0].NodeID)
 			selectedPath.Set(rows[0].Path)
+			selectedHasKey.Set(rows[0].IsObjEntry)
+			copiedNodeTag.Set("")
 		}
 	}
 
 	selectNode := func(row TreeRow) {
 		selectedID.Set(row.NodeID)
 		selectedPath.Set(row.Path)
-		copiedPath.Set(false)
+		selectedHasKey.Set(row.IsObjEntry)
+		copiedNodeTag.Set("")
 	}
 
 	toggleNode := func(row TreeRow) {
@@ -612,23 +633,51 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		})
 	}
 
+	copyNodeText := func(tag, text string) {
+		if f.copyText != nil {
+			_ = f.copyText(text)
+		}
+		copiedNodeTag.Set(tag)
+		if cancelCopyNode != nil {
+			cancelCopyNode()
+		}
+		cancelCopyNode = c.After(1500*time.Millisecond, func() {
+			if !runner.Closed() {
+				copiedNodeTag.Set("")
+			}
+		})
+	}
+
 	copySelectedPath := func() {
 		p := selectedPath.Peek()
 		if p == "" {
 			return
 		}
-		if f.copyText != nil {
-			_ = f.copyText(p)
+		copyNodeText("path", p)
+	}
+
+	copySelectedKey := func() {
+		doc := docSig.Peek()
+		if doc == nil {
+			return
 		}
-		copiedPath.Set(true)
-		if cancelCopyPath != nil {
-			cancelCopyPath()
+		key, ok := NodeKey(doc.NodeByID(selectedID.Peek()))
+		if !ok {
+			return
 		}
-		cancelCopyPath = c.After(1500*time.Millisecond, func() {
-			if !runner.Closed() {
-				copiedPath.Set(false)
-			}
-		})
+		copyNodeText("key", key)
+	}
+
+	copySelectedValue := func() {
+		doc := docSig.Peek()
+		if doc == nil {
+			return
+		}
+		val, ok := FormatNodeValue(doc.NodeByID(selectedID.Peek()))
+		if !ok {
+			return
+		}
+		copyNodeText("value", val)
 	}
 
 	clearAll := func() {
@@ -637,15 +686,23 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			cancelDebounce()
 			cancelDebounce = nil
 		}
+		if cancelCopyResult != nil {
+			cancelCopyResult()
+			cancelCopyResult = nil
+		}
+		if cancelCopyNode != nil {
+			cancelCopyNode()
+			cancelCopyNode = nil
+		}
 		lastRaw = ""
 		copyCompact.Set(false)
 		copiedResult.Set(false)
-		copiedPath.Set(false)
+		copiedNodeTag.Set("")
 		rawText.Set("")
 		applyParseOutput(parseOutput{})
 	}
 
-	// Keep selectedPath synchronized when list selection changes via keyboard or click.
+	// Keep selectedPath and selectedHasKey synchronized when list selection changes via keyboard or click.
 	lastSelID := initSelID
 	ui.Watch(selectedID.Get, func(next, _ int) {
 		if next == lastSelID {
@@ -655,7 +712,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		for _, row := range visibleRows.Peek() {
 			if row.NodeID == next {
 				selectedPath.Set(row.Path)
-				copiedPath.Set(false)
+				selectedHasKey.Set(row.IsObjEntry)
+				copiedNodeTag.Set("")
 				return
 			}
 		}
@@ -880,16 +938,38 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 							ui.Text("路径").Style(jfPathLabelStyle)
 							ui.Text(selectedPath).Label("节点路径").Style(jfPathTextStyle)
 						})
-						ui.Button(func() string {
-							if copiedPath.Get() {
-								return "已复制"
-							}
-							return "复制路径"
-						}).
-							Label("复制路径").
-							Disabled(func() bool { return selectedPath.Get() == "" }).
-							Style(theme.ButtonSecondaryCompactStyle).
-							OnClick(copySelectedPath)
+						ui.Row().Style(jfPathBtnGroupStyle).Children(func() {
+							ui.Button(func() string {
+								if copiedNodeTag.Get() == "path" {
+									return "已复制"
+								}
+								return "复制路径"
+							}).
+								Label("复制路径").
+								Disabled(func() bool { return selectedPath.Get() == "" }).
+								Style(theme.ButtonSecondaryCompactStyle).
+								OnClick(copySelectedPath)
+							ui.Button(func() string {
+								if copiedNodeTag.Get() == "key" {
+									return "已复制"
+								}
+								return "复制 Key"
+							}).
+								Label("复制 Key").
+								Disabled(func() bool { return !selectedHasKey.Get() }).
+								Style(theme.ButtonSecondaryCompactStyle).
+								OnClick(copySelectedKey)
+							ui.Button(func() string {
+								if copiedNodeTag.Get() == "value" {
+									return "已复制"
+								}
+								return "复制 Value"
+							}).
+								Label("复制 Value").
+								Disabled(func() bool { return selectedPath.Get() == "" }).
+								Style(theme.ButtonSecondaryCompactStyle).
+								OnClick(copySelectedValue)
+						})
 					})
 				})
 			})

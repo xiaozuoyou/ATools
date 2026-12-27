@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
 )
@@ -347,5 +350,220 @@ func TestContextMatcherAndPluginEnablement(t *testing.T) {
 				t.Fatalf("keyword %q must not match jsonformat when disabled", kw)
 			}
 		}
+	}
+}
+
+func TestNodeKeyAndFormatNodeValueRules(t *testing.T) {
+	raw := `{
+		"z": 9007199254740993,
+		"pi": 3.1400,
+		"text": "line1\n\"quoted\" & <tag>",
+		"emptyStr": "",
+		"": null,
+		"flag": true,
+		"emptyObj": {},
+		"emptyArr": [],
+		"nested": {"b": 1, "a": ["x", false, {"k": "v"}]}
+	}`
+
+	doc, err := Parse(context.Background(), raw)
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+
+	byPath := map[string]*Node{}
+	for _, n := range doc.Nodes {
+		byPath[n.Path] = n
+		if got := doc.NodeByID(n.ID); got != n {
+			t.Fatalf("NodeByID(%d) mismatch", n.ID)
+		}
+	}
+	if doc.NodeByID(-1) != nil || doc.NodeByID(len(doc.Nodes)+10) != nil {
+		t.Fatal("NodeByID out-of-range must return nil")
+	}
+
+	// Fallback lookup without Nodes slice.
+	noIndexDoc := &Document{Root: doc.Root}
+	if got := noIndexDoc.NodeByID(byPath["JSON.nested.a[2].k"].ID); got == nil || got.RawValue != "v" {
+		t.Fatalf("fallback NodeByID failed: %+v", got)
+	}
+
+	// Root & array elements have no key.
+	if k, ok := NodeKey(doc.Root); ok || k != "" {
+		t.Fatalf("root NodeKey = (%q, %v), want ('', false)", k, ok)
+	}
+	if k, ok := NodeKey(byPath["JSON.nested.a[0]"]); ok || k != "" {
+		t.Fatalf("array element NodeKey = (%q, %v), want ('', false)", k, ok)
+	}
+
+	// Object entries return raw unquoted keys (including empty string key).
+	if k, ok := NodeKey(byPath["JSON.text"]); !ok || k != "text" {
+		t.Fatalf("NodeKey(text) = (%q, %v)", k, ok)
+	}
+	if k, ok := NodeKey(byPath[`JSON[""]`]); !ok || k != "" {
+		t.Fatalf("NodeKey(empty key) = (%q, %v), want ('', true)", k, ok)
+	}
+
+	// Scalar values: unquoted unescaped string, exact number lexemes, bool, null.
+	scalarCases := []struct {
+		path string
+		want string
+	}{
+		{"JSON.z", "9007199254740993"},
+		{"JSON.pi", "3.1400"},
+		{"JSON.text", "line1\n\"quoted\" & <tag>"},
+		{"JSON.emptyStr", ""},
+		{`JSON[""]`, "null"},
+		{"JSON.flag", "true"},
+		{"JSON.emptyObj", "{}"},
+		{"JSON.emptyArr", "[]"},
+		{"JSON.nested.a[0]", "x"},
+		{"JSON.nested.a[1]", "false"},
+	}
+	for _, tc := range scalarCases {
+		got, ok := FormatNodeValue(byPath[tc.path])
+		if !ok || got != tc.want {
+			t.Errorf("FormatNodeValue(%s) = (%q, %v), want (%q, true)", tc.path, got, ok, tc.want)
+		}
+	}
+
+	// Object container value: 2-space pretty JSON preserving key order, number lexemes, and no HTML escaping.
+	wantNested := "{\n  \"b\": 1,\n  \"a\": [\n    \"x\",\n    false,\n    {\n      \"k\": \"v\"\n    }\n  ]\n}"
+	if got, ok := FormatNodeValue(byPath["JSON.nested"]); !ok || got != wantNested {
+		t.Fatalf("FormatNodeValue(nested) =\n%s\nwant:\n%s", got, wantNested)
+	}
+}
+
+func TestViewCopyKeyValueFeedbackAndArrayElemDisabled(t *testing.T) {
+	var copied []string
+	f := New(func(s string) error {
+		copied = append(copied, s)
+		return nil
+	})
+	longStr := strings.Repeat("a", 200)
+	initial := fmt.Sprintf(`{"user":{"name":"Alice & Bob","age":42,"ok":true,"nil":null,"long":%q,"empty":"","":1},"tags":["go","ui"]}`, longStr)
+
+	tt := ui.NewTester(func() {
+		f.RenderView(feature.ViewHost{
+			InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: initial},
+		})
+	}, 680, 520)
+	defer tt.Close()
+
+	// Root is selected initially: 复制 Key is disabled, 复制 Value copies whole formatted root.
+	if err := tt.Click("复制 Key"); err != nil {
+		t.Fatalf("click disabled 复制 Key on root: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 0 {
+		t.Fatalf("disabled 复制 Key on root must not invoke copyText; got %v", copied)
+	}
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value on root: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 1 || !strings.HasPrefix(copied[0], "{\n  \"user\": {") {
+		t.Fatalf("copied root value = %v", copied)
+	}
+	if !tt.HasText("已复制") {
+		t.Fatalf("expected 已复制 feedback after 复制 Value: %q", tt.Texts())
+	}
+
+	// Switching selected node clears previous 已复制 feedback immediately.
+	if err := tt.Click("JSON.user.name"); err != nil {
+		t.Fatalf("click JSON.user.name: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("已复制") {
+		t.Fatalf("switching node must clear active 已复制 feedback: %q", tt.Texts())
+	}
+
+	// Copy Key & Value on object string entry, and verify 1500ms reset.
+	if err := tt.Click("复制 Key"); err != nil {
+		t.Fatalf("click 复制 Key: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 2 || copied[1] != "name" {
+		t.Fatalf("copied key = %v, want 'name'", copied)
+	}
+	if !tt.HasText("已复制") {
+		t.Fatalf("expected 已复制 after 复制 Key: %q", tt.Texts())
+	}
+	tt.Advance(1600 * time.Millisecond)
+	if tt.HasText("已复制") {
+		t.Fatalf("expected 已复制 to reset after 1500ms: %q", tt.Texts())
+	}
+
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 3 || copied[2] != "Alice & Bob" {
+		t.Fatalf("copied string value = %v, want 'Alice & Bob'", copied)
+	}
+
+	// Long string (>160 runes truncated in row preview) still copies full text.
+	if err := tt.Click("JSON.user.long"); err != nil {
+		t.Fatalf("click JSON.user.long: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value on long string: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 4 || copied[3] != longStr {
+		t.Fatalf("copied long string len=%d, want %d", len(copied[3]), len(longStr))
+	}
+
+	// Empty key and empty string value both work when IsObjEntry is true.
+	if err := tt.Click("JSON.user.empty"); err != nil {
+		t.Fatalf("click JSON.user.empty: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value on empty string: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 5 || copied[4] != "" {
+		t.Fatalf("copied empty string = %q, want ''", copied)
+	}
+	if err := tt.Click(`JSON.user[""]`); err != nil {
+		t.Fatalf("click empty key node: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("复制 Key"); err != nil {
+		t.Fatalf("click 复制 Key on empty key: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != 6 || copied[5] != "" {
+		t.Fatalf("copied empty key = %q, want ''", copied)
+	}
+
+	// Array element: 复制 Key is disabled, 复制 Value & 复制路径 remain active.
+	if err := tt.Click("JSON.tags[1]"); err != nil {
+		t.Fatalf("click JSON.tags[1]: %v", err)
+	}
+	tt.Frame()
+	before := len(copied)
+	if err := tt.Click("复制 Key"); err != nil {
+		t.Fatalf("click disabled 复制 Key on array element: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != before {
+		t.Fatalf("disabled 复制 Key on array element must not copy; got %v", copied[before:])
+	}
+	if err := tt.Click("复制 Value"); err != nil {
+		t.Fatalf("click 复制 Value on array element: %v", err)
+	}
+	tt.Frame()
+	if len(copied) != before+1 || copied[before] != "ui" {
+		t.Fatalf("copied array element value = %v, want 'ui'", copied[before:])
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("tt untracked reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("tt static effects: %v", st)
 	}
 }

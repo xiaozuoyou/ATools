@@ -46,8 +46,128 @@ type Node struct {
 // Document holds a parsed JSON tree and aggregate statistics.
 type Document struct {
 	Root       *Node
+	Nodes      []*Node
 	TotalNodes int
 	MaxDepth   int
+}
+
+// NodeByID returns the node with the given ID, or nil if not found.
+func (d *Document) NodeByID(id int) *Node {
+	if d == nil || id < 0 {
+		return nil
+	}
+	if id < len(d.Nodes) {
+		if n := d.Nodes[id]; n != nil && n.ID == id {
+			return n
+		}
+	}
+	return findNodeByID(d.Root, id)
+}
+
+func findNodeByID(n *Node, id int) *Node {
+	if n == nil {
+		return nil
+	}
+	if n.ID == id {
+		return n
+	}
+	for _, ch := range n.Children {
+		if found := findNodeByID(ch, id); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+// NodeKey returns the raw unquoted key of an object entry node.
+// Array elements and the document root have no key and return ("", false).
+func NodeKey(n *Node) (string, bool) {
+	if n == nil || !n.IsObjEntry {
+		return "", false
+	}
+	return n.Key, true
+}
+
+// FormatNodeValue formats a node's copyable value:
+//   - string: raw unquoted, unescaped text
+//   - number/bool/null: exact JSON literal
+//   - object/array: 2-space indented JSON preserving key order and number precision
+func FormatNodeValue(n *Node) (string, bool) {
+	if n == nil {
+		return "", false
+	}
+	switch n.Kind {
+	case KindString, KindNumber, KindBool, KindNull:
+		return n.RawValue, true
+	case KindObject, KindArray:
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		writeFormattedNode(&buf, enc, n, 0)
+		return buf.String(), true
+	default:
+		return "", false
+	}
+}
+
+func writeFormattedNode(buf *bytes.Buffer, enc *json.Encoder, n *Node, depth int) {
+	switch n.Kind {
+	case KindString:
+		writeJSONString(buf, enc, n.RawValue)
+	case KindNumber, KindBool, KindNull:
+		buf.WriteString(n.RawValue)
+	case KindObject:
+		if len(n.Children) == 0 {
+			buf.WriteString("{}")
+			return
+		}
+		buf.WriteString("{\n")
+		for i, ch := range n.Children {
+			if i > 0 {
+				buf.WriteString(",\n")
+			}
+			writeJSONIndent(buf, depth+1)
+			writeJSONString(buf, enc, ch.Key)
+			buf.WriteString(": ")
+			writeFormattedNode(buf, enc, ch, depth+1)
+		}
+		buf.WriteByte('\n')
+		writeJSONIndent(buf, depth)
+		buf.WriteByte('}')
+	case KindArray:
+		if len(n.Children) == 0 {
+			buf.WriteString("[]")
+			return
+		}
+		buf.WriteString("[\n")
+		for i, ch := range n.Children {
+			if i > 0 {
+				buf.WriteString(",\n")
+			}
+			writeJSONIndent(buf, depth+1)
+			writeFormattedNode(buf, enc, ch, depth+1)
+		}
+		buf.WriteByte('\n')
+		writeJSONIndent(buf, depth)
+		buf.WriteByte(']')
+	}
+}
+
+func writeJSONString(buf *bytes.Buffer, enc *json.Encoder, s string) {
+	if err := enc.Encode(s); err != nil {
+		buf.WriteString(strconv.Quote(s))
+		return
+	}
+	b := buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		buf.Truncate(len(b) - 1)
+	}
+}
+
+func writeJSONIndent(buf *bytes.Buffer, depth int) {
+	for range depth {
+		buf.WriteString("  ")
+	}
 }
 
 // ParseError reports a JSON syntax failure with 1-based line and column coordinates.
@@ -108,6 +228,7 @@ func Parse(ctx context.Context, raw string) (*Document, error) {
 
 	return &Document{
 		Root:       root,
+		Nodes:      p.nodes,
 		TotalNodes: p.nextID,
 		MaxDepth:   p.maxDepth,
 	}, nil
@@ -145,6 +266,7 @@ type streamParser struct {
 	ctx      context.Context
 	src      string
 	dec      *json.Decoder
+	nodes    []*Node
 	nextID   int
 	maxDepth int
 	ops      int
@@ -189,6 +311,7 @@ func (p *streamParser) parseValue(depth int, path, key string, index int, isObjE
 		Depth:      depth,
 		Path:       path,
 	}
+	p.nodes = append(p.nodes, node)
 
 	switch v := tok.(type) {
 	case json.Delim:
