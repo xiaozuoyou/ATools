@@ -99,6 +99,10 @@ func TestWindowCloseHidesAndDoubleCtrlReopensWithoutQuitting(t *testing.T) {
 		t.Fatal("expected panel to become visible on first double-Ctrl")
 	}
 	origWin := app.win
+	if !origWin.IsResizable() {
+		t.Fatal("panel should allow edge resizing")
+	}
+	origWin.SetSize(960, 620)
 
 	// Closing the window (e.g. close button / Cmd+W / Window.Close) must hide and reuse it, NOT destroy or quit.
 	app.win.SetPosition(120, 140)
@@ -118,6 +122,9 @@ func TestWindowCloseHidesAndDoubleCtrlReopensWithoutQuitting(t *testing.T) {
 	runOnMain(func() {})
 	if app.win != origWin || !app.win.IsVisible() {
 		t.Fatalf("expected same window to reappear on double-Ctrl (same=%v visible=%v)", app.win == origWin, app.win.IsVisible())
+	}
+	if width, height := app.win.Size(); width != 960 || height != 620 {
+		t.Fatalf("reopened size = %dx%d, want 960x620", width, height)
 	}
 	if x, y := app.win.Position(); x != 120 || y != 140 {
 		t.Fatalf("reopened position = (%d, %d), want preserved (120, 140)", x, y)

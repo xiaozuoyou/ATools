@@ -273,17 +273,18 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 	}
 
 	w := mygo.NewWindow(mygo.WindowOptions{
-		Title:         appName,
-		Panel:         true,
-		Hidden:        true,
-		Frameless:     true,
-		Transparent:   true,
-		Vibrancy:      mygo.VibrancyGlass,
-		CornerRadius:  theme.RadiusWindow,
-		Width:         appview.PanelWidth,
-		Height:        appview.PanelHeight,
-		DisableResize: true,
-		Content:       ui.View(a.panel.View),
+		Title:        appName,
+		Panel:        true,
+		Hidden:       true,
+		Frameless:    true,
+		Transparent:  true,
+		Vibrancy:     mygo.VibrancyGlass,
+		CornerRadius: theme.RadiusWindow,
+		Width:        appview.PanelWidth,
+		Height:       appview.PanelHeight,
+		MinWidth:     appview.PanelMinWidth,
+		MinHeight:    appview.PanelMinHeight,
+		Content:      ui.View(a.panel.View),
 	})
 
 	w.OnClose(func(e *mygo.CloseEvent) {
@@ -780,6 +781,11 @@ func (a *atoolsApp) show() {
 	w := a.ensureWindow()
 	d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint())
 	ww, wh := w.Size()
+	if ww > d.WorkArea.Width || wh > d.WorkArea.Height {
+		ww = max(appview.PanelMinWidth, min(ww, d.WorkArea.Width))
+		wh = max(appview.PanelMinHeight, min(wh, d.WorkArea.Height))
+		w.SetSize(ww, wh)
+	}
 	if !a.positioned {
 		a.centerWindowOn(w, d, ww, wh)
 	} else {

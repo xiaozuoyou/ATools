@@ -24,10 +24,11 @@ import (
 )
 
 const (
-	PanelWidth  = 680
-	PanelHeight = 460
+	PanelMinWidth  = 680
+	PanelMinHeight = 400
+	PanelWidth     = PanelMinWidth
+	PanelHeight    = 460
 
-	homeCols       = 7
 	tileWidth      = theme.TileWidth
 	tileIconSize   = theme.IconSizeTile
 	headerIconSize = theme.IconSizeHeader
@@ -381,7 +382,7 @@ var (
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
-	// Home tool-navigation grid styles (compact uTools proportions: 42pt icon, 7 tiles/row)
+	// Home tool-navigation grid styles (compact uTools proportions: 42pt icon, 7 tiles at default width)
 	homeSectionStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.Space2XL, theme.Space5XL), s.Gap(theme.SpaceLG))
 	sectionTitle     = s.Of(s.FontSize(theme.FontSizeSub), s.FontWeight(s.Medium), s.TextColor(theme.TextMuted), s.Padding(0, theme.SpaceXS))
 	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(theme.Space2XL), s.Width(s.Fill))
@@ -639,6 +640,10 @@ func (p *Panel) View() {
 		return s.Attr{}
 	}))
 
+	var homeGrid ui.Element
+	homeColumns := func() int {
+		return max(1, int((homeGrid.Bounds().W+theme.Space2XL)/(tileWidth+theme.Space2XL)))
+	}
 	ui.Shortcut(0, ui.KeyEscape, p.goBack)
 	ui.Shortcut(ui.Cmd, ui.KeyW, p.hide)
 	ui.Shortcut(0, ui.KeyLeft, func() {
@@ -657,7 +662,7 @@ func (p *Panel) View() {
 		}
 		switch {
 		case p.isHomeGridPeek():
-			p.moveHome(homeCols)
+			p.moveHome(homeColumns())
 		case p.isMarketPeek():
 			p.moveMarket(1)
 		default:
@@ -670,7 +675,7 @@ func (p *Panel) View() {
 		}
 		switch {
 		case p.isHomeGridPeek():
-			p.moveHome(-homeCols)
+			p.moveHome(-homeColumns())
 		case p.isMarketPeek():
 			p.moveMarket(-1)
 		default:
@@ -927,7 +932,7 @@ func (p *Panel) View() {
 			ui.Show(p.isHomeGrid, func() {
 				ui.Column().Style(homeSectionStyle).Children(func() {
 					ui.Text("最近使用").Style(sectionTitle)
-					ui.Row().Style(gridRowStyle).Children(func() {
+					homeGrid = ui.Row().Style(gridRowStyle).Children(func() {
 						ui.For(p.homeTools, func(m feature.Metadata) string { return m.ID }, p.renderToolTile)
 					})
 				})

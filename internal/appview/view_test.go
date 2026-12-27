@@ -927,3 +927,34 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 		t.Errorf("static effects: %v", st)
 	}
 }
+
+func TestHomeGridResizeNavigation(t *testing.T) {
+	reg := feature.NewRegistry()
+	enabled := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+	for _, id := range enabled {
+		reg.Register(layoutStubFeature{meta: feature.Metadata{ID: id, Name: id}})
+	}
+	panel := NewPanel(Options{Registry: reg, InitialEnabled: enabled})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	defer tt.Close()
+	for _, size := range []struct {
+		width, height float32
+		below         string
+	}{{680, 460, "g"}, {860, 600, "i"}, {680, 400, "g"}} {
+		tt.Resize(size.width, size.height)
+		tt.Frame()
+		first, _ := tt.Find("插件市场")
+		below, ok := tt.Find(size.below)
+		if !ok || below.X != first.X || below.Y <= first.Y || below.Y+below.H > size.height {
+			t.Fatalf("width %v: first=%v below=%v", size.width, first, below)
+		}
+		tt.Key(0, ui.KeyDown)
+		if got := panel.homeChosen.Peek(); got != size.below {
+			t.Fatalf("width %v: Down selected %q, want %q", size.width, got, size.below)
+		}
+		tt.Key(0, ui.KeyUp)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}
