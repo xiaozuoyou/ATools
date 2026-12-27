@@ -6,10 +6,11 @@
 
 **轻量级桌面效率启动器 · 纯 Go 原生 UI 构建的 uTools 替代品**
 
-[![CI](https://github.com/xiaozuoyou/ATools/actions/workflows/ci.yml/badge.svg)](https://github.com/xiaozuoyou/ATools/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27.3-00ADD8?logo=go&logoColor=white)
-![Platform](https://img.shields.io/badge/macOS-Platform-183656?logo=apple&logoColor=white)
-![Version](https://img.shields.io/badge/CalVer-v26.1227.1-6366F1)
+![MyGo](https://img.shields.io/badge/MyGo-Native%20UI-111827)
+![Platform](https://img.shields.io/badge/macOS-Native-000000?logo=apple&logoColor=white)
+![pngquant](https://img.shields.io/badge/pngquant-3.0.3-10B981)
+![mozjpeg](https://img.shields.io/badge/mozjpeg-4.1.5-F59E0B)
 
 [核心特性](#核心特性) · [内置工具](#内置工具) · [技术栈](#技术栈与开源技术) · [安装与使用](#安装与快速使用) · [源码构建](#从源码构建) · [开发文档](AGENTS.md)
 
