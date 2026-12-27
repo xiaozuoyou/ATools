@@ -406,13 +406,13 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 		saved := origTotal - outTotal
 		if saved > 0 {
-			return fmt.Sprintf("共 %d 张 · 已无损压缩 %d 张 · 节省 %s (%s)",
+			return fmt.Sprintf("共 %d 张 · 已优化 %d 张 · 节省 %s (%s)",
 				len(items), compressedCnt, FormatByteSize(saved), FormatSavedPercent(origTotal, outTotal))
 		}
 		if failedCnt > 0 {
 			return fmt.Sprintf("共 %d 张 · 失败 %d 张", len(items), failedCnt)
 		}
-		return fmt.Sprintf("共 %d 张 · 均已最优（无需压缩）", len(items))
+		return fmt.Sprintf("共 %d 张 · 无需压缩（已保留原图）", len(items))
 	})
 
 	ui.Column().
@@ -423,7 +423,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		Children(func() {
 			ui.Show(func() bool { return len(itemsSig.Get()) == 0 }, func() {
 				ui.Column().Style(icEmptyCardStyle).Children(func() {
-					ui.Text("拖入图片、粘贴图片或选择文件（自动无损压缩）").Style(icEmptyTitleStyle)
+					ui.Text("拖入图片、粘贴图片或选择文件（自动视觉无损压缩）").Style(icEmptyTitleStyle)
 					ui.Row().Style(icEmptyBtnRow).Children(func() {
 						ui.PrimaryButton("选择文件…").
 							Label("选择图片文件").
@@ -467,7 +467,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						ui.Row().Style(icConfirmBarStyle).Children(func() {
 							ui.Text(func() string {
 								n := overwritableCount(itemsSig.Get())
-								return fmt.Sprintf("确认覆盖 %d 个原文件？原文件将被无损压缩版本替换", n)
+								return fmt.Sprintf("确认覆盖 %d 个原文件？原文件将被视觉无损压缩版本替换", n)
 							}).Label("覆盖确认提示").Style(icConfirmTextStyle)
 							ui.Row().Style(icHeaderActionsStyle).Children(func() {
 								ui.Button("取消").

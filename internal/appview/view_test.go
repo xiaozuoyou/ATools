@@ -766,7 +766,7 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 	if !tt.HasText("剪贴板图片.png · 64×32") {
 		t.Fatalf("expected attached image chip after paste: %q", tt.Texts())
 	}
-	if tt.HasText("无损压缩") {
+	if tt.HasText("视觉无损压缩") {
 		t.Fatalf("disabled imgcompress must not appear in image suggestions: %q", tt.Texts())
 	}
 	// Clearing the image via Backspace restores home grid.
@@ -825,7 +825,7 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, pngBytes))))
 	tt.Command("paste")
 	tt.Frame()
-	if !tt.HasText("剪贴板图片.png · 64×32") || !tt.HasText("图片压缩") || !tt.HasText("无损压缩") {
+	if !tt.HasText("剪贴板图片.png · 64×32") || !tt.HasText("图片压缩") || !tt.HasText("视觉无损压缩") {
 		t.Fatalf("expected image chip and 图片压缩 suggestion: %q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEnter)

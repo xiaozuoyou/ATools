@@ -426,7 +426,7 @@ func (a *atoolsApp) pickImageFiles(done func([]string, error)) {
 		defer a.dialogOpen.Store(false)
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:   parent,
-			Title:    "选择要无损压缩的图片",
+			Title:    "选择要压缩的图片",
 			Multiple: true,
 			Filters: []mygo.FileFilter{
 				{Name: "图片文件", Extensions: []string{"png", "jpg", "jpeg", "gif"}},

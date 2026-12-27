@@ -113,10 +113,10 @@ func (f *Feature) Meta() feature.Metadata {
 	return feature.Metadata{
 		ID:          FeatureID,
 		Name:        "图片压缩",
-		Description: "自动无损压缩 PNG / JPEG（支持多图批量、覆盖原文件或另存为）",
+		Description: "视觉无损压缩 PNG / JPEG（内置 pngquant + mozjpeg，支持多图批量）",
 		Version:     version.Current,
-		Keywords:    []string{"图片压缩", "无损压缩", "图片", "压缩", "压图", "image", "img", "compress", "png", "jpg", "jpeg", "tpys"},
-		Placeholder: "拖入或粘贴图片自动无损压缩",
+		Keywords:    []string{"图片压缩", "视觉无损", "压缩", "压图", "图片", "tinypng", "pngquant", "mozjpeg", "image", "img", "compress", "png", "jpg", "jpeg", "tpys"},
+		Placeholder: "拖入或粘贴图片自动视觉无损压缩",
 		IconSVG:     imageCompressIconSVG,
 		Color:       accentColor,
 	}
@@ -164,7 +164,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 		Kind:      feature.ResultEnter,
 		Title:     "图片压缩",
 		Subtitle:  sub,
-		Meta:      "无损压缩",
+		Meta:      "视觉无损压缩",
 		IconSVG:   imageCompressIconSVG,
 		IconColor: accentColor,
 		Score:     160,
@@ -182,7 +182,7 @@ func CompressAttachment(id string, att feature.ImageAttachment) BatchItem {
 			name = "剪贴板图片.png"
 		}
 	}
-	res, err := OptimizeLossless(att.Data)
+	res, err := OptimizeImage(att.Data)
 	if err != nil {
 		return BatchItem{
 			ID:         id,
