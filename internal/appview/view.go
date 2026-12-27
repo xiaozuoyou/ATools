@@ -1686,7 +1686,9 @@ func (p *Panel) goBack() {
 }
 
 func (p *Panel) exitFeature() {
-	p.consumeWake = nil
+	// 后退退出等同于点 × 关闭：用户退回说明这次读取的剪贴板内容用不上，
+	// 消费掉避免下次唤醒重复识别；真要用可重新复制或用粘贴键粘进来。
+	p.consumeClipboard()
 	p.activeFeature.Set("")
 	p.activeTab.Set("")
 	p.enteredPayload = nil

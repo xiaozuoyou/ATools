@@ -283,13 +283,24 @@ func TestWakePreviewLayoutAndDismiss(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if hidden || consumed || !tt.HasText("插件市场") {
-		t.Fatal("Esc should return home without consuming the suggestion", tt.Texts())
+	if hidden || !consumed || !tt.HasText("插件市场") {
+		t.Fatal("Esc back-out should return home and consume the suggestion", tt.Texts())
+	}
+	// 后退已消费本次读取，再次唤醒不应重复识别。
+	panel.PrepareShow()
+	tt.Frame()
+	if !panel.isHomeGridPeek() {
+		t.Fatal("suggestion should not return after Esc back-out consumed it")
+	}
+	if hidden {
+		t.Error("PrepareShow should not hide the panel")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if !hidden || consumed {
-		t.Error("home Esc should hide without consuming the suggestion")
+	if !hidden {
+		t.Error("home Esc should hide")
 	}
+	hidden = false
+	consumed = false
 	panel.PrepareShow()
 	tt.Frame()
 	if err := tt.Click("清除剪贴板建议"); err != nil {
