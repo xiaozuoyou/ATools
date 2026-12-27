@@ -29,10 +29,12 @@ ATools bundles the following precompiled third-party command-line tools and shar
 ## imaging (Go library for image resizing)
 - **Version**: v1.6.2
 - **Homepage**: https://github.com/disintegration/imaging
+- **License**: MIT License (Copyright (c) 2012 Grigory Dryapak)
 
-The MIT License (MIT)
-
-Copyright (c) 2012 Grigory Dryapak
+## nativewebp
+- **Version**: v1.3.0
+- **Homepage**: https://github.com/HugoSmits86/nativewebp
+- **License**: MIT License (Copyright (c) 2024 Hugo Smits)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

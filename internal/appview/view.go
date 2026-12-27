@@ -1532,7 +1532,7 @@ func (p *Panel) attachImageFromFiles(files []string) bool {
 	var attachments []feature.ImageAttachment
 	for _, path := range files {
 		switch strings.ToLower(filepath.Ext(path)) {
-		case ".png", ".jpg", ".jpeg", ".gif":
+		case ".png", ".jpg", ".jpeg", ".gif", ".webp":
 		default:
 			continue
 		}

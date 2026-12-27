@@ -31,6 +31,7 @@ import (
 	clipboardfeature "atools/internal/feature/clipboard"
 	cropfeature "atools/internal/feature/crop"
 	imgcompressfeature "atools/internal/feature/imgcompress"
+	imgconvertfeature "atools/internal/feature/imgconvert"
 	imgresizefeature "atools/internal/feature/imgresize"
 	randomfeature "atools/internal/feature/random"
 	settingsfeature "atools/internal/feature/settings"
@@ -195,9 +196,19 @@ func (a *atoolsApp) ready() {
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
 	a.registry.Register(imgcompressfeature.NewWithOptions(imgcompressfeature.Options{
-		CopyImage:     a.copyCompressedImage,
-		PickFiles:     a.pickImageFiles,
-		SaveFile:      a.saveCompressedImage,
+		CopyImage: a.copyImage,
+		PickFiles: a.imagePicker("png", "jpg", "jpeg", "gif"),
+		SaveFile: func(name string, data []byte, done func(string, error)) {
+			a.saveImage("另存为压缩后的图片", name, data, done)
+		},
+		PickDirectory: a.pickSaveDirectory,
+	}))
+	a.registry.Register(imgconvertfeature.New(imgconvertfeature.Options{
+		CopyImage: a.copyImage,
+		PickFiles: a.imagePicker("png", "jpg", "jpeg", "gif", "webp", "heic", "heif"),
+		SaveFile: func(name string, data []byte, done func(string, error)) {
+			a.saveImage("图片另存为", name, data, done)
+		},
 		PickDirectory: a.pickSaveDirectory,
 	}))
 	a.registry.Register(cropfeature.New(cropfeature.Options{
@@ -210,7 +221,7 @@ func (a *atoolsApp) ready() {
 		},
 	}))
 	a.registry.Register(imgresizefeature.New(imgcompressfeature.Options{
-		CopyImage:     a.copyCompressedImage,
+		CopyImage:     a.copyImage,
 		PickFiles:     a.pickImageFiles,
 		PickDirectory: a.pickSaveDirectory,
 	}))
@@ -690,16 +701,12 @@ func (a *atoolsApp) copyToolText(text string) error {
 	return nil
 }
 
-func (a *atoolsApp) copyCompressedImage(pngData []byte) error {
+func (a *atoolsApp) copyImage(pngData []byte) error {
 	if err := a.coord.WriteImageBytes(pngData); err != nil {
-		log.Printf("write compressed image to clipboard: %v", err)
+		log.Printf("write image to clipboard: %v", err)
 		return err
 	}
 	return nil
-}
-
-func (a *atoolsApp) saveCompressedImage(defaultName string, data []byte, done func(string, error)) {
-	a.saveImage("另存为压缩后的图片", defaultName, data, done)
 }
 
 func (a *atoolsApp) saveImage(title, defaultName string, data []byte, done func(string, error)) {
@@ -748,6 +755,27 @@ func (a *atoolsApp) openImages(title string, multiple bool, extensions []string,
 			a.postMain(func() { done(paths, err) })
 		}
 	}()
+}
+
+func (a *atoolsApp) imagePicker(extensions ...string) func(func([]string, error)) {
+	return func(done func([]string, error)) {
+		parent := a.win
+		a.dialogOpen.Store(true)
+		go func() {
+			defer a.dialogOpen.Store(false)
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+				Parent:   parent,
+				Title:    "选择图片",
+				Multiple: true,
+				Filters: []mygo.FileFilter{
+					{Name: "图片文件", Extensions: extensions},
+				},
+			})
+			if done != nil {
+				a.postMain(func() { done(paths, err) })
+			}
+		}()
+	}
 }
 
 func (a *atoolsApp) pickSaveDirectory(done func(string, error)) {

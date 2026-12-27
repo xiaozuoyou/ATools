@@ -442,8 +442,13 @@ func SaveItemsToDir(dir string, items []BatchItem) (int, error) {
 }
 
 func OrientJPEG(src image.Image, raw []byte) image.Image {
-	if orientation := readJPEGExifOrientation(raw); orientation > 1 {
-		return applyExifOrientation(src, orientation)
+	return NormalizeJPEGOrientation(src, raw)
+}
+
+func NormalizeJPEGOrientation(src image.Image, raw []byte) image.Image {
+	orient := readJPEGExifOrientation(raw)
+	if orient >= 2 && orient <= 8 {
+		return applyExifOrientation(src, orient)
 	}
 	return src
 }
