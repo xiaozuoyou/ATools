@@ -92,6 +92,12 @@ func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
 		t.Fatalf("expected error banner without hiding: hidden=%d texts=%v", hiddenCount, tt.Texts())
 	}
 
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if hiddenCount != 0 || tt.HasText("动作错误提示") || !tt.HasText("在文件夹中显示") {
+		t.Fatal("Esc should only dismiss the error", tt.Texts())
+	}
+
 	// Succeeding reveal invokes handler and hides panel.
 	openErr = nil
 	tt.Key(0, ui.KeyEnter)
@@ -262,9 +268,27 @@ func TestWakePreviewLayoutAndDismiss(t *testing.T) {
 	if !tt.DragRegionAt(ui.Point{X: chip.X / 2, Y: chip.Y + chip.H/2}) {
 		t.Error("blank header margin should drag the window")
 	}
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("query")
+	tt.Frame()
+	if tt.HasText("剪贴板上下文") {
+		t.Fatal("search should replace the preview")
+	}
 	tt.Key(0, ui.KeyEscape)
-	if !hidden {
-		t.Error("Esc did not hide panel")
+	tt.Frame()
+	if hidden || consumed || !tt.HasText("在浏览器中打开") {
+		t.Fatal("Esc should clear search and restore the preview", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if hidden || consumed || !tt.HasText("插件市场") {
+		t.Fatal("Esc should return home without consuming the suggestion", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !hidden || consumed {
+		t.Error("home Esc should hide without consuming the suggestion")
 	}
 	panel.PrepareShow()
 	tt.Frame()

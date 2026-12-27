@@ -231,12 +231,42 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 	if requestedPerm != 1 || recheckedPerm != 1 {
 		t.Fatalf("permission callbacks = (%d, %d), want (1, 1)", requestedPerm, recheckedPerm)
 	}
-	panel.SetPermissionNeeded(false)
-	tt.Frame()
-
-	// Escape and Cmd+W hide.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
+	if hidden != 2 || !tt.HasText("插件市场") || !tt.HasText("前往授权") {
+		t.Fatal("Esc should leave the tool before dismissing the permission banner", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if hidden != 2 || tt.HasText("前往授权") || !tt.HasText("Esc 隐藏") {
+		t.Fatal("Esc should dismiss only the permission banner", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if hidden != 3 {
+		t.Fatalf("home Esc: hidden = %d, want 3", hidden)
+	}
+	panel.PrepareShow()
+	tt.Frame()
+	if !tt.HasText("前往授权") {
+		t.Fatal("permission banner should return on wake")
+	}
+	panel.SetPermissionNeeded(false)
+	tt.Frame()
+	if err := tt.Click("插件市场"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("URL")
+	tt.Frame()
+	if tt.HasText("剪贴板") || !tt.HasText("URL 编解码") {
+		t.Fatal("expected filtered market", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if hidden != 3 || !tt.HasText("剪贴板") || !tt.HasText("返回首页") {
+		t.Fatal("Esc should clear the market filter without exiting", tt.Texts())
+	}
 	tt.Key(ui.Cmd, ui.KeyW)
 	tt.Frame()
 	if hidden != 4 {
@@ -758,6 +788,7 @@ func TestDarkThemeSelectionReadability(t *testing.T) {
 }
 
 func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
+	hidden := false
 	var copiedImages [][]byte
 	var savedNames []string
 
@@ -780,6 +811,7 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 	panel := NewPanel(Options{
 		Registry:       reg,
 		InitialEnabled: []string{},
+		OnHide:         func() { hidden = true },
 	})
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 
@@ -881,6 +913,11 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 	tt.Frame()
 	if len(copiedImages) != 1 || len(savedNames) != 1 || savedNames[0] != "剪贴板图片-compressed.png" {
 		t.Fatalf("compressor actions: copied=%d saved=%v", len(copiedImages), savedNames)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if hidden || !tt.HasText("插件市场") || tt.HasText("图片另存为") {
+		t.Fatalf("Esc should return from compressor to home: hidden=%v texts=%v", hidden, tt.Texts())
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

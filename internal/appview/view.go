@@ -74,6 +74,7 @@ type Panel struct {
 	enteredPayload   *feature.InputPayload
 	revision         *ui.Signal[uint64]
 	permissionNeeded *ui.Signal[bool]
+	permissionHidden *ui.Signal[bool]
 	recentIDs        *ui.Signal[[]string]
 	enabledIDs       *ui.Signal[[]string]
 
@@ -135,6 +136,7 @@ func NewPanel(opts Options) *Panel {
 		actionError:         ui.NewSignal(""),
 		revision:            ui.NewSignal[uint64](0),
 		permissionNeeded:    ui.NewSignal(false),
+		permissionHidden:    ui.NewSignal(false),
 		recentIDs:           ui.NewSignalFunc(slices.Clone(opts.InitialRecent), slices.Equal),
 		enabledIDs:          ui.NewSignalFunc(slices.Clone(opts.InitialEnabled), slices.Equal),
 		homeChosen:          ui.NewSignal(""),
@@ -169,6 +171,9 @@ func (p *Panel) SetEnabledPlugins(ids []string) {
 
 // SetPermissionNeeded toggles the macOS Input Monitoring permission guidance banner.
 func (p *Panel) SetPermissionNeeded(needed bool) {
+	if !needed {
+		p.permissionHidden.Set(false)
+	}
 	p.permissionNeeded.Set(needed)
 }
 
@@ -183,6 +188,7 @@ func (p *Panel) SetTriggerHint(hint string) {
 // PrepareShow resets the panel, inspects the latest system clipboard snapshot for
 // smart suggestions (image or recognized text), and focuses the search box.
 func (p *Panel) PrepareShow() {
+	p.permissionHidden.Set(false)
 	p.activeFeature.Set("")
 	p.activeTab.Set("")
 	p.query.Set("")
@@ -633,7 +639,7 @@ func (p *Panel) View() {
 		return s.Attr{}
 	}))
 
-	ui.Shortcut(0, ui.KeyEscape, p.hide)
+	ui.Shortcut(0, ui.KeyEscape, p.goBack)
 	ui.Shortcut(ui.Cmd, ui.KeyW, p.hide)
 	ui.Shortcut(0, ui.KeyLeft, func() {
 		if p.isHomeGridPeek() {
@@ -884,7 +890,7 @@ func (p *Panel) View() {
 		})
 		ui.Divider().Style(theme.DividerStyle)
 
-		ui.Show(func() bool { return p.permissionNeeded.Get() }, func() {
+		ui.Show(p.showPermissionBanner, func() {
 			ui.Row().Style(permBarStyle).Children(func() {
 				ui.Text(func() string {
 					return fmt.Sprintf("未开启「输入监控」权限，%s 暂不可用", p.triggerHint.Get())
@@ -1047,19 +1053,26 @@ func (p *Panel) View() {
 			ui.Text(func() string {
 				switch {
 				case p.isHomeGrid():
+					if p.showPermissionBanner() || p.query.Get() != "" || p.actionError.Get() != "" {
+						return "←→ 选择 · ↵ 进入 · Esc 返回"
+					}
 					return "←→ 选择 · ↵ 进入 · Esc 隐藏"
 				case p.isMarket():
-					return "↑↓ 选择 · ↵ 切换 · Esc 隐藏"
+					return "↑↓ 选择 · ↵ 切换 · Esc 返回"
 				case p.isCustomView():
-					return "点 × 返回 · Esc 隐藏"
+					return "Esc 返回"
 				case len(p.scopedTabs()) > 0:
-					return "Tab 切换分类 · ↑↓ 选择 · ↵ 执行 · Esc 隐藏"
+					return "Tab 切换分类 · ↑↓ 选择 · ↵ 执行 · Esc 返回"
 				default:
-					return "↑↓ 选择 · ↵ 执行 · Esc 隐藏"
+					return "↑↓ 选择 · ↵ 执行 · Esc 返回"
 				}
 			}).Style(hintStyle)
 		})
 	})
+}
+
+func (p *Panel) showPermissionBanner() bool {
+	return p.permissionNeeded.Get() && !p.permissionHidden.Get()
 }
 
 func (p *Panel) hasPreview() bool {
@@ -1613,7 +1626,23 @@ func (p *Panel) recordRecent(featureID string) {
 	}
 }
 
+func (p *Panel) goBack() {
+	switch {
+	case p.actionError.Peek() != "":
+		p.actionError.Set("")
+	case p.query.Peek() != "":
+		p.query.Set("")
+	case p.activeFeature.Peek() != "" || p.attachedImage.Peek() != nil || p.clipContext.Peek() != nil:
+		p.exitFeature()
+	case p.permissionNeeded.Peek() && !p.permissionHidden.Peek():
+		p.permissionHidden.Set(true)
+	default:
+		p.hide()
+	}
+}
+
 func (p *Panel) exitFeature() {
+	p.consumeWake = nil
 	p.activeFeature.Set("")
 	p.activeTab.Set("")
 	p.enteredPayload = nil
