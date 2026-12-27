@@ -132,6 +132,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 - 首页磁贴名称：最多两行（超出以 `…` 截断），固定行高 `15`、名称区固定两行高度 `30`（`TileNameMaxLines` / `TileNameLineHeight` / `TileNameHeight`）；名称区始终占满两行，保证同一行磁贴等高，单行名称与两行名称的首行对齐。磁贴水平内边距 `2`，让 6 字名称保持单行。
 - 剪贴板图片缩略图：`56×36`；顶栏粘贴图片芯片缩略图：`24×24`；图片压缩列表缩略图：`32×32`（`IconSizeRow`）；图片缩放侧边栏宽：`192`（`ResizeSidebarWidth`），网格卡片宽 / 缩略图区高：`148` / `124`（`ResizeCardWidth` / `ResizeThumbSize`）；尺寸数值输入框宽度：`80`（`SizeInputWidth`）
 - 按钮标准高度：列表/表单小按钮 `26`、常规按钮 `28`、底部主操作按钮 `30`
+- 图标按钮尺寸：工具栏紧凑图标按钮 `26×26`（`IconBtnSizeCompact`，内嵌 `14×14` SVG `IconSizeButton`）、行内迷你图标按钮 `22×22`（`IconBtnSizeMini`，内嵌 `13×13` SVG `IconSizeMini`）
 - 分离窗口自定义标题栏：最小高度 `40`（`DetachedTitleBarHeight`）、图标按钮 `28×28`（`TitleBarBtnSize`）、按钮内图标 `14×14`（`TitleBarIconSize`）、紧凑输入胶囊高度 `28`（`TitleBarInputHeight`，宽 `160–300`）、最小拖拽留白 `48`（`TitleBarDragMinWidth`）
 
 ---
@@ -143,6 +144,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | **Primary（主操作）** | `ButtonPrimaryCompactStyle` / `ButtonPrimaryActionStyle` | 添加插件、复制主结果 | `Accent` 实心底 + `TextOnAccent` 白字 + 无边框；禁用时切换 `BgSurfaceSubtle` + `TextDisabled` |
 | **Secondary（次操作）** | `ButtonSecondaryCompactStyle` / `ButtonSecondaryActionStyle` | 暂停/继续、重新生成、填入当前、重新检查 | `BgSurface` 底 + `TextPrimary` + `1px BorderControl`；悬停 `BgHover` |
 | **Danger（移除/破坏性）** | `ButtonDangerCompactStyle` | 插件市场「移除」等撤销操作 | 常态同弱化次按钮（`TextSecondary`），悬停时切换 `BgDangerHover` + `DangerText` + `BorderDangerHover` |
+| **Icon（纯图标操作）** | `IconButtonCompactStyle` / `IconButtonMiniStyle` / `IconButtonDangerCompactStyle` | 复制、展开/折叠全部、搜索、切换面板、清空、朗读等高辨识度高频操作 | 无边框透明底 + `TextSecondary` 线框 SVG（`currentColor` 继承主题色，统一 `16×16` viewBox、`1.4` 线宽）；悬停切 `BgHover` + `TextPrimary`（破坏性操作切 `BgDangerHover` + `DangerText`）；按下 `BgPressed`；激活态叠加 `IconButtonCompactActiveStyle`（`BgSelected` + `TextPrimary` + `1px BorderSelected`）；禁用态保持透明底 + `TextDisabled` + `Opacity(0.42)` 以便与可用图标一眼区分。**必须配 `Label` 与 `Tooltip`**；语义容易混淆或属于主操作的动作保留文字按钮 |
 | **Disabled（禁用态）** | 内置 `s.Disabled(...)` | 结果无效时禁用「复制」 | 保持 `Opacity(1)`，使用 `BgSurfaceSubtle` 底色 + `TextDisabled` 文字 + `BorderSubtle` 边框，清晰传达不可点击 |
 
 插件市场同一行内的「添加」与「移除」按钮必须保持完全一致的高度（`26pt`）、最小宽度（`60pt`）、字号（`12pt`）与圆角（`6pt`）。

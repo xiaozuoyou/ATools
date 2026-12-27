@@ -287,6 +287,10 @@ const (
 	BtnMinWidthList        float32 = 60
 	BtnMinWidthTool        float32 = 64
 	BtnMinWidthAct         float32 = 112
+	IconBtnSizeCompact     float32 = BtnHeightCompact
+	IconBtnSizeMini        float32 = 22
+	IconSizeButton         float32 = 14
+	IconSizeMini           float32 = 13
 	DetachedTitleBarHeight float32 = 40
 	TitleBarBtnSize        float32 = 28
 	TitleBarIconSize       float32 = 14
@@ -541,6 +545,82 @@ var (
 			s.BorderColor(BorderSubtle),
 			s.Opacity(1),
 		),
+	)
+
+	// Icon-only button styles (transparent resting surface, hover/pressed tint, muted disabled state).
+	IconButtonCompactStyle = s.Of(
+		s.Width(IconBtnSizeCompact),
+		s.Height(IconBtnSizeCompact),
+		s.Padding(0),
+		s.Radius(RadiusSM),
+		s.BorderWidth(0),
+		s.NoShrink(true),
+		s.Background(s.Transparent),
+		s.TextColor(TextSecondary),
+		s.Hover(s.Background(BgHover), s.TextColor(TextPrimary)),
+		s.Pressed(s.Background(BgPressed), s.TextColor(TextPrimary)),
+		s.Disabled(
+			s.Background(s.Transparent),
+			s.TextColor(TextDisabled),
+			s.Opacity(0.42),
+		),
+	)
+
+	IconButtonCompactActiveStyle = s.Of(
+		s.Background(BgSelected),
+		s.TextColor(TextPrimary),
+		s.BorderWidth(1),
+		s.BorderColor(BorderSelected),
+		s.Hover(s.Background(BgHoverStrong), s.TextColor(TextPrimary), s.BorderColor(BorderControl)),
+		s.Pressed(s.Background(BgPressed), s.TextColor(TextPrimary)),
+	)
+
+	IconButtonDangerCompactStyle = s.Of(
+		s.Width(IconBtnSizeCompact),
+		s.Height(IconBtnSizeCompact),
+		s.Padding(0),
+		s.Radius(RadiusSM),
+		s.BorderWidth(0),
+		s.NoShrink(true),
+		s.Background(s.Transparent),
+		s.TextColor(TextSecondary),
+		s.Hover(s.Background(BgDangerHover), s.TextColor(DangerText)),
+		s.Pressed(s.Background(BgDangerHover), s.TextColor(Danger)),
+		s.Disabled(
+			s.Background(s.Transparent),
+			s.TextColor(TextDisabled),
+			s.Opacity(0.42),
+		),
+	)
+
+	IconButtonMiniStyle = s.Of(
+		s.Width(IconBtnSizeMini),
+		s.Height(IconBtnSizeMini),
+		s.Padding(0),
+		s.Radius(RadiusSM),
+		s.BorderWidth(0),
+		s.NoShrink(true),
+		s.Background(s.Transparent),
+		s.TextColor(TextSecondary),
+		s.Hover(s.Background(BgHover), s.TextColor(TextPrimary)),
+		s.Pressed(s.Background(BgPressed), s.TextColor(TextPrimary)),
+		s.Disabled(
+			s.Background(s.Transparent),
+			s.TextColor(TextDisabled),
+			s.Opacity(0.42),
+		),
+	)
+
+	IconButtonGlyphStyle = s.Of(
+		s.Width(IconSizeButton),
+		s.Height(IconSizeButton),
+		s.NoShrink(true),
+	)
+
+	IconButtonMiniGlyphStyle = s.Of(
+		s.Width(IconSizeMini),
+		s.Height(IconSizeMini),
+		s.NoShrink(true),
 	)
 
 	ToastStyle = s.Of(

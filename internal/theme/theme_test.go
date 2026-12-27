@@ -84,6 +84,10 @@ func TestPaletteContrastWCAG(t *testing.T) {
 				{"TextToast on BgToast", p.TextToast, p.BgToast, 7.0},
 				{"ToastIconSuccess on BgToast", p.ToastIconSuccess, p.BgToast, 4.5},
 				{"ToastIconError on BgToast", p.ToastIconError, p.BgToast, 4.5},
+
+				// Icon button resting & hover states must stay readable on result fields and hover surfaces.
+				{"TextSecondary on BgResultField", p.TextSecondary, p.BgResultField, 4.5},
+				{"TextPrimary on BgHoverStrong", p.TextPrimary, p.BgHoverStrong, 7.0},
 			}
 
 			for _, ch := range checks {
