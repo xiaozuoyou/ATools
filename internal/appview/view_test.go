@@ -5,9 +5,11 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"runtime"
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -20,6 +22,7 @@ import (
 	urlencodefeature "atools/internal/feature/urlencode"
 	"atools/internal/history"
 	"atools/internal/recent"
+	"atools/internal/theme"
 )
 
 func samplePNG(t *testing.T) []byte {
@@ -513,6 +516,35 @@ func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
 	}
 }
 
+func TestSelectedRowStyles(t *testing.T) {
+	for _, row := range []struct {
+		name            string
+		title, selected style.Attr
+	}{
+		{"market", marketTitleStyle, marketRowSelected},
+		{"results", titleStyle, rowSelected},
+	} {
+		if got := style.Resolve(row.title).TextColor(); got != theme.TextPrimary {
+			t.Errorf("%s title color = %v, want theme.TextPrimary", row.name, got)
+		}
+		if got := style.Resolve(row.selected).Background(); got != theme.BgSelected {
+			t.Errorf("%s selected background = %v, want theme.BgSelected", row.name, got)
+		}
+	}
+}
+
+func checkTitlePixels(t *testing.T, name string, count int) {
+	t.Helper()
+	t.Run(name, func(t *testing.T) {
+		if runtime.GOOS != "darwin" {
+			t.Skip("text pixel checks require macOS; headless mygo may render without system fonts or text libraries")
+		}
+		if count == 0 {
+			t.Fatal("selected row has no readable title pixels")
+		}
+	})
+}
+
 func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
 	dir := t.TempDir()
 	store, err := history.Open(dir, 200)
@@ -573,7 +605,7 @@ func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
 
 	// Verify rendered pixels of the selected market row ("时间戳转换"):
 	// 1) Row interior uses soft neutral selection background (not pure white, not heavy blue Accent).
-	// 2) Title text has dark readable pixels and zero white text pixels inside the padded row.
+	// 2) Title text has dark readable pixels on macOS.
 	// 3) No bright blue focus ring around the row edges.
 	tsBox, ok := tt.Find("时间戳转换")
 	if !ok {
@@ -601,9 +633,7 @@ func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
 			}
 		}
 	}
-	if darkPixels == 0 {
-		t.Fatalf("selected market row title has no dark readable pixels (softBg=%d, pureWhite=%d)", softRowBgPixels, pureWhiteInsideRow)
-	}
+	checkTitlePixels(t, "marketDarkText", darkPixels)
 	if softRowBgPixels == 0 {
 		t.Fatalf("expected soft neutral selection background in selected market row (dark=%d, pureWhite=%d)", darkPixels, pureWhiteInsideRow)
 	}
@@ -619,7 +649,6 @@ func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
 		t.Fatalf("detected unexpected blue border/ring pixels around selected market row: count=%d", saturatedBlueEdge)
 	}
 
-	// Verify scoped search/tool list ("剪贴板") also uses dark readable text on selected row and keeps focus.
 	// Verify scoped search/tool list ("剪贴板") also uses dark readable text on selected row and keeps focus.
 	if err := tt.Click("返回首页"); err != nil {
 		t.Fatal(err)
@@ -646,9 +675,7 @@ func TestSelectionAppearanceKeepFocusAndUniformButtons(t *testing.T) {
 			}
 		}
 	}
-	if darkItemPixels == 0 {
-		t.Fatal("selected clipboard list row title should render with dark readable text")
-	}
+	checkTitlePixels(t, "clipboardDarkText", darkItemPixels)
 
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
@@ -710,11 +737,15 @@ func TestDarkThemeSelectionReadability(t *testing.T) {
 			}
 		}
 	}
-	if lightTextPixels == 0 {
-		t.Fatalf("selected market row title in dark theme has no bright readable text pixels (bgPixels=%d)", darkSelectedBgPixels)
-	}
+	checkTitlePixels(t, "marketLightText", lightTextPixels)
 	if darkSelectedBgPixels == 0 {
 		t.Fatalf("expected soft dark neutral selection background in dark theme (lightText=%d)", lightTextPixels)
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
 	}
 }
 
