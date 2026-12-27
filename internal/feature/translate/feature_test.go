@@ -57,28 +57,27 @@ func (fn roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func TestGoogleClientRequestParsingAndDirections(t *testing.T) {
-	var gotSL, gotTL, gotQ, gotClient, gotDT string
+	const input = "Hello, C++ & Go? #世界=100%"
+	var gotSL, gotTL, gotQ string
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		gotClient = q.Get("client")
-		gotSL = q.Get("sl")
-		gotTL = q.Get("tl")
-		gotDT = q.Get("dt")
-		gotQ = q.Get("q")
-		w.Header().Set("Content-Type", "application/json")
-		// Multi-segment Google Translate JSON array response.
-		_, _ = w.Write([]byte(`[[["你好，","Hello, ",null,null,1],["世界！","world!",null,null,1]],null,"en"]`))
+		if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "clients5.google.com" || r.URL.Path != "/translate_a/t" {
+			t.Errorf("unexpected Google request: %s %s", r.Method, r.URL)
+		}
+		query := r.URL.Query()
+		gotSL, gotTL, gotQ = query.Get("sl"), query.Get("tl"), query.Get("q")
+		if len(query) != 4 || query.Get("client") != "dict-chrome-ex" || gotQ == "" {
+			t.Errorf("unexpected query: %v", query)
+		}
+		if gotSL != "auto" {
+			_, _ = w.Write([]byte(`["ok"]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[["你好，","en"],["世界！","en"]]`))
 	})
-
-	client := NewClient("https://translate.test/single", newTestHTTPClient(handler, 2*time.Second))
-
-	// Auto mode on English text -> sl=auto, tl=zh-CN and multi-segment join.
-	resp, err := client.Translate(context.Background(), "Hello, world!", ModeAuto)
-	if err != nil {
-		t.Fatalf("Translate EN->ZH failed: %v", err)
-	}
-	if gotClient != "gtx" || gotDT != "t" || gotSL != "auto" || gotTL != "zh-CN" || gotQ != "Hello, world!" {
-		t.Fatalf("unexpected query params: client=%q dt=%q sl=%q tl=%q q=%q", gotClient, gotDT, gotSL, gotTL, gotQ)
+	client := NewClient("", newTestHTTPClient(handler, 2*time.Second))
+	resp, err := client.Translate(context.Background(), input, ModeAuto)
+	if err != nil || gotSL != "auto" || gotTL != "zh-CN" || gotQ != input {
+		t.Fatalf("English auto direction: %s/%s, q=%q, err=%v", gotSL, gotTL, gotQ, err)
 	}
 	if resp.Translated != "你好，世界！" || resp.DetectedLang != "en" {
 		t.Fatalf("unexpected response: %+v", resp)
@@ -107,9 +106,23 @@ func TestGoogleClientRequestParsingAndDirections(t *testing.T) {
 	}
 }
 
+func TestParseGoogleResponse(t *testing.T) {
+	for _, test := range []struct{ body, text, lang string }{
+		{`[["你好","en"]]`, "你好", "en"},
+		{`["Hello world"]`, "Hello world", ""},
+		{`[["Hello ","zh-CN"],["world!","zh-CN"]]`, "Hello world!", "zh-CN"},
+		{`[[["你好，","Hello, ",null,null,1],["世界！","world!",null,null,1]],null,"en"]`, "你好，世界！", "en"},
+	} {
+		translated, lang, err := parseGoogleResponse([]byte(test.body))
+		if err != nil || translated != test.text || lang != test.lang {
+			t.Errorf("parse %s: got %q, %q, %v", test.body, translated, lang, err)
+		}
+	}
+}
+
 func TestGoogleClientErrorToleranceAndTimeout(t *testing.T) {
 	// Malformed JSON and empty segments must fail gracefully without panicking.
-	for _, body := range []string{"not-json", "[]", "[null]", `[[[null,"x"]]]`, `{}`} {
+	for _, body := range []string{"not-json", "[]", "[null]", `[[[null,"x"]]]`, `{}`, `[[" ","en"]]`, `[[null,"en"]]`} {
 		if _, _, err := parseGoogleResponse([]byte(body)); err == nil {
 			t.Fatalf("expected parse error for %q", body)
 		}
@@ -119,7 +132,7 @@ func TestGoogleClientErrorToleranceAndTimeout(t *testing.T) {
 	c429 := NewClient("https://translate.test/429", newTestHTTPClient(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}), 2*time.Second))
-	if _, err := c429.Translate(context.Background(), "hello", ModeAuto); err == nil || !strings.Contains(err.Error(), "429") {
+	if _, err := c429.Translate(context.Background(), "hello", ModeAuto); err == nil || !strings.Contains(err.Error(), "429") || !strings.Contains(err.Error(), "请求过于频繁，请稍后重试") {
 		t.Fatalf("expected 429 error, got %v", err)
 	}
 

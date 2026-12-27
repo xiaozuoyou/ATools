@@ -17,7 +17,7 @@ const (
 	ProviderGoogle = "google"
 	ProviderYoudao = "youdao"
 
-	defaultEndpoint = "https://translate.googleapis.com/translate_a/single"
+	defaultEndpoint = "https://clients5.google.com/translate_a/t"
 	defaultTimeout  = 8 * time.Second
 	maxResponseBody = 2 << 20 // 2 MiB safety cap
 )
@@ -174,7 +174,7 @@ func (c *Client) Translate(ctx context.Context, text string, mode DirectionMode)
 	defer resp.Body.Close()
 
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return Response{}, errors.New("Google 翻译请求过于频繁（HTTP 429），请稍后重试")
+		return Response{}, errors.New("Google 翻译请求过于频繁，请稍后重试（HTTP 429）")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return Response{}, fmt.Errorf("Google 翻译接口返回异常状态码 HTTP %d", resp.StatusCode)
@@ -205,17 +205,14 @@ func (c *Client) buildURL(text, sl, tl string) (string, error) {
 		return "", err
 	}
 	q := u.Query()
-	q.Set("client", "gtx")
+	q.Set("client", "dict-chrome-ex")
 	q.Set("sl", sl)
 	q.Set("tl", tl)
-	q.Set("dt", "t")
 	q.Set("q", text)
 	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
 
-// parseGoogleResponse defensively extracts concatenated translated segments and detected source language
-// from Google's translate_a/single nested JSON array format.
 func parseGoogleResponse(body []byte) (translated, detectedLang string, err error) {
 	var root []any
 	if err := json.Unmarshal(body, &root); err != nil {
@@ -225,28 +222,38 @@ func parseGoogleResponse(body []byte) (translated, detectedLang string, err erro
 		return "", "", errors.New("Google 翻译结果为空")
 	}
 
-	segments, ok := root[0].([]any)
-	if !ok {
-		return "", "", errors.New("Google 翻译结果解析失败：缺少译文段落")
+	segments := root
+	legacy := false
+	if first, ok := root[0].([]any); ok && len(first) > 0 {
+		_, legacy = first[0].([]any)
+		if legacy {
+			segments = first
+			if len(root) > 2 {
+				detectedLang, _ = root[2].(string)
+			}
+		}
 	}
 
 	var sb strings.Builder
-	for _, rawSeg := range segments {
-		pair, ok := rawSeg.([]any)
-		if !ok || len(pair) == 0 {
-			continue
-		}
-		if piece, ok := pair[0].(string); ok {
+	for _, segment := range segments {
+		switch value := segment.(type) {
+		case string:
+			sb.WriteString(value)
+		case []any:
+			if len(value) == 0 {
+				continue
+			}
+			piece, ok := value[0].(string)
+			if !ok {
+				continue
+			}
 			sb.WriteString(piece)
+			if !legacy && detectedLang == "" && len(value) > 1 {
+				detectedLang, _ = value[1].(string)
+			}
 		}
 	}
-
-	if len(root) > 2 {
-		if lang, ok := root[2].(string); ok {
-			detectedLang = strings.TrimSpace(lang)
-		}
-	}
-
+	detectedLang = strings.TrimSpace(detectedLang)
 	out := sb.String()
 	if strings.TrimSpace(out) == "" {
 		return "", detectedLang, errors.New("Google 翻译未返回有效译文")

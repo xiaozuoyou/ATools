@@ -44,7 +44,7 @@ func TestParseScutilProxyAndSelection(t *testing.T) {
 	}
 
 	// HTTPS target uses HTTPSProxy with http:// scheme so Go Transport uses HTTP CONNECT.
-	httpsTarget, _ := url.Parse("https://translate.googleapis.com/translate_a/single")
+	httpsTarget, _ := url.Parse(defaultEndpoint)
 	got, err := cfg.ProxyURLFor(httpsTarget)
 	if err != nil || got == nil || got.String() != "http://127.0.0.1:7891" {
 		t.Fatalf("https proxy = %v (err=%v), want http://127.0.0.1:7891", got, err)
@@ -72,7 +72,7 @@ func TestParseScutilProxyAndSelection(t *testing.T) {
 }
 
 func TestSystemProxyFallbackOrderAndIPv6(t *testing.T) {
-	httpsTarget, _ := url.Parse("https://translate.googleapis.com/translate_a/single")
+	httpsTarget, _ := url.Parse(defaultEndpoint)
 
 	// Only HTTP proxy enabled -> HTTPS falls back to HTTP proxy (CONNECT).
 	onlyHTTP := ParseScutilProxy(`
@@ -111,7 +111,7 @@ func TestSystemProxyFallbackOrderAndIPv6(t *testing.T) {
 }
 
 func TestCombinedProxyPrefersEnvAndCachesSystemProxy(t *testing.T) {
-	req, _ := http.NewRequest(http.MethodGet, "https://translate.googleapis.com/translate_a/single", nil)
+	req, _ := http.NewRequest(http.MethodGet, defaultEndpoint, nil)
 	envURL, _ := url.Parse("http://env-proxy.local:8080")
 
 	var sysCalls atomic.Int32
@@ -164,7 +164,7 @@ func TestCombinedProxyPrefersEnvAndCachesSystemProxy(t *testing.T) {
 }
 
 func TestUserAwareProxyPriorityAndHotReload(t *testing.T) {
-	req, _ := http.NewRequest(http.MethodGet, "https://translate.googleapis.com/translate_a/single", nil)
+	req, _ := http.NewRequest(http.MethodGet, defaultEndpoint, nil)
 	envURL, _ := url.Parse("http://env-proxy.local:8080")
 	sysCfg := func() SystemProxyConfig {
 		return SystemProxyConfig{HTTPSEnable: true, HTTPSProxy: "127.0.0.1", HTTPSPort: 7890}
