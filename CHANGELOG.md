@@ -6,9 +6,19 @@
 
 ## [Unreleased]
 
+## [v26.1227.6] - 2026-12-27（正式版）
+
+### 新增
+
+- **二维码插件**：内置独立的二维码生成与识别工具（纯 Go `gozxing`，支持保存/复制图片、识别剪贴板或本地图片）。
+- **文件搜索插件**：基于 macOS Spotlight `mdfind` 的异步文件检索，支持首页联想、打开文件、在文件夹中显示与复制路径。
+- **网址识别增强**：支持未带协议的裸域名（如 `nsh.dev`、`www.example.com`）识别并在浏览器中打开，并与翻译等建议共存。
+
 ### 优化
 
 - **图片压缩**：批量压缩改为后台并发处理（按 CPU 核数自动并发 1–5 张），支持逐项回填进度与结果，清空、退出工具或隐藏面板时自动取消未完成任务。
+- **统一异步调度**：新增 `internal/async` 通用并发/取消/防过期回调工具，并迁移图片压缩、格式转换、调整尺寸、去除背景、翻译等插件。
+- 补强跨平台与 macOS 专属离线测试，修正剪贴板 revision 的 AppKit 加载隐患。
 
 ### 修复
 
@@ -81,7 +91,8 @@
 - 修复关闭窗口时意外退出的问题，加固后台常驻与双击重唤醒体验。
 - 稳定不同字体环境下的首页磁贴布局与建议行展示。
 
-[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.5...HEAD
+[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.6...HEAD
+[v26.1227.6]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.5...v26.1227.6
 [v26.1227.5]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.4...v26.1227.5
 [v26.1227.4]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.3...v26.1227.4
 [v26.1227.3]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.2...v26.1227.3
