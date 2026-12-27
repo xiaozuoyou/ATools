@@ -47,29 +47,6 @@ func TestDoubleCtrlDetectorIgnoresSlowTapsAndCombos(t *testing.T) {
 		}
 	})
 
-	t.Run("ctrl+c twice ignored", func(t *testing.T) {
-		d := NewDoubleCtrlDetector(300 * time.Millisecond)
-		d.OnFlagsChanged(true, false, base)
-		d.OnOtherKey()
-		d.OnFlagsChanged(false, false, base.Add(50*time.Millisecond))
-		d.OnFlagsChanged(true, false, base.Add(150*time.Millisecond))
-		d.OnOtherKey()
-		if d.OnFlagsChanged(false, false, base.Add(200*time.Millisecond)) {
-			t.Fatal("Ctrl+C twice must not trigger")
-		}
-	})
-
-	t.Run("key between taps ignored", func(t *testing.T) {
-		d := NewDoubleCtrlDetector(300 * time.Millisecond)
-		d.OnFlagsChanged(true, false, base)
-		d.OnFlagsChanged(false, false, base.Add(40*time.Millisecond))
-		d.OnOtherKey()
-		d.OnFlagsChanged(true, false, base.Add(120*time.Millisecond))
-		if d.OnFlagsChanged(false, false, base.Add(160*time.Millisecond)) {
-			t.Fatal("Ctrl -> key -> Ctrl must not trigger")
-		}
-	})
-
 	t.Run("other modifier combo ignored", func(t *testing.T) {
 		d := NewDoubleCtrlDetector(300 * time.Millisecond)
 		d.OnFlagsChanged(true, false, base)

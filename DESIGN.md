@@ -28,7 +28,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | `BgSurfaceStrong` | `#DCDCE0` | `#34343A` | 顶栏左侧工具分段标签底色、粘贴图片芯片底色 |
 | `BgResultField` | `#F4F4F6` | `#1F1F22` | 卡片内只读结果展示框（相对卡片略微内凹） |
 | `BgFooter` | `#EDEDF0` | `#1F1F22` | 页脚提示条底色（不透明，仅比画布略深/略浅） |
-| `BgBannerWarn` | `#FDF6E3` | `#2A2413` | 权限引导横幅背景（暖色提示） |
+| `BgBannerWarn` | `#FDF6E3` | `#2A2413` | 警告横幅背景（暖色提示） |
 
 ### 2.2 交互状态色（悬停 / 选中 / 按下 / 危险悬停）
 
@@ -128,7 +128,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 
 | 层级 | Style Token | 适用场景 | 样式要点 |
 | --- | --- | --- | --- |
-| **Primary（主操作）** | `ButtonPrimaryCompactStyle` / `ButtonPrimaryActionStyle` | 添加插件、复制主结果、前往授权 | `Accent` 实心底 + `TextOnAccent` 白字 + 无边框；禁用时切换 `BgSurfaceSubtle` + `TextDisabled` |
+| **Primary（主操作）** | `ButtonPrimaryCompactStyle` / `ButtonPrimaryActionStyle` | 添加插件、复制主结果 | `Accent` 实心底 + `TextOnAccent` 白字 + 无边框；禁用时切换 `BgSurfaceSubtle` + `TextDisabled` |
 | **Secondary（次操作）** | `ButtonSecondaryCompactStyle` / `ButtonSecondaryActionStyle` | 暂停/继续、重新生成、填入当前、重新检查 | `BgSurface` 底 + `TextPrimary` + `1px BorderControl`；悬停 `BgHover` |
 | **Danger（移除/破坏性）** | `ButtonDangerCompactStyle` | 插件市场「移除」等撤销操作 | 常态同弱化次按钮（`TextSecondary`），悬停时切换 `BgDangerHover` + `DangerText` + `BorderDangerHover` |
 | **Disabled（禁用态）** | 内置 `s.Disabled(...)` | 结果无效时禁用「复制」 | 保持 `Opacity(1)`，使用 `BgSurfaceSubtle` 底色 + `TextDisabled` 文字 + `BorderSubtle` 边框，清晰传达不可点击 |
@@ -162,7 +162,7 @@ list.FocusRing(false)
 
 - **顶栏**：首页为极简无边框 `20pt` 搜索框（无多余放大镜）；进入工具后显示浅灰分段圆角胶囊（左侧 `BgSurfaceStrong` 承载 `20×20` 彩色图标 + 工具名，右侧 `/` + `13pt` 输入框 + `24×24` 的 `×` 返回按钮）。
 - **页脚**：顶部 `1px BorderDivider`，`BgFooter` 轻底色，左右均使用 `11pt TextMuted`，快捷键以 ` · ` 分隔，低调但清晰。
-- **权限提示条**：`BgBannerWarn` 轻暖底色 + `12pt TextPrimary` 说明 + 紧凑 `26pt` 按钮组。
+- **警告提示条**：`BgBannerWarn` 轻暖底色 + `12pt TextPrimary` 说明 + 紧凑 `26pt` 按钮组。
 
 ### 6.3 交互反馈与拖拽
 

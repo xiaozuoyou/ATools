@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/permissionflow"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/appview"
@@ -83,20 +81,12 @@ type atoolsApp struct {
 	openPath           func(string) error
 	openURL            func(string) error
 
-	permMu       sync.Mutex
-	permNeeded   bool
-	permWatching bool
-	positioned   bool
-	dialogOpen   atomic.Bool
-	cancelCtx    context.Context
-	cancelFn     context.CancelFunc
+	positioned bool
+	dialogOpen atomic.Bool
 }
 
 func newAToolsApp() *atoolsApp {
-	ctx, cancel := context.WithCancel(context.Background())
 	return &atoolsApp{
-		cancelCtx: ctx,
-		cancelFn:  cancel,
 		newListener: func(interval time.Duration, onToggle func()) doubleCtrlListener {
 			return hotkey.NewListener(interval, onToggle)
 		},
@@ -260,18 +250,16 @@ func (a *atoolsApp) ready() {
 
 	wake := clipboard.NewWakeTracker(dataDir, time.Duration(cfg.ClipboardContextMaxAgeSeconds)*time.Second, time.Now, clipboard.SystemRevision(), store)
 	a.panel = appview.NewPanel(appview.Options{
-		Registry:            a.registry,
-		TriggerHint:         a.currentTriggerLabel(),
-		InitialRecent:       initialRecent,
-		InitialEnabled:      cfg.EnabledList(),
-		InitialAppearance:   cfg.Appearance,
-		OnReadClipboard:     func() *appview.ClipboardSnapshot { return wake.Read(a.readClipboard) },
-		OnRecordRecent:      a.recordRecentFeature,
-		OnSetPluginEnabled:  a.setPluginEnabled,
-		OnHide:              a.hide,
-		OnQuit:              mygo.App.Quit,
-		OnRequestPermission: a.requestInputPermission,
-		OnRecheckPermission: a.tryStartDoubleCtrl,
+		Registry:           a.registry,
+		TriggerHint:        a.currentTriggerLabel(),
+		InitialRecent:      initialRecent,
+		InitialEnabled:     cfg.EnabledList(),
+		InitialAppearance:  cfg.Appearance,
+		OnReadClipboard:    func() *appview.ClipboardSnapshot { return wake.Read(a.readClipboard) },
+		OnRecordRecent:     a.recordRecentFeature,
+		OnSetPluginEnabled: a.setPluginEnabled,
+		OnHide:             a.hide,
+		OnQuit:             mygo.App.Quit,
 	})
 
 	if a.launcher != nil && slices.Contains(cfg.EnabledList(), launcherfeature.FeatureID) {
@@ -301,12 +289,6 @@ func (a *atoolsApp) ready() {
 	})
 	a.setupTray()
 	a.initTrigger()
-
-	// If double-Ctrl permission is missing on a user-initiated launch, open the
-	// panel so the user immediately sees the permission guide instead of silent failure.
-	if a.isPermissionNeeded() && !mygo.App.WasOpenedAtLogin() {
-		a.show()
-	}
 
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.shutdown()
@@ -359,9 +341,6 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 }
 
 func (a *atoolsApp) shutdown() {
-	if a.cancelFn != nil {
-		a.cancelFn()
-	}
 	a.unregisterActiveShortcut()
 	if a.listener != nil {
 		a.listener.Stop()
@@ -411,7 +390,6 @@ func (a *atoolsApp) initTrigger() {
 		if a.registerShortcut != nil {
 			if err := a.registerShortcut(shortcut, a.toggle); err == nil {
 				a.activeShortcut = shortcut
-				a.setPermissionNeeded(false)
 				a.syncTriggerUI()
 				return
 			} else {
@@ -499,7 +477,6 @@ func (a *atoolsApp) applyTriggerConfig(mode, shortcut string) error {
 		if a.listener != nil {
 			a.listener.Stop()
 		}
-		a.setPermissionNeeded(false)
 
 		a.cfgMu.Lock()
 		a.cfg.TriggerMode = config.TriggerShortcut
@@ -624,105 +601,13 @@ func (a *atoolsApp) postMain(fn func()) {
 }
 
 func (a *atoolsApp) tryStartDoubleCtrl() {
-	if a.activeShortcut != "" {
-		a.setPermissionNeeded(false)
-		return
-	}
-	if a.listener == nil || a.listener.Active() {
-		a.setPermissionNeeded(false)
+	if a.activeShortcut != "" || a.listener == nil || a.listener.Active() {
 		return
 	}
 	err := a.listener.Start()
-	if err == nil {
-		a.setPermissionNeeded(false)
-		return
-	}
-	if errors.Is(err, hotkey.ErrPermissionDenied) {
-		a.setPermissionNeeded(true)
-		a.ensurePermissionWatcher()
-		return
-	}
-	if !errors.Is(err, hotkey.ErrUnsupported) {
+	if err != nil && !errors.Is(err, hotkey.ErrUnsupported) {
 		log.Printf("start double-ctrl listener: %v", err)
 	}
-}
-
-func (a *atoolsApp) requestInputPermission() {
-	go func() {
-		ctx, cancel := context.WithTimeout(a.cancelCtx, 5*time.Second)
-		defer cancel()
-
-		st, err := permissionflow.Request(ctx, permissionflow.InputMonitoring)
-		if err != nil && !errors.Is(err, errors.ErrUnsupported) {
-			log.Printf("request input monitoring permission: %v", err)
-		}
-		if st != permissionflow.Granted {
-			if err := permissionflow.OpenSettings(permissionflow.InputMonitoring); err != nil && !errors.Is(err, errors.ErrUnsupported) {
-				log.Printf("open input monitoring settings: %v", err)
-			}
-		}
-		a.postMain(a.tryStartDoubleCtrl)
-	}()
-}
-
-func (a *atoolsApp) ensurePermissionWatcher() {
-	a.permMu.Lock()
-	if a.permWatching {
-		a.permMu.Unlock()
-		return
-	}
-	a.permWatching = true
-	a.permMu.Unlock()
-
-	go func() {
-		ticker := time.NewTicker(2 * time.Second)
-		defer ticker.Stop()
-		defer func() {
-			a.permMu.Lock()
-			a.permWatching = false
-			a.permMu.Unlock()
-		}()
-
-		for {
-			select {
-			case <-a.cancelCtx.Done():
-				return
-			case <-ticker.C:
-				if !a.isPermissionNeeded() {
-					return
-				}
-				// Re-attempt listener activation once macOS reports Input Monitoring or Accessibility granted.
-				inputOK := permissionflow.Allowed(permissionflow.InputMonitoring)
-				axOK := permissionflow.Allowed(permissionflow.Accessibility)
-				if inputOK || axOK {
-					a.postMain(a.tryStartDoubleCtrl)
-					if a.listener != nil && a.listener.Active() {
-						return
-					}
-				}
-			}
-		}
-	}()
-}
-
-func (a *atoolsApp) setPermissionNeeded(needed bool) {
-	a.permMu.Lock()
-	changed := a.permNeeded != needed
-	a.permNeeded = needed
-	a.permMu.Unlock()
-
-	if a.panel != nil {
-		a.panel.SetPermissionNeeded(needed)
-	}
-	if changed {
-		a.refreshTrayMenu()
-	}
-}
-
-func (a *atoolsApp) isPermissionNeeded() bool {
-	a.permMu.Lock()
-	defer a.permMu.Unlock()
-	return a.permNeeded
 }
 
 func (a *atoolsApp) selectClipboardItem(item history.Item) error {
@@ -942,12 +827,8 @@ func (a *atoolsApp) refreshTrayMenu() {
 		return
 	}
 
-	permNeeded := a.isPermissionNeeded()
 	triggerLabel := a.currentTriggerLabel()
 	openLabel := fmt.Sprintf("打开 ATools（%s）", triggerLabel)
-	if permNeeded {
-		openLabel = fmt.Sprintf("打开 ATools（%s 需授权）", triggerLabel)
-	}
 
 	items := []*mygo.MenuItem{
 		{
@@ -958,13 +839,6 @@ func (a *atoolsApp) refreshTrayMenu() {
 			Label: "设置",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() },
 		},
-	}
-
-	if permNeeded {
-		items = append(items, &mygo.MenuItem{
-			Label: "前往授权「输入监控」…",
-			Click: func(*mygo.MenuItem, *mygo.Window) { a.requestInputPermission() },
-		})
 	}
 
 	items = append(items,

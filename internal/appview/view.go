@@ -47,18 +47,16 @@ type ClipboardSnapshot = clipboard.Snapshot
 
 // Options configures the uTools-style launcher Panel.
 type Options struct {
-	Registry            *feature.Registry
-	TriggerHint         string
-	InitialRecent       []string
-	InitialEnabled      []string
-	InitialAppearance   string
-	OnReadClipboard     func() *ClipboardSnapshot
-	OnRecordRecent      func(featureID string) []string
-	OnSetPluginEnabled  func(featureID string, enabled bool) []string
-	OnHide              func()
-	OnQuit              func()
-	OnRequestPermission func()
-	OnRecheckPermission func()
+	Registry           *feature.Registry
+	TriggerHint        string
+	InitialRecent      []string
+	InitialEnabled     []string
+	InitialAppearance  string
+	OnReadClipboard    func() *ClipboardSnapshot
+	OnRecordRecent     func(featureID string) []string
+	OnSetPluginEnabled func(featureID string, enabled bool) []string
+	OnHide             func()
+	OnQuit             func()
 }
 
 // Panel holds reactive UI state for the uTools-style launcher and built-in Plugin Market.
@@ -68,20 +66,18 @@ type Panel struct {
 	triggerHint *ui.Signal[string]
 	appearance  *ui.Signal[string]
 
-	activeFeature    *ui.Signal[string]
-	activeTab        *ui.Signal[string]
-	enterSeq         *ui.Signal[uint64]
-	query            *ui.Signal[string]
-	attachedImage    *ui.Signal[*feature.InputPayload]
-	clipContext      *ui.Signal[*feature.InputPayload]
-	actionError      *ui.Signal[string]
-	enteredPayload   *feature.InputPayload
-	pasteHandler     func()
-	revision         *ui.Signal[uint64]
-	permissionNeeded *ui.Signal[bool]
-	permissionHidden *ui.Signal[bool]
-	recentIDs        *ui.Signal[[]string]
-	enabledIDs       *ui.Signal[[]string]
+	activeFeature  *ui.Signal[string]
+	activeTab      *ui.Signal[string]
+	enterSeq       *ui.Signal[uint64]
+	query          *ui.Signal[string]
+	attachedImage  *ui.Signal[*feature.InputPayload]
+	clipContext    *ui.Signal[*feature.InputPayload]
+	actionError    *ui.Signal[string]
+	enteredPayload *feature.InputPayload
+	pasteHandler   func()
+	revision       *ui.Signal[uint64]
+	recentIDs      *ui.Signal[[]string]
+	enabledIDs     *ui.Signal[[]string]
 
 	homeTools    *ui.Memo[[]feature.Metadata]
 	homeChosen   *ui.Signal[string]
@@ -97,14 +93,12 @@ type Panel struct {
 	// iconBitmaps caches decoded tool icon PNGs, keyed by their raw bytes.
 	iconBitmaps map[string]*ui.Bitmap
 
-	consumeWake         func()
-	onReadClipboard     func() *ClipboardSnapshot
-	onRecordRecent      func(featureID string) []string
-	onSetPluginEnabled  func(featureID string, enabled bool) []string
-	onHide              func()
-	onQuit              func()
-	onRequestPermission func()
-	onRecheckPermission func()
+	consumeWake        func()
+	onReadClipboard    func() *ClipboardSnapshot
+	onRecordRecent     func(featureID string) []string
+	onSetPluginEnabled func(featureID string, enabled bool) []string
+	onHide             func()
+	onQuit             func()
 }
 
 func resultsEqual(a, b []feature.Result) bool {
@@ -130,33 +124,29 @@ func NewPanel(opts Options) *Panel {
 		hint = "双击 Ctrl"
 	}
 	return &Panel{
-		registry:            reg,
-		triggerHint:         ui.NewSignal(hint),
-		appearance:          ui.NewSignal(normalizeAppearance(opts.InitialAppearance)),
-		activeFeature:       ui.NewSignal(""),
-		activeTab:           ui.NewSignal(""),
-		enterSeq:            ui.NewSignal[uint64](0),
-		query:               ui.NewSignal(""),
-		attachedImage:       ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
-		clipContext:         ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
-		actionError:         ui.NewSignal(""),
-		revision:            ui.NewSignal[uint64](0),
-		permissionNeeded:    ui.NewSignal(false),
-		permissionHidden:    ui.NewSignal(false),
-		recentIDs:           ui.NewSignalFunc(slices.Clone(opts.InitialRecent), slices.Equal),
-		enabledIDs:          ui.NewSignalFunc(slices.Clone(opts.InitialEnabled), slices.Equal),
-		homeChosen:          ui.NewSignal(""),
-		marketChosen:        ui.NewSignal(""),
-		chosen:              ui.NewSignal(""),
-		thumbs:              map[string]*ui.Bitmap{},
-		iconBitmaps:         map[string]*ui.Bitmap{},
-		onReadClipboard:     opts.OnReadClipboard,
-		onRecordRecent:      opts.OnRecordRecent,
-		onSetPluginEnabled:  opts.OnSetPluginEnabled,
-		onHide:              opts.OnHide,
-		onQuit:              opts.OnQuit,
-		onRequestPermission: opts.OnRequestPermission,
-		onRecheckPermission: opts.OnRecheckPermission,
+		registry:           reg,
+		triggerHint:        ui.NewSignal(hint),
+		appearance:         ui.NewSignal(normalizeAppearance(opts.InitialAppearance)),
+		activeFeature:      ui.NewSignal(""),
+		activeTab:          ui.NewSignal(""),
+		enterSeq:           ui.NewSignal[uint64](0),
+		query:              ui.NewSignal(""),
+		attachedImage:      ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
+		clipContext:        ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
+		actionError:        ui.NewSignal(""),
+		revision:           ui.NewSignal[uint64](0),
+		recentIDs:          ui.NewSignalFunc(slices.Clone(opts.InitialRecent), slices.Equal),
+		enabledIDs:         ui.NewSignalFunc(slices.Clone(opts.InitialEnabled), slices.Equal),
+		homeChosen:         ui.NewSignal(""),
+		marketChosen:       ui.NewSignal(""),
+		chosen:             ui.NewSignal(""),
+		thumbs:             map[string]*ui.Bitmap{},
+		iconBitmaps:        map[string]*ui.Bitmap{},
+		onReadClipboard:    opts.OnReadClipboard,
+		onRecordRecent:     opts.OnRecordRecent,
+		onSetPluginEnabled: opts.OnSetPluginEnabled,
+		onHide:             opts.OnHide,
+		onQuit:             opts.OnQuit,
 	}
 }
 
@@ -180,14 +170,6 @@ func (p *Panel) SetRecentOrder(ids []string) {
 // SetEnabledPlugins updates the enabled plugin IDs displayed on the home screen and search.
 func (p *Panel) SetEnabledPlugins(ids []string) {
 	p.enabledIDs.Set(slices.Clone(ids))
-}
-
-// SetPermissionNeeded toggles the macOS Input Monitoring permission guidance banner.
-func (p *Panel) SetPermissionNeeded(needed bool) {
-	if !needed {
-		p.permissionHidden.Set(false)
-	}
-	p.permissionNeeded.Set(needed)
 }
 
 // SetTriggerHint updates the wake-shortcut label shown in the panel footer.
@@ -232,7 +214,6 @@ func (p *Panel) applyAppearance(c *ui.Context) {
 // PrepareShow resets the panel, inspects the latest system clipboard snapshot for
 // smart suggestions (image or recognized text), and focuses the search box.
 func (p *Panel) PrepareShow() {
-	p.permissionHidden.Set(false)
 	p.activeFeature.Set("")
 	p.activeTab.Set("")
 	p.query.Set("")
@@ -412,16 +393,8 @@ var (
 	)
 	attachLabelStyle = s.Of(s.FontSize(theme.FontSizeSub), s.FontWeight(s.Medium), s.TextColor(theme.TextPrimary), s.SingleLine(true), s.MaxWidth(210))
 
-	permBarStyle = s.Of(
-		s.Direction(s.Horizontal),
-		s.Align(s.Center),
-		s.Padding(theme.SpaceMD, theme.Space4XL),
-		s.Gap(theme.SpaceMD),
-		s.Background(theme.BgBannerWarn),
-	)
-	permTextStyle = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextPrimary))
-	errBarStyle   = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceMD), s.Background(theme.BgDangerHover))
-	errBarText    = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.DangerText))
+	errBarStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceMD), s.Background(theme.BgDangerHover))
+	errBarText  = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.DangerText))
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
@@ -951,25 +924,6 @@ func (p *Panel) View() {
 			})
 			ui.Divider().Style(theme.DividerStyle)
 
-			ui.Show(p.showPermissionBanner, func() {
-				ui.Row().Style(permBarStyle).Children(func() {
-					ui.Text(func() string {
-						return fmt.Sprintf("未开启「输入监控」权限，%s 暂不可用", p.triggerHint.Get())
-					}).Style(permTextStyle)
-					ui.Button("前往授权").Style(theme.ButtonPrimaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
-						if p.onRequestPermission != nil {
-							p.onRequestPermission()
-						}
-					})
-					ui.Button("重新检查").Style(theme.ButtonSecondaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
-						if p.onRecheckPermission != nil {
-							p.onRecheckPermission()
-						}
-					})
-				})
-				ui.Divider().Style(theme.DividerStyle)
-			})
-
 			ui.Show(func() bool { return p.actionError.Get() != "" }, func() {
 				ui.Row().Label("动作错误提示").Style(errBarStyle).Children(func() {
 					ui.Text(p.actionError).Style(errBarText)
@@ -1106,9 +1060,6 @@ func (p *Panel) View() {
 			ui.Row().Style(footerStyle).Children(func() {
 				ui.Text(func() string {
 					status := p.triggerHint.Get()
-					if p.permissionNeeded.Get() {
-						status += " · 需授权"
-					}
 					if p.activeFeature.Get() != "" {
 						return status + " · 点 × 返回"
 					}
@@ -1117,7 +1068,7 @@ func (p *Panel) View() {
 				ui.Text(func() string {
 					switch {
 					case p.isHomeGrid():
-						if p.showPermissionBanner() || p.query.Get() != "" || p.actionError.Get() != "" {
+						if p.query.Get() != "" || p.actionError.Get() != "" {
 							return "←→ 选择 · ↵ 进入 · Esc 返回"
 						}
 						return "←→ 选择 · ↵ 进入 · Esc 隐藏"
@@ -1133,10 +1084,6 @@ func (p *Panel) View() {
 				}).Style(hintStyle)
 			})
 		})
-}
-
-func (p *Panel) showPermissionBanner() bool {
-	return p.permissionNeeded.Get() && !p.permissionHidden.Get()
 }
 
 func (p *Panel) hasPreview() bool {
@@ -1698,8 +1645,6 @@ func (p *Panel) goBack() {
 		p.query.Set("")
 	case p.activeFeature.Peek() != "" || p.attachedImage.Peek() != nil || p.clipContext.Peek() != nil:
 		p.exitFeature()
-	case p.permissionNeeded.Peek() && !p.permissionHidden.Peek():
-		p.permissionHidden.Set(true)
 	default:
 		p.hide()
 	}

@@ -42,7 +42,7 @@ ATools/
     │   ├── translate/            # 翻译插件（Google + 用户/环境/macOS 系统代理）
     │   └── settings/             # 内置系统设置页（BuiltInSystem，固定展示在首页末尾）
     ├── history/                  # 剪贴板历史持久化（纯文本 + PNG 文件）
-    ├── hotkey/                   # 无 cgo 双击修饰键监听（macOS CGEventTap，支持 Ctrl/Option/Shift/Cmd 热切换）
+    ├── hotkey/                   # 无 cgo 双击修饰键监听（macOS CGEventSourceFlagsState 每 20ms 轮询，支持 Ctrl/Option/Shift/Cmd 热切换）
     ├── icons/                    # 内嵌工具图标 PNG（256×256 透明底插画，来源 design/brand/prep_icons）
     ├── quickaction/              # 不依赖插件开关的系统级智能快捷动作（本地路径、URL、邮件、色值、JSON、Base64、算式）
     ├── recent/                   # 首页「最近使用」MRU 顺序持久化
@@ -152,7 +152,7 @@ make release                        # 默认 Beta；稳定版改用 make release
 
 - 当前未接入 Apple Developer 账号，`mygo build` 自动附加 **ad-hoc 签名**（`Signature=adhoc`，`Identifier=com.atools.app`，`LSUIElement=true`）。
 - `make build-app` / `make build-dmg` 完成后会自动运行 `codesign --verify --deep --strict --verbose=2` 并校验 `Signature=` 字段存在。
-- 重新编译后 ad-hoc 签名指纹（CDHash）会变化，macOS 可能再次提示授权「输入监控」，属无开发者证书时的正常现象。
+- 双击唤醒无需输入监控或辅助功能授权。只轮询修饰键，极短的按压可能漏检，连续两次相同组合键也可能误触发。
 
 ### 图片压缩内置二进制（`internal/feature/imgcompress`）
 

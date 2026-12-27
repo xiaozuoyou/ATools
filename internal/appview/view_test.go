@@ -68,8 +68,6 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 	var wroteItems []history.Item
 	var copiedTexts []string
 	hidden := 0
-	requestedPerm := 0
-	recheckedPerm := 0
 
 	reg := feature.NewRegistry()
 	reg.SetMarketVersion("v26.1227.1")
@@ -107,9 +105,7 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 			_ = config.Save(dir, cfg)
 			return cfg.EnabledList()
 		},
-		OnHide:              func() { hidden++ },
-		OnRequestPermission: func() { requestedPerm++ },
-		OnRecheckPermission: func() { recheckedPerm++ },
+		OnHide: func() { hidden++ },
 	})
 
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
@@ -222,27 +218,10 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 		t.Fatalf("after clicking image: wrote=%+v hidden=%d", wroteItems, hidden)
 	}
 
-	// Permission banner callbacks still work.
-	panel.SetPermissionNeeded(true)
-	tt.Frame()
-	if err := tt.Click("前往授权"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tt.Click("重新检查"); err != nil {
-		t.Fatal(err)
-	}
-	if requestedPerm != 1 || recheckedPerm != 1 {
-		t.Fatalf("permission callbacks = (%d, %d), want (1, 1)", requestedPerm, recheckedPerm)
-	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if hidden != 2 || !tt.HasText("插件市场") || !tt.HasText("前往授权") {
-		t.Fatal("Esc should leave the tool before dismissing the permission banner", tt.Texts())
-	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if hidden != 2 || tt.HasText("前往授权") || !tt.HasText("Esc 隐藏") {
-		t.Fatal("Esc should dismiss only the permission banner", tt.Texts())
+	if hidden != 2 || !tt.HasText("插件市场") || !tt.HasText("Esc 隐藏") {
+		t.Fatal("Esc should return to home", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
@@ -251,11 +230,9 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 	}
 	panel.PrepareShow()
 	tt.Frame()
-	if !tt.HasText("前往授权") {
-		t.Fatal("permission banner should return on wake")
+	if tt.HasText("前往授权") || tt.HasText("需授权") {
+		t.Fatal("wake should not ask for permissions")
 	}
-	panel.SetPermissionNeeded(false)
-	tt.Frame()
 	if err := tt.Click("插件市场"); err != nil {
 		t.Fatal(err)
 	}
@@ -288,8 +265,8 @@ type layoutStubFeature struct {
 	meta feature.Metadata
 }
 
-func (f layoutStubFeature) Meta() feature.Metadata          { return f.meta }
-func (f layoutStubFeature) Match(string) []feature.Result   { return nil }
+func (f layoutStubFeature) Meta() feature.Metadata              { return f.meta }
+func (f layoutStubFeature) Match(string) []feature.Result       { return nil }
 func (f layoutStubFeature) MatchScoped(string) []feature.Result { return nil }
 
 func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {

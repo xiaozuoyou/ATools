@@ -37,15 +37,11 @@ func ModifierFromTriggerMode(mode string) (Modifier, bool) {
 	}
 }
 
-// ErrPermissionDenied indicates the OS blocked global keyboard monitoring until
-// the user grants Input Monitoring / Accessibility permission.
-var ErrPermissionDenied = errors.New("hotkey: input monitoring permission required")
-
 // ErrUnsupported indicates global double-Ctrl listening is not implemented on this OS.
 var ErrUnsupported = errors.New("hotkey: double-ctrl listener unsupported on this platform")
 
 // DoubleCtrlDetector recognizes two clean Control key taps (left or right Ctrl)
-// within Interval while ignoring Ctrl+key combos, Ctrl+modifier combos, and long holds.
+// within Interval while ignoring other modifiers and long holds.
 type DoubleCtrlDetector struct {
 	mu       sync.Mutex
 	interval time.Duration
@@ -75,14 +71,9 @@ func (d *DoubleCtrlDetector) OnFlagsChanged(ctrlDown, otherMods bool, now time.T
 	defer d.mu.Unlock()
 
 	if otherMods {
-		if ctrlDown || d.ctrlDown {
-			d.dirty = true
-		}
+		d.ctrlDown = ctrlDown
+		d.dirty = ctrlDown
 		d.lastTapUp = time.Time{}
-		if !ctrlDown {
-			d.ctrlDown = false
-			d.dirty = false
-		}
 		return false
 	}
 
@@ -116,18 +107,6 @@ func (d *DoubleCtrlDetector) OnFlagsChanged(ctrlDown, otherMods bool, now time.T
 
 	d.lastTapUp = now
 	return false
-}
-
-// OnOtherKey records that a regular (non-modifier) key was pressed, cancelling any
-// in-progress Ctrl tap or double-tap sequence (e.g. Ctrl+C, or Ctrl -> A -> Ctrl).
-func (d *DoubleCtrlDetector) OnOtherKey() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	if d.ctrlDown {
-		d.dirty = true
-	}
-	d.lastTapUp = time.Time{}
 }
 
 // Reset clears internal state.
