@@ -32,7 +32,7 @@ var (
 	icEmptyTitleStyle = s.Of(s.FontSize(theme.FontSizeBody), s.FontWeight(s.Semibold), s.TextColor(theme.TextPrimary))
 	icEmptyBtnRow     = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceLG))
 
-	icSummaryRowStyle = s.Of(
+	icToolbarStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.SpaceBetween),
@@ -48,65 +48,41 @@ var (
 		s.MinWidth(0),
 		s.SingleLine(true),
 	)
-	icHeaderActionsStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceMD), s.NoShrink(true))
+	icActionsStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceMD), s.NoShrink(true))
 
 	icListContainerStyle = s.Of(
 		s.Width(s.Fill),
 		s.Grow(1),
 		s.Height(0),
-		s.Gap(theme.SpaceSM),
 		s.Overflow(s.Scroll),
 	)
 	icItemRowStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(s.Fill),
-		s.Padding(theme.SpaceMD, theme.SpaceXL),
+		s.Padding(theme.SpaceMD, 0),
 		s.Gap(theme.SpaceXL),
-		s.Radius(theme.RadiusMD),
+		s.NoShrink(true),
+	)
+	icThumbFrameStyle = s.Of(
+		s.Width(theme.IconSizeRow),
+		s.Height(theme.IconSizeRow),
+		s.NoShrink(true),
+		s.Radius(theme.RadiusSM),
+		s.Overflow(s.Clip),
 		s.Background(theme.BgSurface),
 		s.BorderWidth(1),
 		s.BorderColor(theme.BorderSubtle),
 	)
-	icThumbFrameStyle = s.Of(
-		s.Width(44),
-		s.Height(32),
-		s.NoShrink(true),
-		s.Radius(theme.RadiusSM),
-		s.Overflow(s.Clip),
-		s.Background(theme.BgResultField),
-		s.BorderWidth(1),
-		s.BorderColor(theme.BorderSubtle),
-	)
 	icThumbFillStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	icItemBodyStyle  = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(theme.SpaceXS))
-	icItemNameStyle  = s.Of(s.FontSize(theme.FontSizeControl), s.FontWeight(s.Semibold), s.TextColor(theme.TextPrimary), s.SingleLine(true))
-	icItemMetaRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceMD))
+	icItemBodyStyle  = s.Of(s.Grow(1), s.Width(0), s.MinWidth(0), s.Gap(theme.SpaceXS))
+	icItemNameStyle  = s.Of(s.FontSize(theme.FontSizeControl), s.FontWeight(s.Medium), s.TextColor(theme.TextPrimary), s.SingleLine(true))
 	icItemMetaStyle  = s.Of(s.FontSize(theme.FontSizeMeta), s.FontFeatures("tnum"), s.TextColor(theme.TextMuted), s.SingleLine(true))
 	icItemSavedStyle = s.Of(s.FontSize(theme.FontSizeMeta), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(theme.SuccessText), s.NoShrink(true))
 	icItemErrStyle   = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.DangerText), s.SingleLine(true))
 
-	icBadgeCompressed = s.Of(
-		s.Padding(theme.SpaceXS/2, theme.SpaceMD),
-		s.Radius(theme.RadiusSM),
-		s.Background(theme.SuccessBg),
-		s.NoShrink(true),
-	)
-	icBadgeCompressedText = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Medium), s.TextColor(theme.SuccessText))
-	icBadgeUnchanged      = s.Of(
-		s.Padding(theme.SpaceXS/2, theme.SpaceMD),
-		s.Radius(theme.RadiusSM),
-		s.Background(theme.BgSurfaceSubtle),
-		s.NoShrink(true),
-	)
-	icBadgeUnchangedText = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Medium), s.TextColor(theme.TextMuted))
-	icBadgeFailed        = s.Of(
-		s.Padding(theme.SpaceXS/2, theme.SpaceMD),
-		s.Radius(theme.RadiusSM),
-		s.Background(theme.BgDangerHover),
-		s.NoShrink(true),
-	)
-	icBadgeFailedText = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Medium), s.TextColor(theme.DangerText))
+	icSizeStyle   = s.Of(icItemMetaStyle, s.TextColor(theme.TextSecondary), s.NoShrink(true))
+	icResultStyle = s.Of(icItemSavedStyle, s.MinWidth(theme.BtnMinWidthList), s.TextAlign(s.End))
 
 	icConfirmBarStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -130,8 +106,7 @@ var (
 	icBottomBarStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Justify(s.Center),
-		s.Gap(theme.SpaceLG),
+		s.Gap(theme.SpaceXL),
 		s.Width(s.Fill),
 	)
 	icStatusStyle = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted), s.TextAlign(s.Center), s.Width(s.Fill), s.SingleLine(true))
@@ -160,7 +135,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	itemsSig := ui.NewSignalFunc(initItems, batchItemsEqual)
 	confirmOverwrite := ui.NewSignal(false)
 	statusMsg := ui.NewSignal("")
-	copied := ui.NewSignal(false)
+	copiedID := ui.NewSignal("")
 
 	var (
 		cleaned         bool
@@ -241,20 +216,17 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		})
 	}
 
-	overwritableCount := func(items []BatchItem) int {
-		n := 0
-		for _, it := range items {
-			if it.Status == StatusCompressed && !it.Overwritten && it.SourcePath != "" {
-				n++
-			}
-		}
-		return n
+	hasOutput := func(it BatchItem) bool {
+		return it.Status != StatusFailed && len(it.OutputData) > 0
+	}
+	canOverwrite := func(it BatchItem) bool {
+		return hasOutput(it) && it.Status == StatusCompressed && !it.Overwritten && it.SourcePath != ""
 	}
 
 	validItems := func(items []BatchItem) []BatchItem {
 		out := make([]BatchItem, 0, len(items))
 		for _, it := range items {
-			if it.Status != StatusFailed && len(it.OutputData) > 0 {
+			if hasOutput(it) {
 				out = append(out, it)
 			}
 		}
@@ -267,12 +239,11 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		var (
 			okCount   int
 			failCount int
-			savedSum  int
 			lastErr   string
 		)
 		for i := range cur {
 			it := &cur[i]
-			if it.Status != StatusCompressed || it.Overwritten || it.SourcePath == "" {
+			if !canOverwrite(*it) {
 				continue
 			}
 			if err := OverwriteFileAtomic(it.SourcePath, it.OutputData); err != nil {
@@ -280,14 +251,13 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				lastErr = err.Error()
 				continue
 			}
-			savedSum += it.SavedBytes()
 			it.Overwritten = true
 			okCount++
 		}
 		itemsSig.Set(cur)
 		switch {
 		case okCount > 0 && failCount == 0:
-			statusMsg.Set(fmt.Sprintf("已覆盖 %d 个原文件，共节省 %s", okCount, FormatByteSize(savedSum)))
+			statusMsg.Set(fmt.Sprintf("已覆盖 %d 个原文件", okCount))
 		case okCount > 0 && failCount > 0:
 			statusMsg.Set(fmt.Sprintf("已覆盖 %d 个，失败 %d 个（%s）", okCount, failCount, lastErr))
 		case failCount > 0:
@@ -348,35 +318,28 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				statusMsg.Set(fmt.Sprintf("已保存 %d 个，部分失败：%s", n, saveErr.Error()))
 				return
 			}
-			statusMsg.Set(fmt.Sprintf("已另存 %d 个文件到 %s", n, dir))
+			statusMsg.Set(fmt.Sprintf("已另存 %d 个文件", n))
 		})
 	}
 
-	copySingleImage := func() {
-		valid := validItems(itemsSig.Peek())
-		if len(valid) != 1 {
-			return
-		}
-		it := valid[0]
+	copyImage := func(it BatchItem) {
 		pngBytes, err := ToClipboardPNG(it.OutputData, it.Format)
 		if err != nil {
 			statusMsg.Set("转换剪贴板图片失败")
 			return
 		}
-		if f.copyImage != nil {
-			if err := f.copyImage(pngBytes); err != nil {
-				statusMsg.Set("写入剪贴板失败")
-				return
-			}
+		if f.copyImage == nil || f.copyImage(pngBytes) != nil {
+			statusMsg.Set("写入剪贴板失败")
+			return
 		}
-		copied.Set(true)
-		statusMsg.Set("已复制图片到剪贴板")
+		copiedID.Set(it.ID)
+		statusMsg.Set("")
 		if cancelCopyTimer != nil {
 			cancelCopyTimer()
 		}
 		cancelCopyTimer = c.After(1500*time.Millisecond, func() {
 			if !cleaned {
-				copied.Set(false)
+				copiedID.Set("")
 			}
 		})
 	}
@@ -387,33 +350,47 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		statusMsg.Set("")
 	}
 
-	summaryText := ui.NewMemo(func() string {
+	type batchSummary struct {
+		status, savings     string
+		valid, overwritable int
+	}
+	summary := ui.NewMemo(func() batchSummary {
 		items := itemsSig.Get()
-		if len(items) == 0 {
-			return ""
-		}
-		var origTotal, outTotal, compressedCnt, failedCnt int
+		var result batchSummary
+		var origTotal, outTotal, optimized int
 		for _, it := range items {
-			if it.Status == StatusFailed {
-				failedCnt++
+			if !hasOutput(it) {
 				continue
 			}
+			if canOverwrite(it) {
+				result.overwritable++
+			}
+			result.valid++
 			origTotal += it.OrigBytes
 			outTotal += it.OutBytes
 			if it.Status == StatusCompressed {
-				compressedCnt++
+				optimized++
 			}
 		}
-		saved := origTotal - outTotal
-		if saved > 0 {
-			return fmt.Sprintf("共 %d 张 · 已优化 %d 张 · 节省 %s (%s)",
-				len(items), compressedCnt, FormatByteSize(saved), FormatSavedPercent(origTotal, outTotal))
+		result.status = fmt.Sprintf("已优化 %d 张", optimized)
+		if optimized == 0 {
+			result.status = "无需压缩"
+		} else {
+			result.savings = fmt.Sprintf("共减少 %s (%s)", FormatByteSize(origTotal-outTotal), FormatSavedPercent(origTotal, outTotal))
 		}
-		if failedCnt > 0 {
-			return fmt.Sprintf("共 %d 张 · 失败 %d 张", len(items), failedCnt)
+		if failed := len(items) - result.valid; failed > 0 {
+			result.status = fmt.Sprintf("完成 %d 张 · 失败 %d 张", result.valid, failed)
 		}
-		return fmt.Sprintf("共 %d 张 · 无需压缩（已保留原图）", len(items))
+		return result
 	})
+	copyButton := func(it BatchItem, title, label string) {
+		ui.Button(func() string {
+			if copiedID.Get() == it.ID {
+				return "已复制"
+			}
+			return title
+		}).Label(label).Style(theme.ButtonSecondaryCompactStyle).OnClick(func() { copyImage(it) })
+	}
 
 	ui.Column().
 		Style(icPanelStyle).
@@ -423,15 +400,15 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		Children(func() {
 			ui.Show(func() bool { return len(itemsSig.Get()) == 0 }, func() {
 				ui.Column().Style(icEmptyCardStyle).Children(func() {
-					ui.Text("拖入图片、粘贴图片或选择文件（自动视觉无损压缩）").Style(icEmptyTitleStyle)
+					ui.Text("拖入图片即可压缩").Style(icEmptyTitleStyle)
 					ui.Row().Style(icEmptyBtnRow).Children(func() {
 						ui.PrimaryButton("选择文件…").
 							Label("选择图片文件").
-							Style(theme.ButtonPrimaryActionStyle).
+							Style(theme.ButtonPrimaryCompactStyle).
 							OnClick(chooseFiles)
 						ui.Button("粘贴剪贴板").
 							Label("粘贴剪贴板图片").
-							Style(theme.ButtonSecondaryActionStyle).
+							Style(theme.ButtonSecondaryCompactStyle).
 							OnClick(pasteFromClipboard)
 					})
 					ui.Show(func() bool { return statusMsg.Get() != "" }, func() {
@@ -439,10 +416,9 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 					})
 				})
 			}, func() {
-				// Top summary & add/clear bar
-				ui.Row().Style(icSummaryRowStyle).Children(func() {
-					ui.Text(summaryText).Label("压缩汇总").Style(icSummaryTextStyle)
-					ui.Row().Style(icHeaderActionsStyle).Children(func() {
+				ui.Row().Style(icToolbarStyle).Children(func() {
+					ui.Text(func() string { return fmt.Sprintf("%d 张图片", len(itemsSig.Get())) }).Style(icSummaryTextStyle)
+					ui.Row().Style(icActionsStyle).Children(func() {
 						ui.Button("添加文件").
 							Label("添加更多图片").
 							Style(theme.ButtonSecondaryCompactStyle).
@@ -457,19 +433,25 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				// Scrollable batch result list
 				ui.Column().Style(icListContainerStyle).Children(func() {
 					ui.For(itemsSig, func(it BatchItem) string { return it.ID }, func(it BatchItem) {
-						renderBatchRow(it)
+						ui.Row().Style(icItemRowStyle).Children(func() {
+							renderBatchRow(it)
+							if hasOutput(it) {
+								ui.Show(func() bool { return summary.Get().valid > 1 }, func() { copyButton(it, "复制", "复制 "+it.Name) })
+							}
+						})
 					})
 				})
 
 				// Unified bottom action area (with inline overwrite confirmation)
+				ui.Divider().Style(theme.DividerStyle)
 				ui.Column().Style(icFooterAreaStyle).Children(func() {
 					ui.Show(confirmOverwrite, func() {
 						ui.Row().Style(icConfirmBarStyle).Children(func() {
 							ui.Text(func() string {
-								n := overwritableCount(itemsSig.Get())
-								return fmt.Sprintf("确认覆盖 %d 个原文件？原文件将被视觉无损压缩版本替换", n)
+								n := summary.Get().overwritable
+								return fmt.Sprintf("确认覆盖 %d 个原文件？此操作无法撤销。", n)
 							}).Label("覆盖确认提示").Style(icConfirmTextStyle)
-							ui.Row().Style(icHeaderActionsStyle).Children(func() {
+							ui.Row().Style(icActionsStyle).Children(func() {
 								ui.Button("取消").
 									Label("取消覆盖").
 									Style(theme.ButtonSecondaryCompactStyle).
@@ -480,40 +462,36 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 									OnClick(executeOverwrite)
 							})
 						})
-					})
-
-					ui.Row().Style(icBottomBarStyle).Children(func() {
-						ui.Show(func() bool { return len(validItems(itemsSig.Get())) == 1 }, func() {
-							ui.Button(func() string {
-								if copied.Get() {
-									return "已复制"
+					}, func() {
+						ui.Row().Style(icBottomBarStyle).Children(func() {
+							ui.Text(func() string {
+								if msg := statusMsg.Get(); msg != "" {
+									return msg
 								}
-								return "复制图片"
-							}).
-								Label("复制图片").
-								Style(theme.ButtonSecondaryActionStyle).
-								OnClick(copySingleImage)
-						})
-
-						ui.Button("覆盖原文件").
-							Label("覆盖原文件").
-							Disabled(func() bool { return overwritableCount(itemsSig.Get()) == 0 }).
-							Style(theme.ButtonSecondaryActionStyle).
-							OnClick(func() {
-								if overwritableCount(itemsSig.Peek()) > 0 {
-									confirmOverwrite.Set(true)
-								}
+								return summary.Get().status
+							}).Label("压缩状态").Style(icSummaryTextStyle)
+							ui.Text(func() string { return summary.Get().savings }).Style(icItemSavedStyle)
+							ui.Row().Style(icActionsStyle).Children(func() {
+								ui.Show(func() bool { return summary.Get().valid == 1 }, func() {
+									copyButton(validItems(itemsSig.Peek())[0], "复制图片", "复制图片")
+								})
+								ui.Show(func() bool { return summary.Get().overwritable > 0 }, func() {
+									ui.Button("覆盖原文件").
+										Label("覆盖原文件").
+										Style(theme.ButtonDangerCompactStyle).
+										OnClick(func() { confirmOverwrite.Set(true) })
+								})
+								ui.PrimaryButton(func() string {
+									if summary.Get().valid > 1 {
+										return "批量另存为"
+									}
+									return "图片另存为"
+								}).Label("另存为").
+									Disabled(func() bool { return summary.Get().valid == 0 }).
+									Style(theme.ButtonPrimaryCompactStyle).
+									OnClick(saveAs)
 							})
-
-						ui.PrimaryButton("另存为…").
-							Label("另存为").
-							Disabled(func() bool { return len(validItems(itemsSig.Get())) == 0 }).
-							Style(theme.ButtonPrimaryActionStyle).
-							OnClick(saveAs)
-					})
-
-					ui.Show(func() bool { return statusMsg.Get() != "" }, func() {
-						ui.Text(statusMsg).Label("操作反馈").Style(icStatusStyle)
+						})
 					})
 				})
 			})
@@ -521,53 +499,31 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 }
 
 func renderBatchRow(it BatchItem) {
-	ui.Row().Style(icItemRowStyle).Children(func() {
+	ui.Box().Style(icThumbFrameStyle).Children(func() {
 		if it.Thumb != nil {
-			ui.Box().Style(icThumbFrameStyle).Children(func() {
-				ui.Image(it.Thumb).Fit(ui.Cover).Style(icThumbFillStyle)
-			})
-		}
-
-		ui.Column().Style(icItemBodyStyle).Children(func() {
-			ui.Text(it.Name).Style(icItemNameStyle)
-			switch it.Status {
-			case StatusCompressed:
-				ui.Row().Style(icItemMetaRow).Children(func() {
-					ui.Text(fmt.Sprintf("%d×%d · %s → %s",
-						it.Width, it.Height, FormatByteSize(it.OrigBytes), FormatByteSize(it.OutBytes))).
-						Style(icItemMetaStyle)
-					ui.Text(FormatSavedPercent(it.OrigBytes, it.OutBytes)).Style(icItemSavedStyle)
-				})
-			case StatusUnchanged:
-				ui.Text(fmt.Sprintf("%d×%d · %s（保留原文件）",
-					it.Width, it.Height, FormatByteSize(it.OrigBytes))).
-					Style(icItemMetaStyle)
-			default:
-				msg := it.ErrMsg
-				if msg == "" {
-					msg = "压缩失败"
-				}
-				ui.Text(msg).Style(icItemErrStyle)
-			}
-		})
-
-		switch it.Status {
-		case StatusCompressed:
-			label := "已压缩"
-			if it.Overwritten {
-				label = "已覆盖"
-			}
-			ui.Box().Style(icBadgeCompressed).Children(func() {
-				ui.Text(label).Style(icBadgeCompressedText)
-			})
-		case StatusUnchanged:
-			ui.Box().Style(icBadgeUnchanged).Children(func() {
-				ui.Text("无需压缩").Style(icBadgeUnchangedText)
-			})
-		default:
-			ui.Box().Style(icBadgeFailed).Children(func() {
-				ui.Text("失败").Style(icBadgeFailedText)
-			})
+			ui.Image(it.Thumb).Fit(ui.Cover).Style(icThumbFillStyle)
 		}
 	})
+	ui.Column().Style(icItemBodyStyle).Children(func() {
+		ui.Text(it.Name).Style(icItemNameStyle)
+		if it.Status == StatusFailed {
+			ui.Text(it.ErrMsg).Style(icItemErrStyle)
+			return
+		}
+		meta := fmt.Sprintf("%d×%d", it.Width, it.Height)
+		if it.Overwritten {
+			meta += " · 已覆盖"
+		}
+		ui.Text(meta).Style(icItemMetaStyle)
+	})
+	switch it.Status {
+	case StatusCompressed:
+		ui.Text(FormatByteSize(it.OrigBytes) + " → " + FormatByteSize(it.OutBytes)).Style(icSizeStyle)
+		ui.Text(FormatSavedPercent(it.OrigBytes, it.OutBytes)).Style(icResultStyle)
+	case StatusUnchanged:
+		ui.Text(FormatByteSize(it.OrigBytes)).Style(icSizeStyle)
+		ui.Text("无需压缩").Style(icResultStyle, s.TextColor(theme.TextSecondary))
+	default:
+		ui.Text("压缩失败").Style(icItemErrStyle)
+	}
 }

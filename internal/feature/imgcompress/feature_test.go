@@ -308,7 +308,12 @@ func TestBatchOverwriteConfirmationAndSaveAsToDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var copied []byte
 	f := NewWithOptions(Options{
+		CopyImage: func(data []byte) error {
+			copied = bytes.Clone(data)
+			return nil
+		},
 		PickFiles: func(done func([]string, error)) {
 			done([]string{p1Path, p2Path, p3Path}, nil)
 		},
@@ -325,9 +330,17 @@ func TestBatchOverwriteConfirmationAndSaveAsToDir(t *testing.T) {
 		t.Fatalf("click 选择图片文件: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("one.png") || !tt.HasText("two.jpg") || !tt.HasText("anim.gif") || !tt.HasText("已压缩") || !tt.HasText("无需压缩") {
+	if !tt.HasText("one.png") || !tt.HasText("two.jpg") || !tt.HasText("anim.gif") || !tt.HasText("已优化 2 张") || !tt.HasText("无需压缩") {
 		t.Fatalf("missing batch items/statuses: %q", tt.Texts())
 	}
+
+	if !tt.HasText("批量另存为") || !tt.HasText("覆盖原文件") || !tt.HasText("共减少") {
+		t.Fatalf("missing batch actions or savings: %q", tt.Texts())
+	}
+	if err := tt.Click("复制 one.png"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 
 	// 1) Save As to directory writes all 3 files without overwriting existing one.png.
 	if err := tt.Click("另存为"); err != nil {
@@ -346,6 +359,13 @@ func TestBatchOverwriteConfirmationAndSaveAsToDir(t *testing.T) {
 		t.Fatalf("expected compressed copy one-compressed.png: err=%v len=%d vs %d", err, len(copyData), len(p1Orig))
 	}
 
+	if !bytes.Equal(copied, copyData) {
+		t.Fatal("row copy should use the selected compressed PNG")
+	}
+	if !tt.HasText(FormatByteSize(len(p1Orig))+" → "+FormatByteSize(len(copyData))) || !tt.HasText(FormatSavedPercent(len(p1Orig), len(copyData))) {
+		t.Fatalf("missing size comparison: %q", tt.Texts())
+	}
+
 	// 2) Overwrite Original requires confirmation first.
 	if err := tt.Click("覆盖原文件"); err != nil {
 		t.Fatalf("click 覆盖原文件: %v", err)
@@ -354,6 +374,17 @@ func TestBatchOverwriteConfirmationAndSaveAsToDir(t *testing.T) {
 	if !tt.HasText("确认覆盖 2 个原文件") {
 		t.Fatalf("expected overwrite confirmation prompt for 2 shrinkable files: %q", tt.Texts())
 	}
+	if err := tt.Click("取消覆盖"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("确认覆盖 2 个原文件") {
+		t.Fatal("confirmation still visible after cancellation")
+	}
+	if err := tt.Click("覆盖原文件"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	beforeConfirm, _ := os.ReadFile(p1Path)
 	if len(beforeConfirm) != len(p1Orig) {
 		t.Fatal("original file was modified before user confirmed")
@@ -363,7 +394,7 @@ func TestBatchOverwriteConfirmationAndSaveAsToDir(t *testing.T) {
 		t.Fatalf("click 确认覆盖原文件: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("已覆盖 2 个原文件") {
+	if !tt.HasText("280×180 · 已覆盖") || !tt.HasText("已覆盖 2 个原文件") || tt.HasText("覆盖原文件") {
 		t.Fatalf("expected overwrite completion feedback: %q", tt.Texts())
 	}
 	p1After, _ := os.ReadFile(p1Path)
@@ -409,7 +440,7 @@ func TestSingleClipboardImageCopyAndSaveAs(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("剪贴板图片.png") {
+	if !tt.HasText("剪贴板图片.png") || !tt.HasText("240×160") || tt.HasText("覆盖原文件") || !tt.HasText("图片另存为") {
 		t.Fatalf("expected single clipboard image listed: %q", tt.Texts())
 	}
 
@@ -430,6 +461,26 @@ func TestSingleClipboardImageCopyAndSaveAs(t *testing.T) {
 		t.Fatalf("savedName = %q, want 剪贴板图片-compressed.png", savedName)
 	}
 
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
+	}
+}
+
+func TestMixedClipboardAndFailedFileActions(t *testing.T) {
+	input := feature.InputPayload{Kind: feature.InputImage, Images: []feature.ImageAttachment{
+		{Name: "截图.png", Data: makeRichColorPNG(t, 240, 160, true)},
+		{Name: "broken.png", SourcePath: filepath.Join(t.TempDir(), "broken.png"), Data: []byte("broken")},
+	}}
+	tt := ui.NewTester(func() {
+		New(nil, nil).RenderView(feature.ViewHost{InitialInput: &input})
+	}, 680, 380)
+	tt.Frame()
+	if !tt.HasText("压缩失败") || !tt.HasText("完成 1 张 · 失败 1 张") || tt.HasText("覆盖原文件") || !tt.HasText("图片另存为") || !tt.HasText("复制图片") {
+		t.Fatalf("expected actions for the only valid clipboard image: %q", tt.Texts())
+	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
 	}

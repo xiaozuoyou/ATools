@@ -830,7 +830,7 @@ func TestContextInjectionTextAndImageRecommendations(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if !tt.HasText("64×32") || !tt.HasText("另存为…") || !tt.HasText("覆盖原文件") || !tt.HasText("复制图片") {
+	if !tt.HasText("64×32") || !tt.HasText("图片另存为") || tt.HasText("覆盖原文件") || !tt.HasText("复制图片") {
 		t.Fatalf("expected lossless compressor panel with carried image: %q", tt.Texts())
 	}
 	if err := tt.Click("复制图片"); err != nil {
