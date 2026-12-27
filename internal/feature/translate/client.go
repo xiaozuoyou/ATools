@@ -51,7 +51,7 @@ func NewClient(endpoint string, httpClient *http.Client) *Client {
 		var transport http.RoundTripper
 		if dt, ok := http.DefaultTransport.(*http.Transport); ok {
 			tr := dt.Clone()
-			tr.Proxy = http.ProxyFromEnvironment
+			tr.Proxy = defaultProxyFunc()
 			transport = tr
 		}
 		httpClient = &http.Client{
