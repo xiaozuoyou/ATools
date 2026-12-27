@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -14,6 +13,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var (
@@ -128,19 +128,13 @@ func (plugin *Feature) editor(src *source, status *ui.Signal[string]) {
 	})
 	invalid := func() bool { return area.Get().Empty() }
 	confirm := ui.NewSignal(false)
-	copied := ui.NewSignal(false)
-	var cancel func()
 	closed := false
 	ui.OnCleanup(func() {
 		closed = true
-		if cancel != nil {
-			cancel()
-		}
 	})
 	ui.Watch(area.Get, func(next, prev image.Rectangle) {
 		if next != prev {
 			confirm.Set(false)
-			copied.Set(false)
 			status.Set("")
 		}
 	})
@@ -155,11 +149,8 @@ func (plugin *Feature) editor(src *source, status *ui.Signal[string]) {
 				status.Set("复制失败")
 				return
 			}
-			if cancel != nil {
-				cancel()
-			}
-			copied.Set(true)
-			cancel = ctx.After(1500*time.Millisecond, func() { copied.Set(false) })
+			status.Set("")
+			toast.Show(ctx, "已复制")
 			return
 		}
 		plugin.opts.SaveFile(src.name, data, func(path string, err error) {
@@ -169,7 +160,8 @@ func (plugin *Feature) editor(src *source, status *ui.Signal[string]) {
 			if err != nil {
 				status.Set("保存失败")
 			} else if path != "" {
-				status.Set("已保存")
+				status.Set("")
+				toast.Show(ctx, "已保存")
 			}
 		})
 	}
@@ -213,7 +205,8 @@ func (plugin *Feature) editor(src *source, status *ui.Signal[string]) {
 					status.Set("覆盖失败")
 					return
 				}
-				status.Set("已覆盖原图")
+				status.Set("")
+				toast.Show(ctx, "已覆盖原图")
 			})
 		}, func() {
 			if src.path != "" {
@@ -223,12 +216,7 @@ func (plugin *Feature) editor(src *source, status *ui.Signal[string]) {
 				ui.Button("另存为").Label("另存为").Style(theme.ButtonSecondaryActionStyle).Disabled(invalid).OnClick(func() { export(false) })
 			}
 			if plugin.opts.CopyImage != nil {
-				ui.PrimaryButton(func() string {
-					if copied.Get() {
-						return "已复制"
-					}
-					return "复制图片"
-				}).Label("复制图片").Style(theme.ButtonPrimaryActionStyle).Disabled(invalid).OnClick(func() { export(true) })
+				ui.PrimaryButton("复制图片").Label("复制图片").Style(theme.ButtonPrimaryActionStyle).Disabled(invalid).OnClick(func() { export(true) })
 			}
 		})
 	})

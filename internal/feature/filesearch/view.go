@@ -14,11 +14,11 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 const (
-	fsIconDecodePx   = 64
-	copyFeedbackTime = 1500 * time.Millisecond
+	fsIconDecodePx = 64
 )
 
 var (
@@ -198,15 +198,13 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	selectedPath := ui.NewSignal("")
 	loading := ui.NewSignal(false)
 	errMsg := ui.NewSignal("")
-	copied := ui.NewSignal(false)
 
 	var (
-		listEl          *ui.ListElement[Entry, string]
-		cleaned         bool
-		reqID           uint64
-		cancelInFlight  context.CancelFunc
-		cancelDebounce  func()
-		cancelCopyTimer func()
+		listEl         *ui.ListElement[Entry, string]
+		cleaned        bool
+		reqID          uint64
+		cancelInFlight context.CancelFunc
+		cancelDebounce func()
 	)
 
 	stopInFlight := func() {
@@ -222,10 +220,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if cancelDebounce != nil {
 			cancelDebounce()
 			cancelDebounce = nil
-		}
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-			cancelCopyTimer = nil
 		}
 	})
 
@@ -300,18 +294,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 		errMsg.Set("")
-		copied.Set(true)
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
-		timer := time.AfterFunc(copyFeedbackTime, func() {
-			c.Post(func() {
-				if !cleaned {
-					copied.Set(false)
-				}
-			})
-		})
-		cancelCopyTimer = func() { timer.Stop() }
+		toast.Show(c, "已复制路径")
 	}
 
 	runSearch := func(raw string) {
@@ -541,12 +524,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 
 				ui.Show(func() bool { return len(entries.Get()) > 0 }, func() {
 					ui.Row().Style(fsActionBtnsStyle).Children(func() {
-						ui.Button(func() string {
-							if copied.Get() {
-								return "已复制"
-							}
-							return "复制路径"
-						}).
+						ui.Button("复制路径").
 							Label("复制路径").
 							Style(theme.ButtonSecondaryCompactStyle).
 							KeepFocus().

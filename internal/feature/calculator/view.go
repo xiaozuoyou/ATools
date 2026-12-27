@@ -11,6 +11,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var (
@@ -107,25 +108,13 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 		persist(slices.Delete(slices.Clone(rows), index, index+1), count)
 	}
-	copied := ui.NewSignal(false)
-	ui.Watch(current.Get, func(_, _ preview) { copied.Set(false) })
-	var cancel func()
-	ui.OnCleanup(func() {
-		if cancel != nil {
-			cancel()
-		}
-	})
 	copyResult := func() {
 		value := strings.ReplaceAll(format(current.Peek().value), ",", "")
 		if f.copyText == nil || f.copyText(value) != nil {
 			status.Set("复制失败")
 			return
 		}
-		copied.Set(true)
-		if cancel != nil {
-			cancel()
-		}
-		cancel = ctx.After(1500*time.Millisecond, func() { copied.Set(false) })
+		toast.Show(ctx, "已复制")
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(theme.SpaceXL, theme.Space4XL), s.Gap(theme.SpaceLG)).Children(func() {
 		ui.Column().Style(theme.CardStyle, s.Width(0), s.Grow(3), s.Height(s.Fill)).Children(func() {
@@ -146,12 +135,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 					}
 					return s.FontSize(theme.FontSizeDisplay)
 				}))
-				ui.Button(func() string {
-					if copied.Get() {
-						return "已复制"
-					}
-					return "复制"
-				}).Label("复制结果").Style(theme.ButtonPrimaryCompactStyle).KeepFocus().Disabled(func() bool { return current.Get().message != "" }).OnClick(copyResult)
+				ui.Button("复制").Label("复制结果").Style(theme.ButtonPrimaryCompactStyle).KeepFocus().Disabled(func() bool { return current.Get().message != "" }).OnClick(copyResult)
 			})
 			ui.Show(func() bool { return status.Get() != "" }, func() { ui.Text(status).Style(caption, s.TextColor(theme.DangerText)) })
 			ui.DynamicOn(revision.Get, func(_ int) {

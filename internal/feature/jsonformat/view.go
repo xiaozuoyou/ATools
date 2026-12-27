@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -15,6 +14,7 @@ import (
 	"atools/internal/async"
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 const (
@@ -381,29 +381,19 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	selectedPath := ui.NewSignal(initSelPath)
 	selectedHasKey := ui.NewSignal(initSelHasKey)
 	copyCompact := ui.NewSignal(false)
-	copiedResult := ui.NewSignal(false)
-	copiedNodeTag := ui.NewSignal("")
 
 	collapsed := initCollapsed
 
 	runner := async.NewRunner(nil)
 	var (
-		cancelDebounce   func()
-		cancelCopyResult func()
-		cancelCopyNode   func()
-		cancelInitTimer  func()
+		cancelDebounce  func()
+		cancelInitTimer func()
 	)
 
 	ui.OnCleanup(func() {
 		runner.Close()
 		if cancelDebounce != nil {
 			cancelDebounce()
-		}
-		if cancelCopyResult != nil {
-			cancelCopyResult()
-		}
-		if cancelCopyNode != nil {
-			cancelCopyNode()
 		}
 		if cancelInitTimer != nil {
 			cancelInitTimer()
@@ -412,12 +402,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 
 	applyParseOutput := func(out parseOutput) {
 		parsing.Set(false)
-		copiedResult.Set(false)
-		copiedNodeTag.Set("")
-		if cancelCopyNode != nil {
-			cancelCopyNode()
-			cancelCopyNode = nil
-		}
 		if out.err != nil {
 			docSig.Set(nil)
 			collapsed = nil
@@ -522,7 +506,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			selectedID.Set(rows[0].NodeID)
 			selectedPath.Set(rows[0].Path)
 			selectedHasKey.Set(rows[0].IsObjEntry)
-			copiedNodeTag.Set("")
 		}
 	}
 
@@ -530,7 +513,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		selectedID.Set(row.NodeID)
 		selectedPath.Set(row.Path)
 		selectedHasKey.Set(row.IsObjEntry)
-		copiedNodeTag.Set("")
 	}
 
 	toggleNode := func(row TreeRow) {
@@ -594,7 +576,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 		copyCompact.Set(compact)
-		copiedResult.Set(false)
 		lastRaw = formatted
 		rawText.Set(formatted)
 		if docSig.Peek() == nil {
@@ -622,30 +603,14 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if f.copyText != nil {
 			_ = f.copyText(out)
 		}
-		copiedResult.Set(true)
-		if cancelCopyResult != nil {
-			cancelCopyResult()
-		}
-		cancelCopyResult = c.After(1500*time.Millisecond, func() {
-			if !runner.Closed() {
-				copiedResult.Set(false)
-			}
-		})
+		toast.Show(c, "已复制")
 	}
 
-	copyNodeText := func(tag, text string) {
+	copyNodeText := func(label, text string) {
 		if f.copyText != nil {
 			_ = f.copyText(text)
 		}
-		copiedNodeTag.Set(tag)
-		if cancelCopyNode != nil {
-			cancelCopyNode()
-		}
-		cancelCopyNode = c.After(1500*time.Millisecond, func() {
-			if !runner.Closed() {
-				copiedNodeTag.Set("")
-			}
-		})
+		toast.Show(c, label)
 	}
 
 	copySelectedPath := func() {
@@ -653,7 +618,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if p == "" {
 			return
 		}
-		copyNodeText("path", p)
+		copyNodeText("已复制路径", p)
 	}
 
 	copySelectedKey := func() {
@@ -665,7 +630,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if !ok {
 			return
 		}
-		copyNodeText("key", key)
+		copyNodeText("已复制 Key", key)
 	}
 
 	copySelectedValue := func() {
@@ -677,7 +642,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if !ok {
 			return
 		}
-		copyNodeText("value", val)
+		copyNodeText("已复制 Value", val)
 	}
 
 	clearAll := func() {
@@ -686,18 +651,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			cancelDebounce()
 			cancelDebounce = nil
 		}
-		if cancelCopyResult != nil {
-			cancelCopyResult()
-			cancelCopyResult = nil
-		}
-		if cancelCopyNode != nil {
-			cancelCopyNode()
-			cancelCopyNode = nil
-		}
 		lastRaw = ""
 		copyCompact.Set(false)
-		copiedResult.Set(false)
-		copiedNodeTag.Set("")
 		rawText.Set("")
 		applyParseOutput(parseOutput{})
 	}
@@ -713,7 +668,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			if row.NodeID == next {
 				selectedPath.Set(row.Path)
 				selectedHasKey.Set(row.IsObjEntry)
-				copiedNodeTag.Set("")
 				return
 			}
 		}
@@ -726,7 +680,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 		lastRaw = next
 		copyCompact.Set(false)
-		copiedResult.Set(false)
 		scheduleParse(next)
 	})
 
@@ -738,7 +691,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				return
 			}
 			copyCompact.Set(false)
-			copiedResult.Set(false)
 			lastRaw = pasted
 			rawText.Set(pasted)
 			triggerParse(pasted)
@@ -846,9 +798,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 					Style(theme.ButtonSecondaryCompactStyle).
 					OnClick(clearAll)
 				ui.PrimaryButton(func() string {
-					if copiedResult.Get() {
-						return "已复制"
-					}
 					if copyCompact.Get() {
 						return "复制压缩"
 					}
@@ -939,32 +888,17 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 							ui.Text(selectedPath).Label("节点路径").Style(jfPathTextStyle)
 						})
 						ui.Row().Style(jfPathBtnGroupStyle).Children(func() {
-							ui.Button(func() string {
-								if copiedNodeTag.Get() == "path" {
-									return "已复制"
-								}
-								return "复制路径"
-							}).
+							ui.Button("复制路径").
 								Label("复制路径").
 								Disabled(func() bool { return selectedPath.Get() == "" }).
 								Style(theme.ButtonSecondaryCompactStyle).
 								OnClick(copySelectedPath)
-							ui.Button(func() string {
-								if copiedNodeTag.Get() == "key" {
-									return "已复制"
-								}
-								return "复制 Key"
-							}).
+							ui.Button("复制 Key").
 								Label("复制 Key").
 								Disabled(func() bool { return !selectedHasKey.Get() }).
 								Style(theme.ButtonSecondaryCompactStyle).
 								OnClick(copySelectedKey)
-							ui.Button(func() string {
-								if copiedNodeTag.Get() == "value" {
-									return "已复制"
-								}
-								return "复制 Value"
-							}).
+							ui.Button("复制 Value").
 								Label("复制 Value").
 								Disabled(func() bool { return selectedPath.Get() == "" }).
 								Style(theme.ButtonSecondaryCompactStyle).

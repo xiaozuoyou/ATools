@@ -9,6 +9,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var _ feature.CustomViewFeature = (*Feature)(nil)
@@ -95,8 +96,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	tsInput := ui.NewSignal(initialTS)
 	dateInput := ui.NewSignal(initialDate)
 
-	copiedTag := ui.NewSignal("") // "", "now", "date", "ts"
-	var cancelCopyTimer func()
 	var cancelTick func()
 	cleaned := false
 
@@ -122,25 +121,16 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if cancelTick != nil {
 			cancelTick()
 		}
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
 	})
 
-	copyWithFeedback := func(tag, value string) {
+	copyWithFeedback := func(value string) {
 		if value == "" {
 			return
 		}
 		if f.copyText != nil {
 			_ = f.copyText(value)
 		}
-		copiedTag.Set(tag)
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
-		cancelCopyTimer = c.After(1500*time.Millisecond, func() {
-			copiedTag.Set("")
-		})
+		toast.Show(c, "已复制")
 	}
 
 	// Keep tsInput scale aligned when the user switches seconds/ms/ns if tsInput holds a valid value.
@@ -246,13 +236,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						liveNow.Set(f.now())
 					}
 				})
-				ui.Button(func() string {
-					if copiedTag.Get() == "now" {
-						return "已复制"
-					}
-					return "复制"
-				}).Label("复制当前时间戳").Style(theme.ButtonPrimaryRegularStyle).OnClick(func() {
-					copyWithFeedback("now", liveTimestamp.Peek())
+				ui.Button("复制").Label("复制当前时间戳").Style(theme.ButtonPrimaryRegularStyle).OnClick(func() {
+					copyWithFeedback(liveTimestamp.Peek())
 				})
 			})
 		})
@@ -283,13 +268,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return tsResultErrorStyle
 					}))
 				})
-				ui.Button(func() string {
-					if copiedTag.Get() == "date" {
-						return "已复制"
-					}
-					return "复制"
-				}).Label("复制日期结果").Style(theme.ButtonSecondaryRegularStyle).Disabled(func() bool { return tsToDate.Get() == "" }).OnClick(func() {
-					copyWithFeedback("date", tsToDate.Peek())
+				ui.Button("复制").Label("复制日期结果").Style(theme.ButtonSecondaryRegularStyle).Disabled(func() bool { return tsToDate.Get() == "" }).OnClick(func() {
+					copyWithFeedback(tsToDate.Peek())
 				})
 			})
 		})
@@ -321,13 +301,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						return tsResultErrorStyle
 					}))
 				})
-				ui.Button(func() string {
-					if copiedTag.Get() == "ts" {
-						return "已复制"
-					}
-					return "复制"
-				}).Label("复制时间戳结果").Style(theme.ButtonSecondaryRegularStyle).Disabled(func() bool { return dateToTs.Get() == "" }).OnClick(func() {
-					copyWithFeedback("ts", dateToTs.Peek())
+				ui.Button("复制").Label("复制时间戳结果").Style(theme.ButtonSecondaryRegularStyle).Disabled(func() bool { return dateToTs.Get() == "" }).OnClick(func() {
+					copyWithFeedback(dateToTs.Peek())
 				})
 			})
 		})

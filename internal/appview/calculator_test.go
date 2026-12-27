@@ -2,6 +2,7 @@ package appview
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -40,12 +41,16 @@ func TestCalculatorSheet(t *testing.T) {
 	if copied != "1500" {
 		t.Fatal(copied)
 	}
+	if !tt.HasText("已复制") || !tt.HasExactText("复制") {
+		t.Fatalf("expected toast 已复制 while keeping button label 复制: %v", tt.Texts())
+	}
 	tt.Key(0, ui.KeyEnter)
 	expect("500*3")
 	tt.Type("ans/2=")
 	expect("= 750")
+	tt.Advance(1600 * time.Millisecond)
 	if tt.HasText("已复制") {
-		t.Fatal("new result retained stale copy status")
+		t.Fatal("copy toast did not auto-dismiss after timeout")
 	}
 	click("新建稿纸")
 	click("复用结果 ans/2")

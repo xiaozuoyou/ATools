@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"sync/atomic"
-	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -15,6 +14,7 @@ import (
 	"atools/internal/async"
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var (
@@ -191,7 +191,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	targetLang := ui.NewSignal("")
 	loading := ui.NewSignal(false)
 	errMsg := ui.NewSignal("")
-	copied := ui.NewSignal(false)
 
 	speechSideSig := ui.NewSignal(speechSideNone)
 	speechPhaseSig := ui.NewSignal(speechIdle)
@@ -202,7 +201,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	speechRunner := async.NewRunner(nil)
 	var (
 		cancelDebounce  func()
-		cancelCopyTimer func()
 		cancelInitTimer func()
 	)
 
@@ -227,9 +225,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		runner.Close()
 		if cancelDebounce != nil {
 			cancelDebounce()
-		}
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
 		}
 		if cancelInitTimer != nil {
 			cancelInitTimer()
@@ -382,7 +377,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if speechSideSig.Peek() == speechSideTarget {
 			stopSpeech()
 		}
-		copied.Set(false)
 		loading.Set(true)
 		errMsg.Set("")
 
@@ -437,21 +431,12 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if f.copyText != nil {
 			_ = f.copyText(val)
 		}
-		copied.Set(true)
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
-		cancelCopyTimer = c.After(1500*time.Millisecond, func() {
-			if !runner.Closed() {
-				copied.Set(false)
-			}
-		})
+		toast.Show(c, "已复制")
 	}
 
 	clearAll := func() {
 		stopSpeech()
 		sourceText.Set("")
-		copied.Set(false)
 		runTranslate()
 	}
 
@@ -573,12 +558,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 							"译文朗读加载中",
 							func() bool { return strings.TrimSpace(translatedText.Get()) == "" },
 						)
-						ui.Button(func() string {
-							if copied.Get() {
-								return "已复制"
-							}
-							return "复制"
-						}).
+						ui.Button("复制").
 							Label("复制译文").
 							Disabled(func() bool { return strings.TrimSpace(translatedText.Get()) == "" }).
 							Style(theme.ButtonSecondaryCompactStyle).

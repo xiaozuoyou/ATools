@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -14,6 +13,7 @@ import (
 	"atools/internal/async"
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var (
@@ -29,19 +29,11 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 	result := ui.NewSignal[*preview](nil)
 	status := ui.NewSignal("")
 	busy := ui.NewSignal(false)
-	var cancel func()
 	clear := func() {
-		if cancel != nil {
-			cancel()
-			cancel = nil
-		}
 		status.Set("")
 	}
 	ui.OnCleanup(func() {
 		runner.Close()
-		if cancel != nil {
-			cancel()
-		}
 	})
 	start := func(photo feature.ImageAttachment) {
 		if runner.Closed() || busy.Peek() {
@@ -150,8 +142,7 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 							status.Set("复制失败")
 							return
 						}
-						status.Set("已复制")
-						cancel = ctx.After(1500*time.Millisecond, func() { status.Set("") })
+						toast.Show(ctx, "已复制")
 					})
 				}
 				if tool.options.SaveFile != nil {
@@ -164,7 +155,7 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 							if err != nil {
 								status.Set("保存失败")
 							} else if path != "" {
-								status.Set("已保存")
+								toast.Show(ctx, "已保存")
 							}
 						})
 					})
@@ -179,7 +170,7 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 						case err != nil:
 							status.Set("保存失败")
 						default:
-							status.Set("已保存到原目录")
+							toast.Show(ctx, "已保存到原目录")
 						}
 					})
 				}

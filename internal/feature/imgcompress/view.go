@@ -3,9 +3,9 @@ package imgcompressfeature
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -13,6 +13,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var (
@@ -134,14 +135,9 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	itemsSig := ui.NewSignalFunc([]BatchItem(nil), batchItemsEqual)
 	confirmOverwrite := ui.NewSignal(false)
 	statusMsg := ui.NewSignal("")
-	copiedID := ui.NewSignal("")
 
-	var cancelCopyTimer func()
 	ui.OnCleanup(func() {
 		cancel()
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
 	})
 
 	enqueue := func(inputs []feature.ImageAttachment) {
@@ -262,7 +258,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		itemsSig.Set(cur)
 		switch {
 		case okCount > 0 && failCount == 0:
-			statusMsg.Set(fmt.Sprintf("已覆盖 %d 个原文件", okCount))
+			statusMsg.Set("")
+			toast.Show(c, fmt.Sprintf("已覆盖 %d 个原文件", okCount))
 		case okCount > 0 && failCount > 0:
 			statusMsg.Set(fmt.Sprintf("已覆盖 %d 个，失败 %d 个（%s）", okCount, failCount, lastErr))
 		case failCount > 0:
@@ -298,7 +295,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				if savedPath == "" {
 					return
 				}
-				statusMsg.Set("已另存为：" + savedPath)
+				statusMsg.Set("")
+				toast.Show(c, "已另存为："+filepath.Base(savedPath))
 			})
 			return
 		}
@@ -324,7 +322,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				statusMsg.Set(fmt.Sprintf("已保存 %d 个，部分失败：%s", n, saveErr.Error()))
 				return
 			}
-			statusMsg.Set(fmt.Sprintf("已另存 %d 个文件", n))
+			statusMsg.Set("")
+			toast.Show(c, fmt.Sprintf("已另存 %d 个文件", n))
 		})
 	}
 
@@ -338,23 +337,14 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			statusMsg.Set("写入剪贴板失败")
 			return
 		}
-		copiedID.Set(it.ID)
 		statusMsg.Set("")
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
-		cancelCopyTimer = c.After(1500*time.Millisecond, func() {
-			if ctx.Err() == nil {
-				copiedID.Set("")
-			}
-		})
+		toast.Show(c, "已复制")
 	}
 
 	clearAll := func() {
 		cancel()
 		ctx, cancel = context.WithCancel(context.Background())
 		f.setCancel(cancel)
-		copiedID.Set("")
 		itemsSig.Set(nil)
 		confirmOverwrite.Set(false)
 		statusMsg.Set("")
@@ -402,12 +392,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		return result
 	})
 	copyButton := func(it BatchItem, title, label string) {
-		ui.Button(func() string {
-			if copiedID.Get() == it.ID {
-				return "已复制"
-			}
-			return title
-		}).Label(label).Style(theme.ButtonSecondaryCompactStyle).OnClick(func() { copyImage(it) })
+		ui.Button(title).Label(label).Style(theme.ButtonSecondaryCompactStyle).OnClick(func() { copyImage(it) })
 	}
 
 	ui.Column().

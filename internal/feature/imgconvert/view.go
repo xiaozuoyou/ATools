@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -17,6 +16,7 @@ import (
 	"atools/internal/feature"
 	compressor "atools/internal/feature/imgcompress"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var (
@@ -58,13 +58,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	busy := ui.NewSignal(false)
 	confirm := ui.NewSignal(false)
 	message := ui.NewSignal("")
-	copied := ui.NewSignal[*result](nil)
-	var stopTimer func()
 	ui.OnCleanup(func() {
 		runner.Close()
-		if stopTimer != nil {
-			stopTimer()
-		}
 	})
 
 	var inputs []feature.ImageAttachment
@@ -72,7 +67,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		runner.Cancel()
 		confirm.Set(false)
 		message.Set("")
-		copied.Set(nil)
 		if reset {
 			current.Set(&batch{})
 			inputs = nil
@@ -153,21 +147,18 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			message.Set("复制失败")
 			return
 		}
-		copied.Set(item)
 		message.Set("")
-		if stopTimer != nil {
-			stopTimer()
-		}
-		stopTimer = c.After(1500*time.Millisecond, func() { copied.Set(nil) })
+		toast.Show(c, "已复制")
 	}
 	save := func(items []result, dir string, overwrite bool) {
 		confirm.Set(false)
 		count, err := saveBatch(items, dir, overwrite)
-		msg := fmt.Sprintf("已保存 %d 张", count)
 		if err != nil {
-			msg += fmt.Sprintf(" · 失败 %d 张：%v", len(items)-count, err)
+			message.Set(fmt.Sprintf("已保存 %d 张 · 失败 %d 张：%v", count, len(items)-count, err))
+			return
 		}
-		message.Set(msg)
+		message.Set("")
+		toast.Show(c, fmt.Sprintf("已保存 %d 张", count))
 	}
 	saveAs := func() {
 		items := current.Peek().valid
@@ -180,7 +171,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				if err != nil {
 					message.Set("保存失败")
 				} else if path != "" {
-					message.Set("已保存：" + filepath.Base(path))
+					message.Set("")
+					toast.Show(c, "已保存："+filepath.Base(path))
 				}
 			})
 		} else if f.opts.PickDirectory != nil {
@@ -232,12 +224,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 							return
 						}
 						ui.Text(compressor.FormatByteSize(len(item.Data))+" → "+compressor.FormatByteSize(len(item.output))).Style(caption, s.FontFeatures("tnum"))
-						ui.Button(func() string {
-							if copied.Get() == item {
-								return "已复制"
-							}
-							return "复制"
-						}).Label("复制 " + item.Name).Style(theme.ButtonSecondaryCompactStyle).OnClick(func() { copyRow(item) })
+						ui.Button("复制").Label("复制 " + item.Name).Style(theme.ButtonSecondaryCompactStyle).OnClick(func() { copyRow(item) })
 					})
 				})
 			})

@@ -3,16 +3,19 @@ package appview
 import (
 	"sync/atomic"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/config"
 	"atools/internal/feature"
+	jsonformatfeature "atools/internal/feature/jsonformat"
 	timestampfeature "atools/internal/feature/timestamp"
 	urlencodefeature "atools/internal/feature/urlencode"
 	"atools/internal/icons"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 type spyCustomFeature struct {
@@ -485,5 +488,103 @@ func TestDetachedViewWithoutPlaceholderAndIndependentFromPanel(t *testing.T) {
 	}
 	if st := pt.StaticEffects(); len(st) != 0 {
 		t.Errorf("panel static effects: %v", st)
+	}
+}
+
+func TestToastInMainPanelAndDetachedWindow(t *testing.T) {
+	var copied []string
+	jf := jsonformatfeature.New(func(v string) error {
+		copied = append(copied, v)
+		return nil
+	})
+	reg := feature.NewRegistry()
+	reg.Register(jf)
+
+	// 1. Main panel: toast appears, replaces without stacking, keeps button labels stable,
+	// and PrepareShow clears active toast on re-wake.
+	panel := NewPanel(Options{
+		Registry:       reg,
+		InitialEnabled: []string{jsonformatfeature.FeatureID},
+	})
+	pt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	defer pt.Close()
+
+	payload := &feature.InputPayload{Kind: feature.InputText, Text: `{"name":"ATools"}`}
+	panel.enterFeatureWithPayload(jsonformatfeature.FeatureID, payload)
+	pt.Frame()
+
+	if err := pt.Click("JSON.name"); err != nil {
+		t.Fatalf("panel select node: %v", err)
+	}
+	pt.Frame()
+	if err := pt.Click("复制路径"); err != nil {
+		t.Fatalf("panel click 复制路径: %v", err)
+	}
+	pt.Frame()
+	if !pt.HasText("已复制路径") || !pt.HasExactText("复制路径") {
+		t.Fatalf("panel expected toast 已复制路径 and stable button 复制路径: %q", pt.Texts())
+	}
+
+	// Re-waking panel via PrepareShow clears active toast immediately.
+	panel.PrepareShow()
+	pt.Frame()
+	if pt.HasText("已复制路径") {
+		t.Fatalf("PrepareShow must dismiss stale toast: %q", pt.Texts())
+	}
+
+	// 2. Detached window: independent toast lifecycle, replaces and auto-dismisses.
+	dv := NewDetachedView(DetachedOptions{
+		Feature:      jf,
+		InitialInput: payload,
+	})
+	dt := ui.NewTester(dv.View, DetachedWidth, DetachedHeight)
+	defer dt.Close()
+	dt.Frame()
+
+	if err := dt.Click("JSON.name"); err != nil {
+		t.Fatalf("detached select node: %v", err)
+	}
+	dt.Frame()
+	if err := dt.Click("复制 Key"); err != nil {
+		t.Fatalf("detached click 复制 Key: %v", err)
+	}
+	dt.Frame()
+	if !dt.HasText("已复制 Key") || !dt.HasExactText("复制 Key") {
+		t.Fatalf("detached expected toast 已复制 Key and stable button: %q", dt.Texts())
+	}
+	// Panel must remain unaffected by detached window's toast.
+	if pt.HasText("已复制 Key") {
+		t.Fatalf("detached toast leaked into main panel: %q", pt.Texts())
+	}
+
+	// Replace with 复制 Value without stacking and reset timer.
+	dt.Advance(800 * time.Millisecond)
+	if err := dt.Click("复制 Value"); err != nil {
+		t.Fatalf("detached click 复制 Value: %v", err)
+	}
+	dt.Frame()
+	if dt.HasText("已复制 Key") || !dt.HasText("已复制 Value") || !dt.HasExactText("复制 Value") {
+		t.Fatalf("detached replace toast failed: %q", dt.Texts())
+	}
+
+	dt.Advance(toast.Duration + 100*time.Millisecond)
+	if dt.HasText("已复制 Value") {
+		t.Fatalf("detached toast did not auto-dismiss: %q", dt.Texts())
+	}
+
+	if len(copied) != 3 {
+		t.Fatalf("expected 3 copy calls, got %v", copied)
+	}
+	if u := pt.Untracked(); len(u) != 0 {
+		t.Errorf("panel untracked reads: %v", u)
+	}
+	if st := pt.StaticEffects(); len(st) != 0 {
+		t.Errorf("panel static effects: %v", st)
+	}
+	if u := dt.Untracked(); len(u) != 0 {
+		t.Errorf("detached untracked reads: %v", u)
+	}
+	if st := dt.StaticEffects(); len(st) != 0 {
+		t.Errorf("detached static effects: %v", st)
 	}
 }

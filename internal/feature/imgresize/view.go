@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -18,6 +17,7 @@ import (
 	"atools/internal/feature"
 	compress "atools/internal/feature/imgcompress"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 const (
@@ -103,7 +103,6 @@ type panel struct {
 	noUpscale              *ui.Signal[bool]
 	confirm, busy          *ui.Signal[bool]
 	status                 *ui.Signal[string]
-	cancelTimer            func()
 }
 
 func (tool *Feature) RenderView(host feature.ViewHost) {
@@ -130,9 +129,6 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 	})
 	ui.OnCleanup(func() {
 		view.runner.Close()
-		if view.cancelTimer != nil {
-			view.cancelTimer()
-		}
 	})
 	view.add(host.InitialInput.Attachments())
 	ui.Shortcut(ui.Cmd, ui.KeyV, view.paste)
@@ -507,19 +503,14 @@ func (view *panel) run(items []*picture, dir string, copyOnly bool) {
 				view.status.Set("复制失败")
 				return
 			}
-			view.status.Set("已复制")
-			if view.cancelTimer != nil {
-				view.cancelTimer()
-			}
-			view.cancelTimer = view.ctx.After(1500*time.Millisecond, func() {
-				if !view.runner.Closed() && view.status.Peek() == "已复制" {
-					view.status.Set("")
-				}
-			})
+			view.status.Set("")
+			toast.Show(view.ctx, "已复制")
 		} else if dir == "" {
-			view.status.Set(fmt.Sprintf("已覆盖 %d 张", res.count))
+			view.status.Set("")
+			toast.Show(view.ctx, fmt.Sprintf("已覆盖 %d 张", res.count))
 		} else {
-			view.status.Set(fmt.Sprintf("已保存 %d 张", res.count))
+			view.status.Set("")
+			toast.Show(view.ctx, fmt.Sprintf("已保存 %d 张", res.count))
 		}
 	})
 }

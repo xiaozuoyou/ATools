@@ -465,20 +465,19 @@ func TestViewCopyKeyValueFeedbackAndArrayElemDisabled(t *testing.T) {
 	if len(copied) != 1 || !strings.HasPrefix(copied[0], "{\n  \"user\": {") {
 		t.Fatalf("copied root value = %v", copied)
 	}
-	if !tt.HasText("已复制") {
-		t.Fatalf("expected 已复制 feedback after 复制 Value: %q", tt.Texts())
+	if !tt.HasText("已复制 Value") {
+		t.Fatalf("expected 已复制 Value toast after 复制 Value: %q", tt.Texts())
+	}
+	if !tt.HasExactText("复制 Value") {
+		t.Fatalf("button label 复制 Value must stay unchanged: %q", tt.Texts())
 	}
 
-	// Switching selected node clears previous 已复制 feedback immediately.
+	// Switch to object string entry and copy Key: toast replaces previous one without stacking
+	// and button labels remain stable.
 	if err := tt.Click("JSON.user.name"); err != nil {
 		t.Fatalf("click JSON.user.name: %v", err)
 	}
 	tt.Frame()
-	if tt.HasText("已复制") {
-		t.Fatalf("switching node must clear active 已复制 feedback: %q", tt.Texts())
-	}
-
-	// Copy Key & Value on object string entry, and verify 1500ms reset.
 	if err := tt.Click("复制 Key"); err != nil {
 		t.Fatalf("click 复制 Key: %v", err)
 	}
@@ -486,12 +485,15 @@ func TestViewCopyKeyValueFeedbackAndArrayElemDisabled(t *testing.T) {
 	if len(copied) != 2 || copied[1] != "name" {
 		t.Fatalf("copied key = %v, want 'name'", copied)
 	}
-	if !tt.HasText("已复制") {
-		t.Fatalf("expected 已复制 after 复制 Key: %q", tt.Texts())
+	if !tt.HasText("已复制 Key") || tt.HasText("已复制 Value") {
+		t.Fatalf("expected 已复制 Key toast replacing previous toast: %q", tt.Texts())
+	}
+	if !tt.HasExactText("复制 Key") {
+		t.Fatalf("button label 复制 Key must stay unchanged: %q", tt.Texts())
 	}
 	tt.Advance(1600 * time.Millisecond)
 	if tt.HasText("已复制") {
-		t.Fatalf("expected 已复制 to reset after 1500ms: %q", tt.Texts())
+		t.Fatalf("expected 已复制 toast to dismiss after 1500ms: %q", tt.Texts())
 	}
 
 	if err := tt.Click("复制 Value"); err != nil {

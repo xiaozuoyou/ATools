@@ -5,13 +5,13 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 var _ feature.CustomViewFeature = (*Feature)(nil)
@@ -125,13 +125,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	hexUpper := ui.NewSignal(false)
 
 	result := ui.NewSignal(GeneratePassword(defaults))
-	copied := ui.NewSignal(false)
-	var cancelCopyTimer func()
-	ui.OnCleanup(func() {
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
-	})
 
 	currentPwdOpts := func() PasswordOptions {
 		n := int(math.Round(pwdLen.Peek()))
@@ -174,13 +167,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if f.copyText != nil {
 			_ = f.copyText(val)
 		}
-		copied.Set(true)
-		if cancelCopyTimer != nil {
-			cancelCopyTimer()
-		}
-		cancelCopyTimer = c.After(1500*time.Millisecond, func() {
-			copied.Set(false)
-		})
+		toast.Show(c, "已复制")
 	}
 
 	// Ensure at least one character class stays enabled.
@@ -399,12 +386,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 
 		ui.Row().Style(actionRowStyle).Children(func() {
 			ui.Button("重新生成").Label("重新生成").Style(theme.ButtonSecondaryActionStyle).OnClick(regenerate)
-			ui.Button(func() string {
-				if copied.Get() {
-					return "已复制"
-				}
-				return "复制"
-			}).Label("复制结果").Style(theme.ButtonPrimaryActionStyle).OnClick(copyCurrent)
+			ui.Button("复制").Label("复制结果").Style(theme.ButtonPrimaryActionStyle).OnClick(copyCurrent)
 		})
 	})
 }

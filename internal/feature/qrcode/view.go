@@ -3,7 +3,6 @@ package qrcodefeature
 import (
 	"fmt"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -12,6 +11,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/theme"
+	"atools/internal/toast"
 )
 
 const (
@@ -152,11 +152,6 @@ var (
 		s.FontSize(theme.FontSizeSub),
 		s.TextColor(theme.DangerText),
 	)
-	qrStatusStyle = s.Of(
-		s.FontSize(theme.FontSizeSub),
-		s.TextColor(theme.TextSecondary),
-		s.SingleLine(true),
-	)
 )
 
 // RenderView renders the interactive QR code generator and decoder view.
@@ -182,62 +177,30 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	modeIdx := ui.NewSignal(initialMode)
-	statusText := ui.NewSignal("")
-
 	// Generate mode state
 	inputText := ui.NewSignal(initialText)
 	levelIdx := ui.NewSignal(int(DefaultLevel))
 	sizeIdx := ui.NewSignal(DefaultSizeIndex)
 	qrOutput := ui.NewSignal[*generatedQR](nil)
 	genErr := ui.NewSignal("")
-	copiedImg := ui.NewSignal(false)
 
 	// Decode mode state
 	decodePhoto := ui.NewSignal[*decodedPhoto](nil)
 	decodeText := ui.NewSignal("")
 	decodeErr := ui.NewSignal("")
 	decodeBusy := ui.NewSignal(false)
-	copiedText := ui.NewSignal(false)
 
 	var (
-		closed         bool
-		decodeReqID    uint64
-		cancelStatus   func()
-		cancelCopyImg  func()
-		cancelCopyText func()
+		closed      bool
+		decodeReqID uint64
 	)
-
-	setStatus := func(msg string, autoClear bool) {
-		if cancelStatus != nil {
-			cancelStatus()
-			cancelStatus = nil
-		}
-		statusText.Set(msg)
-		if autoClear && msg != "" {
-			cancelStatus = ctx.After(1500*time.Millisecond, func() {
-				if !closed {
-					statusText.Set("")
-				}
-			})
-		}
-	}
 
 	ui.OnCleanup(func() {
 		closed = true
-		if cancelStatus != nil {
-			cancelStatus()
-		}
-		if cancelCopyImg != nil {
-			cancelCopyImg()
-		}
-		if cancelCopyText != nil {
-			cancelCopyText()
-		}
 	})
 
 	regenerate := func() {
 		raw := strings.TrimSpace(inputText.Peek())
-		copiedImg.Set(false)
 		if raw == "" {
 			qrOutput.Set(nil)
 			genErr.Set("")
@@ -270,8 +233,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		inputText.Set("")
 		qrOutput.Set(nil)
 		genErr.Set("")
-		copiedImg.Set(false)
-		setStatus("", false)
 	}
 
 	copyQRImage := func() {
@@ -280,19 +241,10 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 		if err := f.opts.CopyImage(out.png); err != nil {
-			setStatus("复制图片失败", true)
+			toast.Error(ctx, "复制图片失败")
 			return
 		}
-		copiedImg.Set(true)
-		setStatus("已复制图片", true)
-		if cancelCopyImg != nil {
-			cancelCopyImg()
-		}
-		cancelCopyImg = ctx.After(1500*time.Millisecond, func() {
-			if !closed {
-				copiedImg.Set(false)
-			}
-		})
+		toast.Show(ctx, "已复制图片")
 	}
 
 	saveQRImage := func() {
@@ -306,9 +258,9 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 				return
 			}
 			if err != nil {
-				setStatus("保存失败", true)
+				toast.Error(ctx, "保存失败")
 			} else if savedPath != "" {
-				setStatus("已保存 PNG", true)
+				toast.Show(ctx, "已保存 PNG")
 			}
 		})
 	}
@@ -319,8 +271,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		decodePhoto.Set(nil)
 		decodeText.Set("")
 		decodeErr.Set("")
-		copiedText.Set(false)
-		setStatus("", false)
 	}
 
 	startDecode := func(photo feature.ImageAttachment) {
@@ -333,8 +283,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		decodeBusy.Set(true)
 		decodeText.Set("")
 		decodeErr.Set("")
-		copiedText.Set(false)
-		setStatus("", false)
 
 		go func() {
 			var (
@@ -428,19 +376,10 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 		if err := f.opts.CopyText(val); err != nil {
-			setStatus("复制文本失败", true)
+			toast.Error(ctx, "复制文本失败")
 			return
 		}
-		copiedText.Set(true)
-		setStatus("已复制文本", true)
-		if cancelCopyText != nil {
-			cancelCopyText()
-		}
-		cancelCopyText = ctx.After(1500*time.Millisecond, func() {
-			if !closed {
-				copiedText.Set(false)
-			}
-		})
+		toast.Show(ctx, "已复制文本")
 	}
 
 	if host.SetPasteHandler != nil {
@@ -504,7 +443,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	ui.Column().Style(qrPanelStyle).OnFileDrop(dropFiles).Children(func() {
 		ui.Row().Style(qrTopBarStyle).Children(func() {
 			ui.Segmented(modeIdx, "生成", "识别").Label("二维码模式")
-			ui.Text(statusText).Label("操作状态").Style(qrStatusStyle)
 		})
 
 		ui.DynamicOn(modeIdx.Get, func(mode int) {
@@ -559,12 +497,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 					ui.Column().Style(qrCardStyle).Children(func() {
 						ui.Row().Style(qrCardHeaderStyle).Children(func() {
 							ui.Text("识别结果").Style(qrCardTitleStyle)
-							ui.PrimaryButton(func() string {
-								if copiedText.Get() {
-									return "已复制"
-								}
-								return "复制文本"
-							}).
+							ui.PrimaryButton("复制文本").
 								Label("复制识别文本").
 								Disabled(func() bool { return decodeText.Get() == "" || f.opts.CopyText == nil }).
 								Style(theme.ButtonPrimaryCompactStyle).
@@ -638,7 +571,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 							OnClick(func() {
 								regenerate()
 								if qrOutput.Peek() != nil {
-									setStatus("已重新生成", true)
+									toast.Show(ctx, "已重新生成")
 								}
 							})
 					})
@@ -675,12 +608,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 					})
 
 					ui.Row().Style(qrActionRowStyle).Children(func() {
-						ui.Button(func() string {
-							if copiedImg.Get() {
-								return "已复制"
-							}
-							return "复制图片"
-						}).
+						ui.Button("复制图片").
 							Label("复制二维码图片").
 							Disabled(func() bool { return qrOutput.Get() == nil || f.opts.CopyImage == nil }).
 							Style(theme.ButtonSecondaryCompactStyle).
