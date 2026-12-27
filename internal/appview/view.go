@@ -693,12 +693,15 @@ func (p *Panel) View() {
 			p.cycleScopedTab(-1)
 		}
 	})
-	ui.Shortcut(0, ui.KeyEnter, func() {
+	submit := ui.NewSignal(uint64(0))
+	submitInput := func() {
 		if p.isCustomViewPeek() {
+			submit.Update(func(seq uint64) uint64 { return seq + 1 })
 			return
 		}
 		p.confirmSelected()
-	})
+	}
+	ui.Shortcut(0, ui.KeyEnter, submitInput)
 	ui.Shortcut(0, ui.KeyBackspace, func() {
 		if p.isCustomViewPeek() {
 			return
@@ -837,12 +840,7 @@ func (p *Panel) View() {
 							}
 							return p.tryPasteImage(c, text)
 						}).
-						OnSubmit(func() {
-							if p.isCustomViewPeek() {
-								return
-							}
-							p.confirmSelected()
-						}).
+						OnSubmit(submitInput).
 						Label("万能搜索框").
 						OnKey(func(ev ui.KeyEvent) bool {
 							if ev.Key == ui.KeyTab && !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
@@ -971,6 +969,7 @@ func (p *Panel) View() {
 								SetPasteHandler: func(handler func()) { p.pasteHandler = handler },
 
 								Query:        p.query,
+								Submit:       submit,
 								InitialInput: p.enteredPayload,
 								Hide:         p.hide,
 							})

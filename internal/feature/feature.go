@@ -201,10 +201,10 @@ type ContextActionProvider interface {
 // ViewHost exposes minimal launcher services to a CustomViewFeature.
 type ViewHost struct {
 	SetPasteHandler func(func())
-
-	Query        *ui.Signal[string]
-	InitialInput *InputPayload
-	Hide         func()
+	Submit          *ui.Signal[uint64]
+	Query           *ui.Signal[string]
+	InitialInput    *InputPayload
+	Hide            func()
 }
 
 // CustomViewFeature is an optional interface for tools that render an interactive
@@ -274,10 +274,10 @@ func EnterResult(meta Metadata, metaText string, score int) Result {
 
 // Registry manages registered features, MRU ordering, plugin enablement, and search.
 type Registry struct {
-	features        []Feature
-	byID            map[string]Feature
-	contextActions  []ContextActionProvider
-	market          Metadata
+	features       []Feature
+	byID           map[string]Feature
+	contextActions []ContextActionProvider
+	market         Metadata
 }
 
 // NewRegistry creates an empty feature registry with the built-in Plugin Market metadata.

@@ -28,6 +28,7 @@ import (
 	"atools/internal/clipboard"
 	"atools/internal/config"
 	"atools/internal/feature"
+	calculatorfeature "atools/internal/feature/calculator"
 	clipboardfeature "atools/internal/feature/clipboard"
 	cropfeature "atools/internal/feature/crop"
 	imgcompressfeature "atools/internal/feature/imgcompress"
@@ -196,6 +197,7 @@ func (a *atoolsApp) ready() {
 	}))
 	a.registry.Register(clipboardfeature.New(store, a.selectClipboardItem))
 	a.registry.Register(timestampfeature.New(a.copyToolText))
+	a.registry.Register(calculatorfeature.New(dataDir, a.copyToolText))
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
 	if runtime.GOOS == "darwin" {
