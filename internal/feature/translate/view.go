@@ -18,6 +18,20 @@ import (
 )
 
 var (
+	speakerIdleIcon = ui.MustParseSVG([]byte(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">` +
+			`<path d="M3.2 6H5.5L9.1 3.1C9.5 2.8 9.95 3.08 9.95 3.6V12.4C9.95 12.92 9.5 13.2 9.1 12.9L5.5 10H3.2C2.8 10 2.55 9.7 2.55 9.3V6.7C2.55 6.3 2.8 6 3.2 6Z" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>` +
+			`<path d="M12.3 5.65C13.05 6.3 13.45 7.12 13.45 8C13.45 8.88 13.05 9.7 12.3 10.35" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>` +
+			`</svg>`,
+	))
+	speakerPlayingIcon = ui.MustParseSVG([]byte(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">` +
+			`<path d="M2.2 5.9H4.5L8.2 3.05C8.6 2.75 9.1 3.02 9.1 3.55V12.45C9.1 12.98 8.6 13.25 8.2 12.95L4.5 10.1H2.2C1.78 10.1 1.5 9.78 1.5 9.35V6.65C1.5 6.22 1.78 5.9 2.2 5.9Z" fill="currentColor"/>` +
+			`<path d="M11 5.65C11.65 6.28 12 7.1 12 8C12 8.9 11.65 9.72 11 10.35" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>` +
+			`<path d="M12.75 3.9C13.85 5 14.45 6.44 14.45 8C14.45 9.56 13.85 11 12.75 12.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>` +
+			`</svg>`,
+	))
+
 	trPanelStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
@@ -106,6 +120,42 @@ var (
 		s.Width(s.Fill),
 		s.FontSize(theme.FontSizeSub),
 		s.TextColor(theme.DangerText),
+	)
+	trSpeechIconButtonStyle = s.Of(
+		s.Width(theme.BtnHeightCompact),
+		s.Height(theme.BtnHeightCompact),
+		s.Radius(theme.RadiusSM),
+		s.BorderWidth(0),
+		s.Background(s.Transparent),
+		s.TextColor(theme.TextSecondary),
+		s.Hover(s.Background(theme.BgHover), s.TextColor(theme.TextPrimary)),
+		s.Pressed(s.Background(theme.BgPressed), s.TextColor(theme.TextPrimary)),
+		s.Disabled(
+			s.Background(s.Transparent),
+			s.TextColor(theme.TextDisabled),
+			s.Opacity(1),
+		),
+	)
+	trSpeechLoadingButtonStyle = s.Of(
+		s.TextColor(theme.TextMuted),
+		s.Hover(s.Background(theme.BgHover), s.TextColor(theme.TextPrimary)),
+		s.Pressed(s.Background(theme.BgPressed), s.TextColor(theme.TextPrimary)),
+	)
+	trSpeechPlayingButtonStyle = s.Of(
+		s.TextColor(theme.Accent),
+		s.Hover(s.Background(theme.BgHover), s.TextColor(theme.AccentHover)),
+		s.Pressed(s.Background(theme.BgPressed), s.TextColor(theme.AccentPressed)),
+	)
+	trSpeechIconStyle = s.Of(
+		s.Width(theme.FontSizeTitle),
+		s.Height(theme.FontSizeTitle),
+		s.NoShrink(true),
+	)
+	trSpeechSpinnerStyle = s.Of(
+		s.Width(theme.FontSizeTitle),
+		s.Height(theme.FontSizeTitle),
+		s.NoShrink(true),
+		s.TextColor(theme.TextMuted),
 	)
 )
 
@@ -239,19 +289,67 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		})
 	}
 
-	speechButtonText := func(side speechSide) func() string {
-		return func() string {
-			curSide, curPhase := speechSideSig.Get(), speechPhaseSig.Get()
-			if curSide == side {
-				switch curPhase {
-				case speechLoading:
-					return "加载中…"
-				case speechPlaying:
-					return "停止"
-				}
-			}
-			return "朗读"
+	speechPhaseFor := func(side speechSide) speechPhase {
+		if speechSideSig.Get() == side {
+			return speechPhaseSig.Get()
 		}
+		return speechIdle
+	}
+
+	speechButtonLabel := func(side speechSide, idleLabel, stopLabel string) func() string {
+		return func() string {
+			if speechPhaseFor(side) != speechIdle {
+				return stopLabel
+			}
+			return idleLabel
+		}
+	}
+
+	speechButtonTooltip := func(side speechSide, idleLabel string) func() string {
+		return func() string {
+			switch speechPhaseFor(side) {
+			case speechLoading:
+				return "加载中，点击停止"
+			case speechPlaying:
+				return "停止朗读"
+			default:
+				return idleLabel
+			}
+		}
+	}
+
+	renderSpeechButton := func(side speechSide, idleLabel, stopLabel, spinnerLabel string, disabled func() bool) {
+		ui.ButtonBase().
+			Label(speechButtonLabel(side, idleLabel, stopLabel)).
+			Tooltip(speechButtonTooltip(side, idleLabel)).
+			Disabled(disabled).
+			Style(trSpeechIconButtonStyle, s.Dynamic(func() s.Attr {
+				switch speechPhaseFor(side) {
+				case speechPlaying:
+					return trSpeechPlayingButtonStyle
+				case speechLoading:
+					return trSpeechLoadingButtonStyle
+				default:
+					return s.Attr{}
+				}
+			})).
+			OnClick(func() { toggleSpeech(side) }).
+			Children(func() {
+				ui.Show(
+					func() bool { return speechPhaseFor(side) == speechLoading },
+					func() {
+						ui.Spinner().Label(spinnerLabel).Style(trSpeechSpinnerStyle)
+					},
+					func() {
+						ui.Icon(func() *ui.SVG {
+							if speechPhaseFor(side) == speechPlaying {
+								return speakerPlayingIcon
+							}
+							return speakerIdleIcon
+						}).Style(trSpeechIconStyle)
+					},
+				)
+			})
 	}
 
 	runTranslate := func() {
@@ -438,11 +536,13 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 							}
 							return DirectionLabel(DirectionMode(modeIdx.Get()), txt) + " · " + chars
 						}).Label("原文状态").Style(trMetaHintStyle)
-						ui.Button(speechButtonText(speechSideSource)).
-							Label("朗读原文").
-							Disabled(func() bool { return strings.TrimSpace(sourceText.Get()) == "" }).
-							Style(theme.ButtonSecondaryCompactStyle).
-							OnClick(func() { toggleSpeech(speechSideSource) })
+						renderSpeechButton(
+							speechSideSource,
+							"朗读原文",
+							"停止朗读原文",
+							"原文朗读加载中",
+							func() bool { return strings.TrimSpace(sourceText.Get()) == "" },
+						)
 					})
 				})
 				ui.TextArea(sourceText).
@@ -462,11 +562,13 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 								Style(theme.ButtonSecondaryCompactStyle).
 								OnClick(runTranslate)
 						})
-						ui.Button(speechButtonText(speechSideTarget)).
-							Label("朗读译文").
-							Disabled(func() bool { return strings.TrimSpace(translatedText.Get()) == "" }).
-							Style(theme.ButtonSecondaryCompactStyle).
-							OnClick(func() { toggleSpeech(speechSideTarget) })
+						renderSpeechButton(
+							speechSideTarget,
+							"朗读译文",
+							"停止朗读译文",
+							"译文朗读加载中",
+							func() bool { return strings.TrimSpace(translatedText.Get()) == "" },
+						)
 						ui.Button(func() string {
 							if copied.Get() {
 								return "已复制"

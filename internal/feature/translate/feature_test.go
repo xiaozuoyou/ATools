@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
+	"atools/internal/theme"
 )
 
 func waitForCondition(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
@@ -412,7 +414,17 @@ func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
 	tt := ui.NewTester(func() { f.RenderView(feature.ViewHost{}) }, 680, 360)
 	defer tt.Close()
 
-	// Empty state: speech buttons are disabled and clicking must not invoke TTS.
+	// Empty state: speech icon buttons are disabled, accessible, and clicking must not invoke TTS.
+	if node, ok := tt.AccessNamed("朗读原文"); !ok || node.Role != ui.RoleButton {
+		t.Fatalf("expected accessible 朗读原文 button, got %+v (%v)", node, ok)
+	}
+	if node, ok := tt.AccessNamed("朗读译文"); !ok || node.Role != ui.RoleButton {
+		t.Fatalf("expected accessible 朗读译文 button, got %+v (%v)", node, ok)
+	}
+	texts := tt.Texts()
+	if slices.Contains(texts, "朗读") || slices.Contains(texts, "停止") || slices.Contains(texts, "加载中…") {
+		t.Fatalf("speech button must not render text labels; texts=%q", texts)
+	}
 	_ = tt.Click("朗读原文")
 	_ = tt.Click("朗读译文")
 	tt.Frame()
@@ -427,11 +439,14 @@ func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
 	tt.Type("hello world")
 	waitForCondition(t, tt, func() bool { return tt.HasText("你好世界") }, "translated text 你好世界")
 
-	// Click 朗读原文 -> starts playback with detectedLang "en" and displays "停止".
+	// Click 朗读原文 -> starts playback with detectedLang "en" and switches label to "停止朗读原文".
 	if err := tt.Click("朗读原文"); err != nil {
 		t.Fatalf("click 朗读原文: %v", err)
 	}
-	waitForCondition(t, tt, func() bool { return tt.HasText("停止") }, "source playback active")
+	waitForCondition(t, tt, func() bool {
+		_, ok := tt.AccessNamed("停止朗读原文")
+		return ok
+	}, "source playback active")
 	playMu.Lock()
 	firstPlay := activePlay
 	playMu.Unlock()
@@ -449,28 +464,38 @@ func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("switching to target did not cancel source playback")
 	}
-	waitForCondition(t, tt, func() bool { return playCount.Load() == 2 && tt.HasText("停止") }, "target playback active")
+	waitForCondition(t, tt, func() bool {
+		_, ok := tt.AccessNamed("停止朗读译文")
+		return playCount.Load() == 2 && ok
+	}, "target playback active")
 	playMu.Lock()
 	secondPlay := activePlay
 	playMu.Unlock()
 	<-secondPlay.started
 
-	// Clicking 朗读译文 again stops playback.
-	if err := tt.Click("朗读译文"); err != nil {
-		t.Fatalf("click 朗读译文 to stop: %v", err)
+	// Clicking 停止朗读译文 stops playback and restores "朗读译文".
+	if err := tt.Click("停止朗读译文"); err != nil {
+		t.Fatalf("click 停止朗读译文 to stop: %v", err)
 	}
 	select {
 	case <-secondPlay.canceled:
 	case <-time.After(2 * time.Second):
-		t.Fatal("clicking active 朗读译文 did not stop playback")
+		t.Fatal("clicking active 停止朗读译文 did not stop playback")
 	}
-	waitForCondition(t, tt, func() bool { return !tt.HasText("停止") && !tt.HasText("加载中…") }, "playback stopped state")
+	waitForCondition(t, tt, func() bool {
+		_, stopped := tt.AccessNamed("朗读译文")
+		_, loading := tt.Find("译文朗读加载中")
+		return stopped && !loading
+	}, "playback stopped state")
 
 	// Start source playback then clear text -> must cancel playback immediately.
 	if err := tt.Click("朗读原文"); err != nil {
 		t.Fatalf("click 朗读原文 again: %v", err)
 	}
-	waitForCondition(t, tt, func() bool { return playCount.Load() == 3 && tt.HasText("停止") }, "third playback active")
+	waitForCondition(t, tt, func() bool {
+		_, ok := tt.AccessNamed("停止朗读原文")
+		return playCount.Load() == 3 && ok
+	}, "third playback active")
 	playMu.Lock()
 	thirdPlay := activePlay
 	playMu.Unlock()
@@ -484,7 +509,10 @@ func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("clearing text did not cancel playback")
 	}
-	waitForCondition(t, tt, func() bool { return !tt.HasText("停止") }, "playback reset after clear")
+	waitForCondition(t, tt, func() bool {
+		_, ok := tt.AccessNamed("朗读原文")
+		return ok
+	}, "playback reset after clear")
 
 	// Type French text -> detectedLang "fr" used for source TTS, and StopSpeech() cancels on window hide.
 	if err := tt.Focus("原文输入"); err != nil {
@@ -496,7 +524,10 @@ func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
 	if err := tt.Click("朗读原文"); err != nil {
 		t.Fatalf("click 朗读原文 for French: %v", err)
 	}
-	waitForCondition(t, tt, func() bool { return playCount.Load() == 4 && tt.HasText("停止") }, "fourth playback active")
+	waitForCondition(t, tt, func() bool {
+		_, ok := tt.AccessNamed("停止朗读原文")
+		return playCount.Load() == 4 && ok
+	}, "fourth playback active")
 	playMu.Lock()
 	fourthPlay := activePlay
 	playMu.Unlock()
@@ -508,7 +539,10 @@ func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("StopSpeech did not cancel playback")
 	}
-	waitForCondition(t, tt, func() bool { return !tt.HasText("停止") }, "playback reset after StopSpeech")
+	waitForCondition(t, tt, func() bool {
+		_, ok := tt.AccessNamed("朗读原文")
+		return ok
+	}, "playback reset after StopSpeech")
 
 	// TTS HTTP failure displays speech error banner without triggering translation retry button.
 	failTTS.Store(true)
@@ -603,7 +637,8 @@ func TestTranslateTTSLoadingCancelAndManualDirection(t *testing.T) {
 
 	waitForCondition(t, tt, func() bool { return tt.HasText("Good morning") }, "initial translation")
 
-	// Click 朗读原文 while fetch hangs -> shows 加载中…, clicking again cancels in-flight HTTP fetch.
+	// Click 朗读原文 while fetch hangs -> shows spinner and switches label to "停止朗读原文",
+	// clicking again cancels in-flight HTTP fetch.
 	if err := tt.Click("朗读原文"); err != nil {
 		t.Fatalf("click 朗读原文: %v", err)
 	}
@@ -612,17 +647,25 @@ func TestTranslateTTSLoadingCancelAndManualDirection(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("TTS fetch did not start")
 	}
-	waitForCondition(t, tt, func() bool { return tt.HasText("加载中…") }, "loading feedback")
+	waitForCondition(t, tt, func() bool {
+		_, spinner := tt.Find("原文朗读加载中")
+		_, stopLabel := tt.AccessNamed("停止朗读原文")
+		return spinner && stopLabel
+	}, "loading feedback")
 
-	if err := tt.Click("朗读原文"); err != nil {
-		t.Fatalf("cancel loading 朗读原文: %v", err)
+	if err := tt.Click("停止朗读原文"); err != nil {
+		t.Fatalf("cancel loading 停止朗读原文: %v", err)
 	}
 	select {
 	case <-fetchCanceled:
 	case <-time.After(2 * time.Second):
 		t.Fatal("clicking during loading did not cancel TTS HTTP request")
 	}
-	waitForCondition(t, tt, func() bool { return !tt.HasText("加载中…") }, "loading cleared after cancel")
+	waitForCondition(t, tt, func() bool {
+		_, spinner := tt.Find("原文朗读加载中")
+		_, idleLabel := tt.AccessNamed("朗读原文")
+		return !spinner && idleLabel
+	}, "loading cleared after cancel")
 
 	// Switch to manual 英 → 中 and speak target ("zh-CN"), then close tester (ui.OnCleanup) -> cancels playback.
 	if err := tt.Click("英 → 中"); err != nil {
@@ -638,7 +681,11 @@ func TestTranslateTTSLoadingCancelAndManualDirection(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("target TTS playback did not start")
 	}
-	waitForCondition(t, tt, func() bool { return tt.HasText("停止") }, "playing feedback")
+	waitForCondition(t, tt, func() bool {
+		_, spinner := tt.Find("译文朗读加载中")
+		_, stopLabel := tt.AccessNamed("停止朗读译文")
+		return !spinner && stopLabel
+	}, "playing feedback")
 
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked signal reads: %v", u)
@@ -660,5 +707,158 @@ func TestTranslateTTSLoadingCancelAndManualDirection(t *testing.T) {
 	ttsMu.Unlock()
 	if len(langs) != 2 || langs[0] != "zh-CN" || langs[1] != "zh-CN" {
 		t.Fatalf("gotLangs = %v, want [zh-CN zh-CN]", langs)
+	}
+}
+
+func TestTranslateSpeechIconStatesAndThemes(t *testing.T) {
+	if u := speakerIdleIcon.Unsupported(); len(u) != 0 {
+		t.Fatalf("speakerIdleIcon unsupported SVG features: %v", u)
+	}
+	if u := speakerPlayingIcon.Unsupported(); len(u) != 0 {
+		t.Fatalf("speakerPlayingIcon unsupported SVG features: %v", u)
+	}
+
+	fetchStarted := make(chan struct{}, 1)
+	releaseFetch := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tts" {
+			select {
+			case fetchStarted <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseFetch:
+			case <-r.Context().Done():
+				return
+			}
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write([]byte("ID3-ok"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[[["你好","hello"]],null,"en"]`))
+	})
+
+	playEntered := make(chan struct{}, 1)
+	releasePlay := make(chan struct{})
+	f := NewWithEndpoint(nil, "https://translate.test/single", newTestHTTPClient(handler, 2*time.Second))
+	f.client.SetTTSEndpoint("https://translate.test/tts")
+	f.debounceDelay = 0
+	f.playAudio = func(ctx context.Context, _ []byte) error {
+		select {
+		case playEntered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-releasePlay:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	var uiCtx *ui.Context
+	tt := ui.NewTester(func() {
+		uiCtx = ui.Current()
+		uiCtx.SetTheme(theme.LightTheme())
+		f.RenderView(feature.ViewHost{})
+	}, 680, 340)
+	defer func() {
+		close(releasePlay)
+		tt.Close()
+	}()
+	tt.SetScale(2)
+
+	regionPixels := func(label string) []byte {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("element %q not found", label)
+		}
+		img := tt.Image()
+		x0, y0 := int(r.X*2), int(r.Y*2)
+		x1, y1 := int((r.X+r.W)*2), int((r.Y+r.H)*2)
+		out := make([]byte, 0, (x1-x0)*(y1-y0)*4)
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				c := img.RGBAAt(x, y)
+				out = append(out, c.R, c.G, c.B, c.A)
+			}
+		}
+		return out
+	}
+
+	// 1. Disabled state (empty source).
+	tt.Frame()
+	disabledPix := regionPixels("朗读原文")
+
+	// 2. Idle state (non-empty source).
+	if err := tt.Focus("原文输入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("hello")
+	waitForCondition(t, tt, func() bool { return tt.HasText("你好") }, "translation ready")
+	idlePix := regionPixels("朗读原文")
+	if string(disabledPix) == string(idlePix) {
+		t.Fatal("disabled and idle speaker icon pixels must differ")
+	}
+
+	// Hover state changes pixels cleanly.
+	if err := tt.Hover("朗读原文"); err != nil {
+		t.Fatal(err)
+	}
+	hoverPix := regionPixels("朗读原文")
+	if string(hoverPix) == string(idlePix) {
+		t.Fatal("hover state must update speaker icon button appearance")
+	}
+	tt.MoveTo(ui.Point{X: 2, Y: 2})
+
+	// 3. Loading state (spinner shown).
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-fetchStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("TTS fetch did not start")
+	}
+	waitForCondition(t, tt, func() bool {
+		_, ok := tt.Find("原文朗读加载中")
+		return ok
+	}, "loading spinner shown")
+	loadingPix := regionPixels("停止朗读原文")
+	if string(loadingPix) == string(idlePix) {
+		t.Fatal("loading spinner pixels must differ from idle icon")
+	}
+
+	// 4. Playing state (accent active speaker icon).
+	close(releaseFetch)
+	select {
+	case <-playEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("playback did not start")
+	}
+	waitForCondition(t, tt, func() bool {
+		_, spinner := tt.Find("原文朗读加载中")
+		_, stopBtn := tt.AccessNamed("停止朗读原文")
+		return !spinner && stopBtn
+	}, "playing state active")
+	playingPix := regionPixels("停止朗读原文")
+	if string(playingPix) == string(idlePix) || string(playingPix) == string(loadingPix) {
+		t.Fatal("playing state pixels must differ from idle and loading states")
+	}
+
+	// Dark theme switches appearance cleanly too.
+	uiCtx.SetTheme(theme.DarkTheme())
+	tt.Frame()
+	darkPlayingPix := regionPixels("停止朗读原文")
+	if string(darkPlayingPix) == string(playingPix) {
+		t.Fatal("dark theme playing pixels must differ from light theme")
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
 	}
 }
