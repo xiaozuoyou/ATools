@@ -1,0 +1,83 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() {
+    echo "发布中止：$*" >&2
+    exit 1
+}
+
+[[ $(uname -s) == Darwin ]] || fail '请在 macOS 上运行。'
+dry_run=${DRY_RUN-0}
+stable=${STABLE-0}
+[[ $dry_run =~ ^[01]$ && $stable =~ ^[01]$ ]] || fail 'DRY_RUN 和 STABLE 只能为 0 或 1。'
+version=$(cat VERSION)
+tag=${TAG-$version}
+[[ $tag == "$version" ]] || fail "标签 $tag 与 VERSION ($version) 不一致。"
+head=$(git rev-parse HEAD)
+
+check_source() {
+    local changes
+    changes=$(git status --porcelain)
+    [[ -z $changes ]] || fail '请先提交或移走工作区改动。'
+    [[ $(git rev-parse HEAD) == "$head" ]] || fail '打包期间 HEAD 已更改。'
+    [[ $(git rev-parse -q --verify "refs/tags/$tag^{commit}") == "$head" ]] ||
+        fail "请确认本地标签 $tag 存在且指向当前提交。"
+}
+
+if [[ $dry_run == 0 ]]; then
+    check_source
+fi
+make build-dmg
+arch=$(go env GOARCH)
+short=${version#v}
+build=build/darwin-$arch
+app=$build/ATools.app/Contents
+for key in CFBundleShortVersionString CFBundleVersion; do
+    actual=$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist")
+    [[ $actual == "$short" ]] || fail "$key 为 ${actual}，预期 ${short}。"
+done
+binary_version=$("$app/MacOS/ATools" -version)
+[[ $binary_version == "ATools $version" ]] || fail "包内版本异常：${binary_version}，预期 ATools ${version}。"
+
+out=build/release
+dmg=atools-$short-$arch.dmg
+zip=atools-$short-darwin-$arch.app.zip
+[[ -s $build/$dmg ]] || fail "找不到有效镜像 $build/${dmg}。"
+mkdir -p "$out"
+cp "$build/$dmg" "$out/$dmg"
+ditto -c -k --sequesterRsrc --keepParent "$build/ATools.app" "$out/$zip"
+(
+    cd "$out"
+    shasum -a 256 "$dmg" "$zip" > SHA256SUMS.txt
+    echo "产物目录：${PWD}（校验文件：SHA256SUMS.txt）"
+    cat SHA256SUMS.txt
+)
+if [[ $dry_run == 1 ]]; then
+    echo '演练完成，未上传。'
+    exit 0
+fi
+
+check_source
+if ! command -v gh >/dev/null || ! gh auth status --hostname github.com >/dev/null 2>&1; then
+    fail "请安装 GitHub CLI 并运行 gh auth login，或在 GitHub Releases 选择 ${tag}，手动上传 $out 下的 ${dmg}、$zip 和 SHA256SUMS.txt。"
+fi
+repo=xiaozuoyou/ATools
+remote=$(gh api "repos/$repo/commits/refs%2Ftags%2F$tag" --jq .sha) ||
+    fail "无法读取 $repo 的标签 ${tag}，请检查权限及标签是否已手动推送。"
+[[ $remote == "$head" ]] || fail "远端标签 $tag 不指向当前提交。"
+
+title="ATools $tag Beta"
+prerelease=true
+if [[ $stable == 1 ]]; then
+    title="ATools $tag"
+    prerelease=false
+fi
+assets=("$out/$dmg" "$out/$zip" "$out/SHA256SUMS.txt")
+if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+    gh release upload "$tag" --repo "$repo" "${assets[@]}" --clobber
+    gh release edit "$tag" --repo "$repo" --title "$title" --prerelease="$prerelease"
+else
+    gh release create "$tag" --repo "$repo" "${assets[@]}" --verify-tag --generate-notes \
+        --title "$title" --prerelease="$prerelease"
+fi

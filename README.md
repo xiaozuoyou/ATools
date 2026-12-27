@@ -106,7 +106,17 @@ make build-app
 make vet && make test
 ```
 
-发版采用 CalVer（`vYY.MMDD.R`）：维护者运行 `make bump-version` → 提交 → 按 `VERSION` 打 `v*` 标签并推送到 GitHub 后，`.github/workflows/release.yml` 会自动校验版本、执行 vet / test、打包 macOS `.dmg` 与 `.app.zip` 并发布到 GitHub Releases（仅推送仓库后才会触发；详细步骤见 [AGENTS.md](AGENTS.md)）。
+## 检查与发版
+
+GitHub Actions 仅在 Linux 上检查 main 推送、面向 main 的 PR 和手动运行。推送标签不会打包或发布。
+
+维护者在 Mac 上用 `gh auth login` 登录 GitHub CLI。运行 `make bump-version` 更新 CalVer（`vYY.MMDD.R`），提交后按 `VERSION` 打标签，手动推送提交与标签。确认 CI 通过、工作区干净后，在该提交上发布：
+
+- `make release`：默认发布 Beta 预发布版。
+- `make release STABLE=1`：发布稳定版。
+- `make release DRY_RUN=1`：只打包校验，不上传，可在打标签前演练。
+
+产物在 `build/release/`。重复发布会覆盖同名附件并更新标题和预发布状态，详见 [发版指南](AGENTS.md)。
 
 ## 文档与声明
 

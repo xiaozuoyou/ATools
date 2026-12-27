@@ -24,7 +24,7 @@ ATools/
 ├── main_test.go                  # mygo/apptest 集成测试（常驻不退出、快捷键热切换、配置持久化）
 ├── version.go / VERSION          # 单一版本源（CalVer: vYY.MMDD.R，//go:embed VERSION）
 ├── mygo.json                     # MyGo 打包配置（identifier、LSUIElement；不手写版本号）
-├── Makefile                      # vet / test / build / build-app / build-dmg / bump-version / verify-app-sign
+├── Makefile                      # vet / test / build / build-app / build-dmg / bump-version / verify-app-sign / release
 ├── DESIGN.md                     # 强制 UI 设计系统规范
 ├── THIRD_PARTY_NOTICES.md        # 内置第三方二进制版本与许可证声明
 ├── cmd/bumpversion/              # CalVer 校验与按日递增版本号脚本
@@ -109,39 +109,31 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
 - **单一版本源**：仓库根目录 `VERSION` 是唯一来源，禁止在 `mygo.json` 或业务代码中硬编码版本号：
   - Go 代码通过 `version.go` 的 `//go:embed VERSION` 与 `Makefile` 的 `-ldflags` 注入 `atools/internal/version.Current`；
   - `make build-app` / `make build-dmg` 通过 `mygo build -version $(VERSION)` 自动写入 `Info.plist`（`CFBundleShortVersionString` / `CFBundleVersion`）及产物名。
-- **升级与发版**：
+在本机 Mac 上准备好 Go、make 和 GitHub CLI，使用 `gh auth login` 登录有仓库发布权限的账号。
 
 ```bash
-make version                         # 查看当前版本
-go run ./cmd/bumpversion -dry-run    # 预览下一个版本
-make bump-version                    # 按当天日期生成下一版本并写回 VERSION
-
-# 验证与打包
-make vet && make test && make build-app
-
-# 确认无误后手动提交并打 tag（不要在未获授权时自动 push）
+make bump-version
+make vet && make test
+make release DRY_RUN=1              # 可选：只打包校验，不要求标签或 gh
 VER=$(cat VERSION)
 git add VERSION
-git commit -m "发布: ${VER}"
-git tag "${VER}"
-
-# 维护者手动推送代码与标签到 GitHub 后，自动触发 .github/workflows/release.yml 打包发布
-git push origin main "${VER}"
+git commit -m "发布: $VER"
+git tag "$VER"
+# 仅由维护者确认后手动推送，脚本不会打标签或推送
+git push origin main "refs/tags/$VER"
+# 等待 main 的 Linux CI 通过，再在同一提交上执行
+make release                        # 默认 Beta；稳定版改用 make release STABLE=1
 ```
+
+正式发布要求工作区干净，标签（`TAG` 默认为 `VERSION`）与版本完全一致，本地与 GitHub 标签均指向 HEAD。缺少远端标签时先确认提交与标签，再手动推送，不要移动已有标签。
 
 ---
 
-## 6. CI / CD 触发策略（`.github/workflows/`）
+## 6. CI 与本机发布
 
-日常集成与版本发布拆分管理，平时 `push/PR` 不触发 macOS 打包：
-
-- **CI（`.github/workflows/ci.yml`）**：
-  - 日常 `push`（`main`）与 `pull_request`：仅运行 `ubuntu-latest`，执行 `bumpversion -check`、`go vet ./...`、`GOOS=darwin GOARCH=arm64 go vet ./...`、`mygo vet .`、`go test -count=1 ./...`、`go test -race -count=1 ./...`、`make build` + `-version` 断言，以及 `darwin/arm64` & `darwin/amd64` 交叉编译检查。
-  - 手动触发（`workflow_dispatch`）：在 Linux 检查通过后追加运行 `macos-latest`，演练 `make build-app` 打包并校验版本号与签名。
-- **CD 发布（`.github/workflows/release.yml`）**：
-  - 仅在向 GitHub 推送 `v*` 标签（如 `v26.1227.1`）时触发（本地打 tag 未推送前不会运行）。
-  - `verify`（`ubuntu-latest`）：强制校验 Git tag 与根目录 `VERSION` 完全一致（不一致直接失败），并跑通 vet / test (`-race`) / 交叉编译检查。
-  - `release`（`macos-latest`，`needs: verify`，`permissions: contents: write`）：执行 `make build-dmg` 产出 `build/darwin-<arch>/atools-<short_version>-<arch>.dmg` 并做 `codesign --verify --deep --strict`、Info.plist 与包内二进制 `-version` 断言，同时用 `ditto` 打包 `.app.zip` 与 `SHA256SUMS.txt`，最后通过 `gh release create`（已存在时自动回退 `gh release upload --clobber`）幂等发布到 GitHub Releases。
+- **CI**：`.github/workflows/ci.yml` 在 main 推送、面向 main 的 PR 和手动触发时仅使用 Ubuntu。检查 CalVer、Go 与 Darwin vet、MyGo vet、单测与竞态、二进制版本及 Darwin arm64/amd64 交叉编译。标签推送不触发工作流。
+- **本机发布**：`scripts/release-local.sh` 调用 `make build-dmg` 严格校验签名，核对 Info.plist 两个版本字段及包内二进制版本，在 `build/release/` 生成 DMG、保留应用目录的 ZIP 和 `SHA256SUMS.txt`。
+- **上传**：新 Release 自动生成说明；已有 Release 覆盖同名附件并按所选模式更新标题及预发布状态，保留说明。无 gh 时可在 GitHub Releases 选择已推送的同名标签，按对应发布模式手动上传这三个文件。
 
 ---
 

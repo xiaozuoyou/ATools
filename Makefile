@@ -56,3 +56,7 @@ build-app: check-version
 build-dmg: check-version
 	CGO_ENABLED=0 go tool mygo build -version $(VERSION)
 	@$(MAKE) --no-print-directory verify-app-sign
+
+.PHONY: release
+release:
+	@bash scripts/release-local.sh

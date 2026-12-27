@@ -1,8 +1,3 @@
-# CI 触发策略：
-# - 日常 push (main) 与 pull_request 仅运行 ubuntu-latest（含 CalVer 校验、go vet、darwin 静态检查、
-#   mygo vet、单测、-race、二进制 -version 断言以及 darwin/arm64 与 darwin/amd64 交叉编译），不打包发布。
-# - macos-latest 仅在手动触发（workflow_dispatch）时演练 .app 打包；
-#   正式发版（v* 标签）由 .github/workflows/release.yml 负责打包 .dmg 并发布 GitHub Release。
 name: CI
 
 on:
@@ -63,35 +58,3 @@ jobs:
         run: |
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./...
           CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
-
-  macos:
-    name: macOS (.app package)
-    needs: linux
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-
-      - name: Check VERSION
-        run: CGO_ENABLED=0 go run ./cmd/bumpversion -check
-
-      - name: Package macOS app and verify version
-        run: |
-          make build-app
-          raw_version="$(tr -d ' \t\r\n' < VERSION)"
-          expected_short="${raw_version#v}"
-          short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/darwin-arm64/ATools.app/Contents/Info.plist)"
-          bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' build/darwin-arm64/ATools.app/Contents/Info.plist)"
-          echo "App bundle versions: short=$short bundle=$bundle"
-          test "$short" = "$expected_short"
-          test "$bundle" = "$expected_short"
-          actual_bin="$(./build/darwin-arm64/ATools.app/Contents/MacOS/ATools -version)"
-          echo "App binary version: $actual_bin"
-          test "$actual_bin" = "ATools $raw_version"
