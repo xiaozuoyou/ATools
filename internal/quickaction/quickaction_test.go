@@ -43,8 +43,11 @@ func TestLocalPathRecognitionExpansionAndErrors(t *testing.T) {
 	if len(res) != 2 {
 		t.Fatalf("got %d results for existing file, want 2", len(res))
 	}
-	if res[0].Title != "在 Finder 中显示" || res[1].Title != "打开文件" {
-		t.Fatalf("titles = (%q, %q), want (在 Finder 中显示, 打开文件)", res[0].Title, res[1].Title)
+	if res[0].Title != "在文件夹中显示" || res[1].Title != "打开文件" {
+		t.Fatalf("titles = (%q, %q), want (在文件夹中显示, 打开文件)", res[0].Title, res[1].Title)
+	}
+	if res[0].Meta != "文件管理器" || res[1].Meta != "默认打开" {
+		t.Fatalf("labels = (%q, %q), want (文件管理器, 默认打开)", res[0].Meta, res[1].Meta)
 	}
 	if err := res[0].Execute(); err != nil {
 		t.Fatalf("reveal execute: %v", err)
@@ -61,8 +64,8 @@ func TestLocalPathRecognitionExpansionAndErrors(t *testing.T) {
 
 	// 2. Quoted directory path matches Open folder.
 	dirRes := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: `"` + subDir + `"`})
-	if len(dirRes) != 2 || dirRes[1].Title != "打开文件夹" {
-		t.Fatalf("dir results = %+v, want 打开文件夹", dirRes)
+	if len(dirRes) != 2 || dirRes[1].Title != "打开目录" {
+		t.Fatalf("dir results = %+v, want 打开目录", dirRes)
 	}
 
 	// 3. Non-existent path must NOT produce false positives.
@@ -75,7 +78,7 @@ func TestLocalPathRecognitionExpansionAndErrors(t *testing.T) {
 
 	// 4. Reveal error surfaces a friendly Chinese message.
 	revealErr = errors.New("permission denied")
-	if err := res[0].Execute(); err == nil || !strings.Contains(err.Error(), "在 Finder 中显示失败") {
+	if err := res[0].Execute(); err == nil || !strings.Contains(err.Error(), "在文件夹中显示失败") {
 		t.Fatalf("expected friendly error, got %v", err)
 	}
 }

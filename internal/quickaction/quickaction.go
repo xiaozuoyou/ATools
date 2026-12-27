@@ -160,7 +160,7 @@ func (p *Provider) matchLocalPath(trimmed string) []feature.Result {
 	openTitle := "打开文件"
 	openIcon := icons.PNG("file")
 	if info.IsDir() {
-		openTitle = "打开文件夹"
+		openTitle = "打开目录"
 		openIcon = icons.PNG("folder")
 	}
 
@@ -169,17 +169,17 @@ func (p *Provider) matchLocalPath(trimmed string) []feature.Result {
 		{
 			ID:       "quick:path:reveal",
 			Kind:     feature.ResultAction,
-			Title:    "在 Finder 中显示",
+			Title:    "在文件夹中显示",
 			Subtitle: display,
-			Meta:     "Finder",
+			Meta:     "文件管理器",
 			IconPNG:  icons.PNG("folder"),
 			Score:    175,
 			Execute: func() error {
 				if p.revealPath == nil {
-					return errors.New("当前环境不支持在 Finder 中显示路径")
+					return errors.New("当前环境不支持在文件夹中显示路径")
 				}
 				if err := p.revealPath(target); err != nil {
-					return fmt.Errorf("在 Finder 中显示失败：%v", err)
+					return fmt.Errorf("在文件夹中显示失败：%v", err)
 				}
 				return nil
 			},
@@ -189,7 +189,7 @@ func (p *Provider) matchLocalPath(trimmed string) []feature.Result {
 			Kind:     feature.ResultAction,
 			Title:    openTitle,
 			Subtitle: display,
-			Meta:     "系统打开",
+			Meta:     "默认打开",
 			IconPNG:  openIcon,
 			Score:    170,
 			Execute: func() error {

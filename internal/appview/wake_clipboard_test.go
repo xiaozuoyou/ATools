@@ -72,7 +72,7 @@ func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 	defer tt.Close()
 
-	// 1. Clipboard has an existing local path -> auto-suggests Finder reveal & open even without enabling any plugin.
+	// 1. Clipboard has an existing local path -> auto-suggests reveal & open even without enabling any plugin.
 	snap = &ClipboardSnapshot{Text: "~/Downloads/notes.txt"}
 	panel.PrepareShow()
 	tt.Frame()
@@ -80,15 +80,15 @@ func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
 		t.Fatal("expected wake with existing local path to show contextual suggestions instead of home grid")
 	}
 	joined := strings.Join(tt.Texts(), "\n")
-	if !strings.Contains(joined, "在 Finder 中显示") || !strings.Contains(joined, "打开文件") {
+	if !strings.Contains(joined, "在文件夹中显示") || !strings.Contains(joined, "打开文件") {
 		t.Fatalf("missing local path suggestions:\n%s", joined)
 	}
 
 	// Execute error surfaces friendly banner and keeps window open.
-	openErr = errors.New("Finder unavailable")
+	openErr = errors.New("reveal unavailable")
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if hiddenCount != 0 || !strings.Contains(strings.Join(tt.Texts(), "\n"), "在 Finder 中显示失败") {
+	if hiddenCount != 0 || !strings.Contains(strings.Join(tt.Texts(), "\n"), "在文件夹中显示失败") {
 		t.Fatalf("expected error banner without hiding: hidden=%d texts=%v", hiddenCount, tt.Texts())
 	}
 
