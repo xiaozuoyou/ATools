@@ -869,12 +869,9 @@ func (a *atoolsApp) refreshTrayMenu() {
 		return
 	}
 
-	triggerLabel := a.currentTriggerLabel()
-	openLabel := fmt.Sprintf("打开 ATools（%s）", triggerLabel)
-
 	items := []*mygo.MenuItem{
 		{
-			Label: openLabel,
+			Label: "打开 ATools",
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.show() },
 		},
 		{
