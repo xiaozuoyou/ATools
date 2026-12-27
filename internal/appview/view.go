@@ -250,7 +250,7 @@ func (p *Panel) applyClipboardOnWake() {
 var (
 	pageStyle          = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	searchStyle        = s.Of(s.Direction(s.Horizontal), s.Padding(theme.SpaceLG+1, theme.Space4XL), s.Gap(theme.SpaceMD), s.Align(s.Center), s.Width(s.Fill))
-	headerBarHomeStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(2, 2))
+	headerBarHomeStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(theme.Space2XS))
 	headerPillFull     = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
@@ -338,8 +338,8 @@ var (
 	attachPillStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Gap(theme.SpaceSM),
-		s.Padding(3, theme.SpaceSM, 3, theme.SpaceXS),
+		s.Gap(theme.SpaceXS),
+		s.Padding(theme.Space2XS, theme.Space2XS, theme.Space2XS, theme.SpaceXS),
 		s.Radius(theme.RadiusMD),
 		s.NoShrink(true),
 		s.Background(theme.BgSurfaceStrong),
@@ -366,7 +366,6 @@ var (
 	permTextStyle  = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.TextPrimary))
 	errBarStyle    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceMD), s.Background(theme.BgDangerHover))
 	errBarText     = s.Of(s.Grow(1), s.FontSize(theme.FontSizeSub), s.TextColor(theme.DangerText))
-	clipChipTag    = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Semibold), s.TextColor(theme.Accent), s.NoShrink(true))
 
 	bodyAreaStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 
@@ -706,7 +705,7 @@ func (p *Panel) View() {
 			}
 		}).
 		Children(func() {
-		ui.Row().Style(searchStyle).Children(func() {
+		ui.Row().Style(searchStyle, p.previewStyle(s.Padding(theme.SpaceSM, theme.SpaceLG))).Children(func() {
 			ui.Row().
 				Label("顶部输入栏").
 				Style(s.Dynamic(func() s.Attr {
@@ -778,7 +777,6 @@ func (p *Panel) View() {
 						return p.activeFeature.Get() == "" && p.attachedImage.Get() == nil && p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == ""
 					}, func() {
 						ui.Row().Label("剪贴板上下文").Style(attachPillStyle).Children(func() {
-							ui.Text("剪贴板").Style(clipChipTag)
 							ui.Text(func() string {
 								if clip := p.clipContext.Get(); clip != nil {
 									return clipPreviewText(clip.Text, 24)
@@ -866,7 +864,7 @@ func (p *Panel) View() {
 						}).
 						Style(s.Dynamic(func() s.Attr {
 							if p.activeFeature.Get() == "" {
-								if p.attachedImage.Get() != nil || (p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == "") {
+								if p.hasPreview() {
 									return inputScopedStyle
 								}
 								return inputHomeStyle
@@ -1001,7 +999,7 @@ func (p *Panel) View() {
 									KeepOffset(true).
 									RowLabel(func(r feature.Result) string { return r.Title }).
 									RowStyle(rowOuter).
-									Style(listStyle)
+									Style(listStyle, p.previewStyle(s.Padding(theme.SpaceXS, theme.SpaceMD)))
 								p.list.FocusRing(false)
 								ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
 									ui.Text(func() string {
@@ -1063,6 +1061,21 @@ func (p *Panel) View() {
 				}
 			}).Style(hintStyle)
 		})
+	})
+}
+
+func (p *Panel) hasPreview() bool {
+	return p.activeFeature.Get() == "" && (p.attachedImage.Get() != nil ||
+		(p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == ""))
+}
+
+func (p *Panel) previewStyle(attrs ...s.Attr) s.Attr {
+	compact := s.Of(attrs...)
+	return s.Dynamic(func() s.Attr {
+		if p.hasPreview() {
+			return compact
+		}
+		return s.Attr{}
 	})
 }
 
@@ -1238,7 +1251,7 @@ func (p *Panel) renderRow(res feature.Result, r ui.ListRow) {
 				return rowSelected
 			}
 			return rowBase
-		})).
+		}), p.previewStyle(s.Padding(theme.SpaceSM, theme.SpaceMD), s.Gap(theme.SpaceMD))).
 		OnClick(func() {
 			p.chosen.Set(res.ID)
 			p.activate(res)

@@ -15,6 +15,7 @@ import (
 	timestampfeature "atools/internal/feature/timestamp"
 	urlencodefeature "atools/internal/feature/urlencode"
 	"atools/internal/quickaction"
+	"atools/internal/theme"
 )
 
 func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
@@ -198,5 +199,65 @@ func TestWakeAutoReadClipboardImagePathURLAndManualSearch(t *testing.T) {
 	}
 	if se := tt.StaticEffects(); len(se) > 0 {
 		t.Fatalf("static effects: %v", se)
+	}
+}
+
+func TestWakePreviewLayoutAndDismiss(t *testing.T) {
+	const url = "https://example.com/docs"
+	reg := feature.NewRegistry()
+	reg.AddContextActionProvider(quickaction.New(quickaction.Options{OpenURL: func(string) error { return nil }}))
+	hidden := false
+	panel := NewPanel(Options{
+		Registry:        reg,
+		OnReadClipboard: func() *ClipboardSnapshot { return &ClipboardSnapshot{Text: url} },
+		OnHide:          func() { hidden = true },
+	})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	defer tt.Close()
+	panel.PrepareShow()
+	tt.Frame()
+	if slices.Contains(tt.Texts(), "剪贴板") || !slices.Contains(tt.Texts(), url) || !tt.HasText("×") {
+		t.Error("expected only URL preview and clear button", tt.Texts())
+	}
+	for _, label := range []string{"万能搜索框", "清除剪贴板建议", "在浏览器中打开"} {
+		box, ok := tt.Find(label)
+		if label == "清除剪贴板建议" && (box.W < 24 || box.H < 24) {
+			t.Errorf("clear target too small: %+v", box)
+		}
+		if label == "在浏览器中打开" && (box.X != theme.SpaceMD || box.Y > 54 || box.H > 48 || box.H < theme.IconSizeRow) {
+			t.Errorf("unexpected suggestion bounds: %+v", box)
+		}
+		if !ok || tt.DragRegionAt(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}) {
+			t.Errorf("%s missing or draggable", label)
+		}
+	}
+	chip, ok := tt.Find("剪贴板上下文")
+	if !ok || chip.X != theme.SpaceXL || chip.Y != theme.SpaceMD || chip.H > 30 {
+		t.Fatalf("unexpected preview bounds: %+v", chip)
+	}
+	if !tt.DragRegionAt(ui.Point{X: chip.X / 2, Y: chip.Y + chip.H/2}) {
+		t.Error("blank header margin should drag the window")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !hidden {
+		t.Error("Esc did not hide panel")
+	}
+	if err := tt.Click("清除剪贴板建议"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !panel.isHomeGridPeek() {
+		t.Fatal("clear button did not restore home")
+	}
+	panel.PrepareShow()
+	tt.Frame()
+	tt.Focus("万能搜索框")
+	tt.Key(0, ui.KeyBackspace)
+	tt.Frame()
+	if !panel.isHomeGridPeek() {
+		t.Fatal("Backspace did not restore home")
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
 	}
 }

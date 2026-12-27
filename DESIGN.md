@@ -93,8 +93,9 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 
 ### 4.1 间距阶梯（4pt 基准）
 
-- `SpaceXS = 4`、`SpaceSM = 6`、`SpaceMD = 8`、`SpaceLG = 10`、`SpaceXL = 12`、`Space2XL = 14`、`Space3XL = 16`、`Space4XL = 18`、`Space5XL = 20`
+- `Space2XS = 2`、`SpaceXS = 4`、`SpaceSM = 6`、`SpaceMD = 8`、`SpaceLG = 10`、`SpaceXL = 12`、`Space2XL = 14`、`Space3XL = 16`、`Space4XL = 18`、`Space5XL = 20`
 - 页面主容器统一水平内边距：`18`（工具页/页脚/顶栏）或 `20`（首页磁贴网格）。
+- 顶栏有内容预览时，芯片距窗口左侧 12、顶部 8，建议列表水平留白 8，行内上下留白 6。
 - 卡片内部标准留白：`Padding(10, 14)` 或 `Padding(12, 14)`，卡片间距 `Gap(10)`。
 
 ### 4.2 圆角规范

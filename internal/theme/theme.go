@@ -175,6 +175,7 @@ var (
 
 // Spacing scale (4pt base).
 const (
+	Space2XS float32 = 2
 	SpaceXS  float32 = 4
 	SpaceSM  float32 = 6
 	SpaceMD  float32 = 8
