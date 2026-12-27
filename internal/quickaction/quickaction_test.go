@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"atools/internal/feature"
+	translatefeature "atools/internal/feature/translate"
+	urlencodefeature "atools/internal/feature/urlencode"
 )
 
 func TestLocalPathRecognitionExpansionAndErrors(t *testing.T) {
@@ -106,6 +108,223 @@ func TestWebURLAndEmailActions(t *testing.T) {
 	}
 	if err := emailRes[0].Execute(); err != nil || openedURL != "mailto:hello@example.com" {
 		t.Fatalf("open mailto = (%q, %v)", openedURL, err)
+	}
+}
+
+func TestBareDomainAndLocalHostURLRecognition(t *testing.T) {
+	cases := []struct {
+		input      string
+		wantTarget string
+		wantMeta   string
+	}{
+		{input: "nsh.dev", wantTarget: "https://nsh.dev", wantMeta: "nsh.dev"},
+		{input: "NSH.DEV", wantTarget: "https://nsh.dev", wantMeta: "nsh.dev"},
+		{input: "www.example.com", wantTarget: "https://www.example.com", wantMeta: "www.example.com"},
+		{input: "sub.domain.co.uk", wantTarget: "https://sub.domain.co.uk", wantMeta: "sub.domain.co.uk"},
+		{input: "github.io", wantTarget: "https://github.io", wantMeta: "github.io"},
+		{input: "alice.github.io", wantTarget: "https://alice.github.io", wantMeta: "alice.github.io"},
+		{input: "foo.vercel.app", wantTarget: "https://foo.vercel.app", wantMeta: "foo.vercel.app"},
+		{input: "example.com/path?x=1", wantTarget: "https://example.com/path?x=1", wantMeta: "example.com"},
+		{input: "Example.COM/CasePath?Key=Val#Top", wantTarget: "https://example.com/CasePath?Key=Val#Top", wantMeta: "example.com"},
+		{input: "example.com:8080/a", wantTarget: "https://example.com:8080/a", wantMeta: "example.com:8080"},
+		{input: "www.example.md", wantTarget: "https://www.example.md", wantMeta: "www.example.md"},
+		{input: "example.sh/install", wantTarget: "https://example.sh/install", wantMeta: "example.sh"},
+		{input: "localhost:3000", wantTarget: "http://localhost:3000", wantMeta: "localhost:3000"},
+		{input: "localhost:8080/api", wantTarget: "http://localhost:8080/api", wantMeta: "localhost:8080"},
+		{input: "localhost/admin", wantTarget: "http://localhost/admin", wantMeta: "localhost"},
+		{input: "127.0.0.1:8080", wantTarget: "http://127.0.0.1:8080", wantMeta: "127.0.0.1:8080"},
+		{input: "192.168.1.1:3000/login", wantTarget: "http://192.168.1.1:3000/login", wantMeta: "192.168.1.1:3000"},
+		{input: "127.0.0.1/health", wantTarget: "http://127.0.0.1/health", wantMeta: "127.0.0.1"},
+		{input: "http://example.com/a", wantTarget: "http://example.com/a", wantMeta: "example.com"},
+		{input: "HTTPS://Example.COM/Path", wantTarget: "https://Example.COM/Path", wantMeta: "Example.COM"},
+	}
+
+	for _, tc := range cases {
+		var opened string
+		p := New(Options{
+			OpenURL: func(raw string) error {
+				opened = raw
+				return nil
+			},
+		})
+		res := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: tc.input})
+		if len(res) != 1 || res[0].ID != "quick:url:open" || res[0].Title != "在浏览器中打开" {
+			t.Fatalf("input %q: got %+v, want single quick:url:open", tc.input, res)
+		}
+		if res[0].Meta != tc.wantMeta {
+			t.Fatalf("input %q: meta = %q, want %q", tc.input, res[0].Meta, tc.wantMeta)
+		}
+		if err := res[0].Execute(); err != nil {
+			t.Fatalf("input %q: execute error: %v", tc.input, err)
+		}
+		if opened != tc.wantTarget {
+			t.Fatalf("input %q: opened = %q, want %q", tc.input, opened, tc.wantTarget)
+		}
+	}
+}
+
+func TestBareDomainFalsePositivesRejected(t *testing.T) {
+	p := New(Options{
+		OpenURL: func(string) error { return nil },
+		Stat:    func(string) (os.FileInfo, error) { return nil, os.ErrNotExist },
+	})
+
+	nonURLs := []string{
+		// Filenames and extensions
+		"foo.txt",
+		"image.png",
+		"archive.tar.gz",
+		"package.json",
+		"main.go",
+		"index.html",
+		"README.md",
+		"main.py",
+		"lib.rs",
+		"deploy.sh",
+		"backup.zip",
+		"demo.mov",
+		"libfoo.so",
+		// File paths
+		"/Users/a/b",
+		"/Users/a/example.com",
+		"~/Downloads/a.com",
+		"./foo.com",
+		"../foo.com",
+		`C:\Users\demo\foo.com`,
+		// Emails (must match email or nothing, never quick:url:open)
+		"hello@example.com",
+		"user@sub.domain.co.uk",
+		// Pure numbers, timestamps, versions, math
+		"1735286400",
+		"3.14",
+		"v1.2.3",
+		"1.2.3.4",
+		"12 + 8",
+		"10/2",
+		// Plain English / Chinese sentences
+		"hello world",
+		"visit example.com today",
+		"今天天气不错",
+		// Bare public suffixes & single labels
+		"co.uk",
+		"com.cn",
+		"com",
+		"localhost",
+		// Bare IPs without port or path
+		"192.168.1.1",
+		"127.0.0.1",
+		// Unsupported schemes and malformed ports/hosts
+		"ftp://example.com",
+		"file:///Users/a/b",
+		"mailto:hello@example.com",
+		"javascript:alert(1)",
+		"example.com:99999",
+		"example.com:0",
+		"example.com:abc",
+		"-bad.com",
+		"bad-.com",
+		"a..b.com",
+		".example.com",
+		"example.com.",
+	}
+
+	for _, input := range nonURLs {
+		res := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: input})
+		for _, r := range res {
+			if r.ID == "quick:url:open" {
+				t.Fatalf("input %q unexpectedly matched quick:url:open: %+v", input, r)
+			}
+		}
+	}
+}
+
+func TestBareDomainCoexistsWithTranslateAndURLDecode(t *testing.T) {
+	reg := feature.NewRegistry()
+	var openedURL string
+	reg.AddContextActionProvider(New(Options{
+		OpenURL: func(raw string) error {
+			openedURL = raw
+			return nil
+		},
+	}))
+	reg.Register(translatefeature.New(nil))
+	reg.Register(urlencodefeature.New(nil))
+
+	enabledAll := []string{translatefeature.FeatureID, urlencodefeature.FeatureID}
+
+	// 1. Bare domain "nsh.dev" yields BOTH "在浏览器中打开" (first) and "翻译：nsh.dev" in SearchContext and SearchInput.
+	ctxRes := reg.SearchContext(feature.InputPayload{Kind: feature.InputText, Text: "nsh.dev"}, enabledAll)
+	if len(ctxRes) < 2 {
+		t.Fatalf("SearchContext(nsh.dev) got %d results, want >= 2: %+v", len(ctxRes), ctxRes)
+	}
+	if ctxRes[0].ID != "quick:url:open" || ctxRes[0].Title != "在浏览器中打开" {
+		t.Fatalf("first context result = %+v, want quick:url:open", ctxRes[0])
+	}
+	hasTranslate := false
+	for _, r := range ctxRes[1:] {
+		if r.FeatureID == translatefeature.FeatureID && r.Title == "翻译：nsh.dev" {
+			hasTranslate = true
+			break
+		}
+	}
+	if !hasTranslate {
+		t.Fatalf("expected translate suggestion alongside URL open for nsh.dev, got %+v", ctxRes)
+	}
+	if err := ctxRes[0].Execute(); err != nil || openedURL != "https://nsh.dev" {
+		t.Fatalf("open nsh.dev = (%q, %v), want https://nsh.dev", openedURL, err)
+	}
+
+	// SearchInput (typing/pasting in search box) also surfaces both.
+	inputRes := reg.SearchInput("", feature.InputPayload{Kind: feature.InputText, Text: "nsh.dev"}, "nsh.dev", enabledAll)
+	foundURL, foundTrans := false, false
+	for _, r := range inputRes {
+		if r.ID == "quick:url:open" {
+			foundURL = true
+		}
+		if r.FeatureID == translatefeature.FeatureID && r.Title == "翻译：nsh.dev" {
+			foundTrans = true
+		}
+	}
+	if !foundURL || !foundTrans {
+		t.Fatalf("SearchInput(nsh.dev): foundURL=%v foundTrans=%v results=%+v", foundURL, foundTrans, inputRes)
+	}
+
+	// 2. Bare domain with percent-encoding coexists with URL decode.
+	encRes := reg.SearchContext(feature.InputPayload{Kind: feature.InputText, Text: "example.com/search?q=%E4%B8%AD%E6%96%87"}, enabledAll)
+	foundURL, foundDecode := false, false
+	for _, r := range encRes {
+		if r.ID == "quick:url:open" {
+			foundURL = true
+		}
+		if r.FeatureID == urlencodefeature.FeatureID && r.Title == "URL 解码" {
+			foundDecode = true
+		}
+	}
+	if !foundURL || !foundDecode {
+		t.Fatalf("SearchContext(percent-encoded bare URL): foundURL=%v foundDecode=%v results=%+v", foundURL, foundDecode, encRes)
+	}
+
+	// 3. Disabling translate keeps quick:url:open and hides translate.
+	onlyURL := reg.SearchContext(feature.InputPayload{Kind: feature.InputText, Text: "nsh.dev"}, []string{urlencodefeature.FeatureID})
+	if len(onlyURL) != 1 || onlyURL[0].ID != "quick:url:open" {
+		t.Fatalf("with translate disabled, got %+v, want only quick:url:open", onlyURL)
+	}
+
+	// 4. Explicit https:// URL keeps existing behavior: URL open + URL encode, no translate.
+	httpsRes := reg.SearchContext(feature.InputPayload{Kind: feature.InputText, Text: "https://nsh.dev"}, enabledAll)
+	foundURL, foundEncode, foundTrans := false, false, false
+	for _, r := range httpsRes {
+		switch {
+		case r.ID == "quick:url:open":
+			foundURL = true
+		case r.FeatureID == urlencodefeature.FeatureID && r.Title == "URL 编码":
+			foundEncode = true
+		case r.FeatureID == translatefeature.FeatureID:
+			foundTrans = true
+		}
+	}
+	if !foundURL || !foundEncode || foundTrans {
+		t.Fatalf("https://nsh.dev coexistence: url=%v encode=%v translate=%v results=%+v", foundURL, foundEncode, foundTrans, httpsRes)
 	}
 }
 

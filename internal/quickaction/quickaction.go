@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net"
 	"net/mail"
 	"net/url"
 	"os"
@@ -15,6 +16,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/net/publicsuffix"
 
 	"atools/internal/feature"
 	"atools/internal/icons"
@@ -226,30 +229,33 @@ func stripSurroundingQuotes(s string) string {
 	return s
 }
 
+// ambiguousFileExtTLDs lists ICANN TLDs that are also very common local file extensions.
+// Bare two-label inputs like "README.md" or "main.py" without port/path/query are treated
+// as filenames rather than URLs, whereas "www.example.md", "example.sh/install", or
+// "https://example.md" are still recognized as URLs.
+var ambiguousFileExtTLDs = map[string]struct{}{
+	"md":  {},
+	"mov": {},
+	"pl":  {},
+	"py":  {},
+	"rs":  {},
+	"sh":  {},
+	"so":  {},
+	"zip": {},
+}
+
 func (p *Provider) matchWebURL(trimmed string) []feature.Result {
-	if strings.ContainsAny(trimmed, " \t\r\n") {
-		return nil
-	}
-	lower := strings.ToLower(trimmed)
-	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-		return nil
-	}
-	u, err := url.Parse(trimmed)
-	if err != nil || u.Host == "" {
-		return nil
-	}
-	host := u.Hostname()
-	if host == "" || (!strings.Contains(host, ".") && host != "localhost") {
+	target, hostDisplay, ok := parseWebURL(trimmed)
+	if !ok {
 		return nil
 	}
 
-	target := trimmed
 	return []feature.Result{{
 		ID:       "quick:url:open",
 		Kind:     feature.ResultAction,
 		Title:    "在浏览器中打开",
 		Subtitle: truncateSingleLine(target, 72),
-		Meta:     u.Host,
+		Meta:     hostDisplay,
 		IconPNG:  icons.PNG("web"),
 		Score:    172,
 		Execute: func() error {
@@ -262,6 +268,217 @@ func (p *Provider) matchWebURL(trimmed string) []feature.Result {
 			return nil
 		},
 	}}
+}
+
+func parseWebURL(trimmed string) (targetURL, hostDisplay string, ok bool) {
+	if trimmed == "" || hasWhitespaceOrControl(trimmed) {
+		return "", "", false
+	}
+
+	// Explicit scheme branch: only http:// and https:// are supported.
+	if strings.Contains(trimmed, "://") {
+		lower := strings.ToLower(trimmed)
+		var scheme string
+		switch {
+		case strings.HasPrefix(lower, "http://"):
+			scheme = "http"
+		case strings.HasPrefix(lower, "https://"):
+			scheme = "https"
+		default:
+			return "", "", false
+		}
+		u, err := url.Parse(trimmed)
+		if err != nil || u.Host == "" {
+			return "", "", false
+		}
+		host := u.Hostname()
+		if host == "" {
+			return "", "", false
+		}
+		if portStr := u.Port(); portStr != "" && !isValidPort(portStr) {
+			return "", "", false
+		}
+		if !strings.Contains(host, ".") && !strings.EqualFold(host, "localhost") && net.ParseIP(host) == nil {
+			return "", "", false
+		}
+		target := trimmed
+		if !strings.HasPrefix(trimmed, scheme+"://") {
+			target = scheme + trimmed[len(scheme):]
+		}
+		return target, u.Host, true
+	}
+
+	// Bare domain / local host branch (no explicit scheme).
+	if strings.ContainsRune(trimmed, '\\') {
+		return "", "", false
+	}
+	switch trimmed[0] {
+	case '/', '~', '.', '-', '#', '?', ':', '@':
+		return "", "", false
+	}
+
+	authority := trimmed
+	rest := ""
+	if idx := strings.IndexAny(trimmed, "/?#"); idx >= 0 {
+		authority = trimmed[:idx]
+		rest = trimmed[idx:]
+	}
+	if authority == "" || strings.ContainsRune(authority, '@') {
+		return "", "", false
+	}
+
+	host := authority
+	portStr := ""
+	if colonCount := strings.Count(authority, ":"); colonCount > 1 {
+		return "", "", false
+	} else if colonCount == 1 {
+		host, portStr, _ = strings.Cut(authority, ":")
+		if !isValidPort(portStr) {
+			return "", "", false
+		}
+	}
+	if host == "" {
+		return "", "", false
+	}
+
+	lowerHost := strings.ToLower(host)
+	hasPortOrRest := portStr != "" || rest != ""
+
+	var scheme string
+	switch {
+	case lowerHost == "localhost":
+		if !hasPortOrRest {
+			return "", "", false
+		}
+		scheme = "http"
+	case isIPv4Literal(lowerHost):
+		if portStr == "" && !strings.HasPrefix(rest, "/") {
+			return "", "", false
+		}
+		scheme = "http"
+	case isValidBareDomain(lowerHost, hasPortOrRest):
+		scheme = "https"
+	default:
+		return "", "", false
+	}
+
+	normalizedHost := lowerHost
+	if portStr != "" {
+		normalizedHost += ":" + portStr
+	}
+	target := scheme + "://" + normalizedHost + rest
+	u, err := url.Parse(target)
+	if err != nil || u.Host != normalizedHost {
+		return "", "", false
+	}
+	return target, normalizedHost, true
+}
+
+func hasWhitespaceOrControl(s string) bool {
+	for _, r := range s {
+		if unicode.IsSpace(r) || r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+func isValidPort(portStr string) bool {
+	if portStr == "" || len(portStr) > 5 {
+		return false
+	}
+	for i := 0; i < len(portStr); i++ {
+		if portStr[i] < '0' || portStr[i] > '9' {
+			return false
+		}
+	}
+	port, err := strconv.Atoi(portStr)
+	return err == nil && port >= 1 && port <= 65535
+}
+
+func isIPv4Literal(host string) bool {
+	if strings.Count(host, ".") != 3 {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.To4() != nil
+}
+
+func isValidBareDomain(lowerHost string, hasPortOrRest bool) bool {
+	if len(lowerHost) == 0 || len(lowerHost) > 253 {
+		return false
+	}
+	if strings.HasPrefix(lowerHost, ".") || strings.HasSuffix(lowerHost, ".") || strings.Contains(lowerHost, "..") {
+		return false
+	}
+	labels := strings.Split(lowerHost, ".")
+	if len(labels) < 2 {
+		return false
+	}
+	for _, label := range labels {
+		if !isValidDNSLabel(label) {
+			return false
+		}
+	}
+	tld := labels[len(labels)-1]
+	if !isValidTLDLabel(tld) {
+		return false
+	}
+
+	suffix, icann := publicsuffix.PublicSuffix(lowerHost)
+	if icann {
+		// Reject bare public suffixes like "co.uk" or "com.cn" with no registrable label.
+		if suffix == lowerHost {
+			return false
+		}
+	} else {
+		// Private PSL entries (e.g. "github.io", "alice.github.io", "foo.vercel.app") return
+		// icann=false; verify the top-level label itself is a real ICANN TLD.
+		_, tldICANN := publicsuffix.PublicSuffix("a." + tld)
+		if !tldICANN {
+			return false
+		}
+	}
+
+	if len(labels) == 2 && !hasPortOrRest {
+		if _, ambiguous := ambiguousFileExtTLDs[tld]; ambiguous {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidDNSLabel(label string) bool {
+	if len(label) == 0 || len(label) > 63 {
+		return false
+	}
+	if label[0] == '-' || label[len(label)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(label); i++ {
+		c := label[i]
+		isAlpha := c >= 'a' && c <= 'z'
+		isDigit := c >= '0' && c <= '9'
+		if !isAlpha && !isDigit && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidTLDLabel(tld string) bool {
+	if len(tld) < 2 {
+		return false
+	}
+	if strings.HasPrefix(tld, "xn--") {
+		return len(tld) > 4
+	}
+	for i := 0; i < len(tld); i++ {
+		if tld[i] < 'a' || tld[i] > 'z' {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Provider) matchEmail(trimmed string) []feature.Result {
