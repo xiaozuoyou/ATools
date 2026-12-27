@@ -59,6 +59,7 @@ func TestTranslateContextInjectionAndEnablement(t *testing.T) {
 	}, "https://google.test/single", googleClient))
 	panel := NewPanel(Options{Registry: reg, InitialEnabled: []string{}})
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	defer tt.Close()
 	if err := tt.Focus("万能搜索框"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,6 +96,18 @@ func TestTranslateContextInjectionAndEnablement(t *testing.T) {
 
 	tt.Key(0, ui.KeyEnter)
 	waitText(t, tt, "人工智能")
+
+	for _, size := range []ui.Size{{Width: PanelWidth, Height: PanelHeight}, {Width: 1040, Height: 680}, {Width: PanelMinWidth, Height: PanelMinHeight}} {
+		tt.Resize(size.Width, size.Height)
+		tt.Frame()
+		left, inputOK := tt.Find("原文输入")
+		right, outputOK := tt.Find("译文区域")
+		if !inputOK || !outputOK || left.X+left.W >= right.X || right.X+right.W > size.Width ||
+			left.W != right.W || left.Y != right.Y || left.H != right.H || left.Y+left.H > size.Height ||
+			left.W < size.Width/3 || left.H < size.Height/3 {
+			t.Fatalf("panel %v: input=%v output=%v", size, left, right)
+		}
+	}
 
 	if err := tt.Click("复制译文"); err != nil {
 		t.Fatalf("click 复制译文: %v", err)

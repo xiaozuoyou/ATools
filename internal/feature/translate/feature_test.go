@@ -211,6 +211,7 @@ func TestTranslateCustomViewInteractiveAndRetry(t *testing.T) {
 			},
 		})
 	}, 680, 380)
+	defer tt.Close()
 
 	// Initial auto-translate triggers and hits first-call 502 error.
 	waitForCondition(t, tt, func() bool { return tt.HasText("HTTP 502") && tt.HasText("重试") }, "error banner and retry button")
@@ -241,5 +242,49 @@ func TestTranslateCustomViewInteractiveAndRetry(t *testing.T) {
 	}
 	if st := tt.StaticEffects(); len(st) > 0 {
 		t.Errorf("static effects: %v", st)
+	}
+}
+
+func TestTranslatePasteSubmitAndScroll(t *testing.T) {
+	source := strings.Repeat("Hello world\n", 80) + "End"
+	handler := http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Query().Get("q") != source {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte("[[[\"" + strings.Repeat("你好世界\\n", 80) + "结束\",\"\"]],null,\"en\"]"))
+	})
+	tool := NewWithEndpoint(nil, "https://translate.test/single", newTestHTTPClient(handler, 2*time.Second))
+	tool.debounceDelay = time.Hour
+	tt := ui.NewTester(func() { tool.RenderView(feature.ViewHost{}) }, 680, 300)
+	defer tt.Close()
+	if err := tt.Focus("原文输入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.SetClipboard(source)
+	tt.Key(ui.Cmd, ui.KeyV)
+	tt.Key(ui.Cmd, ui.KeyEnter)
+	waitForCondition(t, tt, func() bool { return tt.HasText("结束") }, "Cmd+Enter with pasted text")
+	left, _ := tt.Find("原文输入")
+	right, _ := tt.Find("译文区域")
+	result, _ := tt.Find("译文结果")
+	caret, active := tt.TextCaret()
+	tt.Scroll(ui.Point{X: left.X + left.W/2, Y: left.Y + left.H/2}, 0, -60)
+	moved, _ := tt.TextCaret()
+	if !active || moved.Y <= caret.Y {
+		t.Errorf("source did not scroll: caret %v -> %v", caret, moved)
+	}
+	if after, _ := tt.Find("译文结果"); after.Y != result.Y {
+		t.Error("scrolling the source moved the translation")
+	}
+	tt.Scroll(ui.Point{X: right.X + right.W/2, Y: right.Y + right.H/2}, 0, 60)
+	if after, _ := tt.Find("译文结果"); after.Y >= result.Y {
+		t.Errorf("translation did not scroll: %v -> %v", result, after)
+	}
+	if err := tt.Click("清空原文"); err != nil || tt.HasText("结束") {
+		t.Fatalf("clear failed: %v", err)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }

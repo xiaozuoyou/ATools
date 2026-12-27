@@ -21,7 +21,18 @@ var (
 		s.Height(s.Fill),
 		s.Padding(theme.SpaceXL, theme.Space4XL),
 		s.Gap(theme.SpaceLG),
-		s.Overflow(s.Scroll),
+	)
+	trColumnsStyle = s.Of(
+		s.Width(s.Fill),
+		s.Height(0),
+		s.Grow(1),
+		s.Gap(theme.SpaceLG),
+	)
+	trCardStyle = s.Of(
+		theme.CardStyle,
+		s.Width(0),
+		s.Grow(1),
+		s.Height(s.Fill),
 	)
 	trTopBarStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -37,6 +48,7 @@ var (
 		s.NoShrink(true),
 	)
 	trCardHeaderStyle = s.Of(
+		s.Height(theme.BtnHeightCompact),
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.SpaceBetween),
@@ -55,9 +67,9 @@ var (
 	)
 	trSourceAreaStyle = s.Of(
 		s.Width(s.Fill),
-		s.MinHeight(78),
-		s.MaxHeight(92),
-		s.FontSize(theme.FontSizeControl),
+		s.Height(0),
+		s.Grow(1),
+		s.FontSize(theme.FontSizeBody),
 		s.Background(theme.BgResultField),
 		s.TextColor(theme.TextPrimary),
 		s.BorderWidth(1),
@@ -65,28 +77,14 @@ var (
 		s.Radius(theme.RadiusSM),
 		s.Padding(theme.SpaceMD, theme.SpaceLG),
 	)
-	trResultBoxStyle = s.Of(
-		s.Width(s.Fill),
-		s.MinHeight(86),
-		s.MaxHeight(104),
-		s.Background(theme.BgResultField),
-		s.BorderWidth(1),
-		s.BorderColor(theme.BorderSubtle),
-		s.Radius(theme.RadiusSM),
-		s.Padding(theme.SpaceMD, theme.SpaceLG),
-		s.Overflow(s.Scroll),
-	)
+	trResultBoxStyle  = s.Of(trSourceAreaStyle, s.Overflow(s.Scroll))
 	trResultTextStyle = s.Of(
 		s.Width(s.Fill),
-		s.FontSize(theme.FontSizeControl),
+		s.FontSize(theme.FontSizeBody),
 		s.TextColor(theme.TextPrimary),
 	)
-	trResultPlaceholderStyle = s.Of(
-		s.Width(s.Fill),
-		s.FontSize(theme.FontSizeControl),
-		s.TextColor(theme.TextMuted),
-	)
-	trErrorBoxStyle = s.Of(
+	trResultPlaceholderStyle = s.Of(trResultTextStyle, s.TextColor(theme.TextMuted))
+	trErrorBoxStyle          = s.Of(
 		s.Width(s.Fill),
 		s.Padding(theme.SpaceMD, theme.SpaceLG),
 		s.Radius(theme.RadiusSM),
@@ -95,13 +93,9 @@ var (
 		s.BorderColor(theme.BorderDangerHover),
 	)
 	trErrorTextStyle = s.Of(
+		s.Width(s.Fill),
 		s.FontSize(theme.FontSizeSub),
 		s.TextColor(theme.DangerText),
-	)
-	trLoadingBadgeStyle = s.Of(
-		s.FontSize(theme.FontSizeMicro),
-		s.FontWeight(s.Medium),
-		s.TextColor(theme.Accent),
 	)
 )
 
@@ -175,6 +169,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		reqID++
 		myID := reqID
 		mode := DirectionMode(modeIdx.Peek())
+		translatedText.Set("")
+		copied.Set(false)
 
 		ctx, cancel := context.WithCancel(context.Background())
 		cancelInFlight = cancel
@@ -244,6 +240,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 
 	clearAll := func() {
 		sourceText.Set("")
+		copied.Set(false)
 		runTranslate()
 	}
 
@@ -311,77 +308,64 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			})
 		})
 
-		// Source text card
-		ui.Column().Style(theme.CardStyle).Children(func() {
-			ui.Row().Style(trCardHeaderStyle).Children(func() {
-				ui.Text("原文").Style(trCardTitleStyle)
-				ui.Text(func() string {
-					txt := strings.TrimSpace(sourceText.Get())
-					if txt == "" {
-						return ""
-					}
-					chars := fmt.Sprintf("%d 字", utf8.RuneCountInString(txt))
-					if det := LangDisplayName(detectedLang.Get()); det != "" && modeIdx.Get() == int(ModeAuto) {
-						return fmt.Sprintf("检测：%s · %s", det, chars)
-					}
-					return DirectionLabel(DirectionMode(modeIdx.Get()), txt) + " · " + chars
-				}).Label("原文状态").Style(trMetaHintStyle)
-			})
-			ui.TextArea(sourceText).
-				Placeholder("输入或粘贴要翻译的文本（Cmd+Enter 立即翻译）…").
-				OnSubmit(runTranslate).
-				Label("原文输入").
-				Style(trSourceAreaStyle)
-		})
-
-		// Result card
-		ui.Column().Style(theme.CardStyle).Children(func() {
-			ui.Row().Style(trCardHeaderStyle).Children(func() {
-				ui.Row().Style(trTopActionsStyle).Children(func() {
-					ui.Text("译文 · Google").Label("译文标题").Style(trCardTitleStyle)
-					ui.Show(loading, func() {
-						ui.Text("正在翻译…").Label("加载状态").Style(trLoadingBadgeStyle)
-					})
-				})
-				ui.Row().Style(trTopActionsStyle).Children(func() {
-					ui.Show(func() bool { return errMsg.Get() != "" }, func() {
-						ui.Button("重试").
-							Label("重试翻译").
-							Style(theme.ButtonSecondaryCompactStyle).
-							OnClick(runTranslate)
-					})
-					ui.PrimaryButton(func() string {
-						if copied.Get() {
-							return "已复制"
-						}
-						return "复制"
-					}).
-						Label("复制译文").
-						Disabled(func() bool { return strings.TrimSpace(translatedText.Get()) == "" }).
-						Style(theme.ButtonPrimaryCompactStyle).
-						OnClick(copyTranslated)
-				})
-			})
-
-			ui.Show(func() bool { return errMsg.Get() != "" }, func() {
-				ui.Box().Style(trErrorBoxStyle).Children(func() {
-					ui.Text(errMsg).Label("错误提示").Style(trErrorTextStyle)
-				})
-			})
-
-			ui.Box().Style(trResultBoxStyle).Children(func() {
-				ui.Show(func() bool { return strings.TrimSpace(translatedText.Get()) != "" }, func() {
-					ui.Text(translatedText).
-						Label("译文结果").
-						Style(trResultTextStyle).
-						Selectable()
-				}, func() {
+		ui.Row().Style(trColumnsStyle).Children(func() {
+			ui.Column().Style(trCardStyle).Children(func() {
+				ui.Row().Style(trCardHeaderStyle).Children(func() {
+					ui.Text("原文").Style(trCardTitleStyle)
 					ui.Text(func() string {
-						if loading.Get() {
-							return "正在翻译…"
+						txt := strings.TrimSpace(sourceText.Get())
+						if txt == "" {
+							return "⌘ + Enter 立即翻译"
 						}
-						return "译文将显示在这里"
-					}).Style(trResultPlaceholderStyle)
+						chars := fmt.Sprintf("%d 字", utf8.RuneCountInString(txt))
+						if det := LangDisplayName(detectedLang.Get()); det != "" && modeIdx.Get() == int(ModeAuto) {
+							return fmt.Sprintf("检测：%s · %s", det, chars)
+						}
+						return DirectionLabel(DirectionMode(modeIdx.Get()), txt) + " · " + chars
+					}).Label("原文状态").Style(trMetaHintStyle)
+				})
+				ui.TextArea(sourceText).
+					Placeholder("输入或粘贴原文…").
+					OnSubmit(runTranslate).
+					Label("原文输入").
+					Style(trSourceAreaStyle)
+			})
+
+			ui.Column().Style(trCardStyle).Children(func() {
+				ui.Row().Style(trCardHeaderStyle).Children(func() {
+					ui.Text("译文 · Google").Label("译文标题").Style(trCardTitleStyle)
+					ui.Row().Style(trTopActionsStyle).Children(func() {
+						ui.Show(func() bool { return errMsg.Get() != "" }, func() {
+							ui.Button("重试").
+								Label("重试翻译").
+								Style(theme.ButtonSecondaryCompactStyle).
+								OnClick(runTranslate)
+						})
+						ui.Button(func() string {
+							if copied.Get() {
+								return "已复制"
+							}
+							return "复制"
+						}).
+							Label("复制译文").
+							Disabled(func() bool { return strings.TrimSpace(translatedText.Get()) == "" }).
+							Style(theme.ButtonSecondaryCompactStyle).
+							OnClick(copyTranslated)
+					})
+				})
+
+				ui.Box().Label("译文区域").Style(trResultBoxStyle).Children(func() {
+					ui.Show(func() bool { return errMsg.Get() != "" }, func() {
+						ui.Box().Style(trErrorBoxStyle).Children(func() {
+							ui.Text(errMsg).Label("错误提示").Style(trErrorTextStyle)
+						})
+					})
+					ui.Show(loading, func() {
+						ui.Text("正在翻译…").Label("加载状态").Style(trResultPlaceholderStyle)
+					})
+					ui.Show(func() bool { return translatedText.Get() != "" }, func() {
+						ui.Text(translatedText).Label("译文结果").Style(trResultTextStyle).Selectable()
+					})
 				})
 			})
 		})
