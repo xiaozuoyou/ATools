@@ -195,7 +195,6 @@ const (
 	RadiusMD     float32 = 8
 	RadiusLG     float32 = 9
 	RadiusXL     float32 = 10
-	RadiusIconLG float32 = 11
 	RadiusWindow         = 16
 )
 
@@ -215,9 +214,6 @@ const (
 	IconSizeHeader   float32 = 20
 	IconSizeRow      float32 = 32
 	IconSizeTile     float32 = 42
-	GlyphSizeHeader  float32 = 11
-	GlyphSizeRow     float32 = 16
-	GlyphSizeTile    float32 = 20
 	TileWidth        float32 = 76
 	ThumbWidth       float32 = 56
 	ThumbHeight      float32 = 36

@@ -17,28 +17,11 @@ import (
 	"unicode/utf8"
 
 	"atools/internal/feature"
+	"atools/internal/icons"
 )
 
 const (
-	colorFolder = "#3B82F6"
-	colorWeb    = "#0EA5E9"
-	colorMail   = "#6366F1"
-	colorBase64 = "#10B981"
-	colorJSON   = "#F59E0B"
-	colorCalc   = "#8B5CF6"
-
 	maxTextAnalyzeBytes = 64 * 1024
-)
-
-var (
-	folderIconSVG = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`)
-	fileIconSVG   = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`)
-	globeIconSVG  = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`)
-	mailIconSVG   = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>`)
-	swatchIconSVG = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.68 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></svg>`)
-	codeIconSVG   = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`)
-	bracesIconSVG = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></svg>`)
-	calcIconSVG   = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/></svg>`)
 )
 
 // Options injects OS and clipboard callbacks so quick actions remain testable offline.
@@ -175,23 +158,22 @@ func (p *Provider) matchLocalPath(trimmed string) []feature.Result {
 
 	display := p.compactPath(expanded)
 	openTitle := "打开文件"
-	openIcon := fileIconSVG
+	openIcon := icons.PNG("file")
 	if info.IsDir() {
 		openTitle = "打开文件夹"
-		openIcon = folderIconSVG
+		openIcon = icons.PNG("folder")
 	}
 
 	target := expanded
 	return []feature.Result{
 		{
-			ID:        "quick:path:reveal",
-			Kind:      feature.ResultAction,
-			Title:     "在 Finder 中显示",
-			Subtitle:  display,
-			Meta:      "Finder",
-			IconSVG:   folderIconSVG,
-			IconColor: colorFolder,
-			Score:     175,
+			ID:       "quick:path:reveal",
+			Kind:     feature.ResultAction,
+			Title:    "在 Finder 中显示",
+			Subtitle: display,
+			Meta:     "Finder",
+			IconPNG:  icons.PNG("folder"),
+			Score:    175,
 			Execute: func() error {
 				if p.revealPath == nil {
 					return errors.New("当前环境不支持在 Finder 中显示路径")
@@ -203,14 +185,13 @@ func (p *Provider) matchLocalPath(trimmed string) []feature.Result {
 			},
 		},
 		{
-			ID:        "quick:path:open",
-			Kind:      feature.ResultAction,
-			Title:     openTitle,
-			Subtitle:  display,
-			Meta:      "系统打开",
-			IconSVG:   openIcon,
-			IconColor: colorFolder,
-			Score:     170,
+			ID:       "quick:path:open",
+			Kind:     feature.ResultAction,
+			Title:    openTitle,
+			Subtitle: display,
+			Meta:     "系统打开",
+			IconPNG:  openIcon,
+			Score:    170,
 			Execute: func() error {
 				if p.openPath == nil {
 					return errors.New("当前环境不支持打开本地路径")
@@ -264,14 +245,13 @@ func (p *Provider) matchWebURL(trimmed string) []feature.Result {
 
 	target := trimmed
 	return []feature.Result{{
-		ID:        "quick:url:open",
-		Kind:      feature.ResultAction,
-		Title:     "在浏览器中打开",
-		Subtitle:  truncateSingleLine(target, 72),
-		Meta:      u.Host,
-		IconSVG:   globeIconSVG,
-		IconColor: colorWeb,
-		Score:     172,
+		ID:       "quick:url:open",
+		Kind:     feature.ResultAction,
+		Title:    "在浏览器中打开",
+		Subtitle: truncateSingleLine(target, 72),
+		Meta:     u.Host,
+		IconPNG:  icons.PNG("web"),
+		Score:    172,
 		Execute: func() error {
 			if p.openURL == nil {
 				return errors.New("当前环境不支持打开网页链接")
@@ -303,14 +283,13 @@ func (p *Provider) matchEmail(trimmed string) []feature.Result {
 
 	mailto := "mailto:" + trimmed
 	return []feature.Result{{
-		ID:        "quick:email:open",
-		Kind:      feature.ResultAction,
-		Title:     "发送邮件",
-		Subtitle:  trimmed,
-		Meta:      "邮件客户端",
-		IconSVG:   mailIconSVG,
-		IconColor: colorMail,
-		Score:     160,
+		ID:       "quick:email:open",
+		Kind:     feature.ResultAction,
+		Title:    "发送邮件",
+		Subtitle: trimmed,
+		Meta:     "邮件客户端",
+		IconPNG:  icons.PNG("mail"),
+		Score:    160,
 		Execute: func() error {
 			if p.openURL == nil {
 				return errors.New("当前环境不支持打开邮件客户端")
@@ -366,14 +345,13 @@ func (p *Provider) matchHexColor(trimmed string) []feature.Result {
 	}
 
 	return []feature.Result{{
-		ID:        "quick:color:rgb",
-		Kind:      feature.ResultAction,
-		Title:     rgbText,
-		Subtitle:  fmt.Sprintf("颜色预览 · %s", displayHex),
-		Meta:      "复制 RGB",
-		IconSVG:   swatchIconSVG,
-		IconColor: swatchHex,
-		Score:     158,
+		ID:       "quick:color:rgb",
+		Kind:     feature.ResultAction,
+		Title:    rgbText,
+		Subtitle: fmt.Sprintf("颜色预览 · %s", displayHex),
+		Meta:     "复制 RGB",
+		IconPNG:  icons.PNG("swatch"),
+		Score:    158,
 		Execute: func() error {
 			return p.copy(rgbText)
 		},
@@ -405,14 +383,13 @@ func (p *Provider) matchJSON(trimmed string) []feature.Result {
 	subtitle := fmt.Sprintf("有效 JSON · 格式化后 %d 行", lines)
 
 	return []feature.Result{{
-		ID:        "quick:json:format",
-		Kind:      feature.ResultAction,
-		Title:     "格式化 JSON",
-		Subtitle:  subtitle,
-		Meta:      "复制格式化",
-		IconSVG:   bracesIconSVG,
-		IconColor: colorJSON,
-		Score:     156,
+		ID:       "quick:json:format",
+		Kind:     feature.ResultAction,
+		Title:    "格式化 JSON",
+		Subtitle: subtitle,
+		Meta:     "复制格式化",
+		IconPNG:  icons.PNG("json"),
+		Score:    156,
 		Execute: func() error {
 			return p.copy(pretty)
 		},
@@ -471,14 +448,13 @@ func (p *Provider) matchBase64(trimmed string) []feature.Result {
 	}
 
 	return []feature.Result{{
-		ID:        "quick:base64:decode",
-		Kind:      feature.ResultAction,
-		Title:     "Base64 解码",
-		Subtitle:  truncateSingleLine(text, 72),
-		Meta:      "复制解码",
-		IconSVG:   codeIconSVG,
-		IconColor: colorBase64,
-		Score:     146,
+		ID:       "quick:base64:decode",
+		Kind:     feature.ResultAction,
+		Title:    "Base64 解码",
+		Subtitle: truncateSingleLine(text, 72),
+		Meta:     "复制解码",
+		IconPNG:  icons.PNG("base64"),
+		Score:    146,
 		Execute: func() error {
 			return p.copy(text)
 		},
@@ -506,14 +482,13 @@ func (p *Provider) matchMath(trimmed string) []feature.Result {
 	}
 	formatted := formatMathResult(val)
 	return []feature.Result{{
-		ID:        "quick:math:eval",
-		Kind:      feature.ResultAction,
-		Title:     "= " + formatted,
-		Subtitle:  trimmed,
-		Meta:      "复制结果",
-		IconSVG:   calcIconSVG,
-		IconColor: colorCalc,
-		Score:     154,
+		ID:       "quick:math:eval",
+		Kind:     feature.ResultAction,
+		Title:    "= " + formatted,
+		Subtitle: trimmed,
+		Meta:     "复制结果",
+		IconPNG:  icons.PNG("calc"),
+		Score:    154,
 		Execute: func() error {
 			return p.copy(formatted)
 		},

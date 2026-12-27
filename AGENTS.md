@@ -43,6 +43,7 @@ ATools/
     │   └── settings/             # 内置系统设置页（BuiltInSystem，固定展示在首页末尾）
     ├── history/                  # 剪贴板历史持久化（纯文本 + PNG 文件）
     ├── hotkey/                   # 无 cgo 双击修饰键监听（macOS CGEventTap，支持 Ctrl/Option/Shift/Cmd 热切换）
+    ├── icons/                    # 内嵌工具图标 PNG（256×256 透明底插画，来源 design/brand/prep_icons）
     ├── quickaction/              # 不依赖插件开关的系统级智能快捷动作（本地路径、URL、邮件、色值、JSON、Base64、算式）
     ├── recent/                   # 首页「最近使用」MRU 顺序持久化
     ├── theme/                    # Light/Dark 设计令牌与通用控件样式
@@ -57,7 +58,7 @@ ATools/
 
 | 接口 | 适用场景 | 关键约定 |
 | :--- | :--- | :--- |
-| `feature.Feature` | 所有内置工具的基础接口（`Meta()`、`Match()`、`MatchScoped()`） | `Metadata` 需填全 `ID`、`Name`、`Description`、`Version`、`Keywords`、`IconSVG`、`Color`；非默认插件不放进 `config.DefaultEnabledPlugins` |
+| `feature.Feature` | 所有内置工具的基础接口（`Meta()`、`Match()`、`MatchScoped()`） | `Metadata` 需填全 `ID`、`Name`、`Description`、`Version`、`Keywords`、`IconPNG`；图标用 `icons.PNG("<name>")`（`internal/icons`，256×256 透明底 PNG，没有图片就不显示图标）；非默认插件不放进 `config.DefaultEnabledPlugins` |
 | `feature.ContextMatcher` | 需要根据首页输入或唤醒剪贴板内容主动推荐入口的插件（`MatchInput(InputPayload)`） | 仅在插件已启用时由 `Registry.SearchInput` / `SearchContext` 调用；禁用插件绝不出建议 |
 | `feature.CustomViewFeature` | 进入后展示独立原生交互界面的工具（`RenderView(ViewHost)`） | 通过 `ViewHost.InitialInput` 接收带入内容；必须遵守 `DESIGN.md` 与 `internal/theme`；使用 `ui.OnCleanup` 清理副作用 |
 | `feature.ContextActionProvider` | 不依赖插件开关、不显示在首页磁贴或插件市场的系统级快捷动作 | 通过 `Registry.AddContextActionProvider(...)` 注册（如 `internal/quickaction`），需保持高信噪比、避免误报 |

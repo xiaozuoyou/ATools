@@ -68,8 +68,8 @@ func TestClipboardFeatureRootEmptyAndKeywordAndScoped(t *testing.T) {
 	if len(allScoped) != 2 || allScoped[0].Title != "图片 · 32×24" || allScoped[1].Title != "hello golang" {
 		t.Fatalf("all scoped = %+v", allScoped)
 	}
-	if len(allScoped[1].IconSVG) != 0 {
-		t.Fatalf("text row should not have a leading IconSVG, got %d bytes", len(allScoped[1].IconSVG))
+	if len(allScoped[1].IconPNG) != 0 {
+		t.Fatalf("text row should not have a leading IconPNG, got %d bytes", len(allScoped[1].IconPNG))
 	}
 	imgScoped := feat.MatchScoped("图片")
 	if len(imgScoped) != 1 || imgScoped[0].Title != "图片 · 32×24" {
@@ -87,14 +87,14 @@ func TestClipboardFeatureRootEmptyAndKeywordAndScoped(t *testing.T) {
 	if got := feat.MatchScopedTab(TabAll, ""); len(got) != 3 {
 		t.Fatalf("TabAll len = %d, want 3", len(got))
 	}
-	if got := feat.MatchScopedTab(TabText, ""); len(got) != 1 || got[0].Title != "hello golang" || len(got[0].IconSVG) != 0 {
+	if got := feat.MatchScopedTab(TabText, ""); len(got) != 1 || got[0].Title != "hello golang" || len(got[0].IconPNG) != 0 {
 		t.Fatalf("TabText = %+v", got)
 	}
 	if got := feat.MatchScopedTab(TabImage, ""); len(got) != 1 || got[0].LoadImage == nil {
 		t.Fatalf("TabImage = %+v", got)
 	}
 	fileRows := feat.MatchScopedTab(TabFiles, "report")
-	if len(fileRows) != 1 || fileRows[0].Title != "report.pdf 等 2 个文件" || len(fileRows[0].IconSVG) != 0 {
+	if len(fileRows) != 1 || fileRows[0].Title != "report.pdf 等 2 个文件" || len(fileRows[0].IconPNG) != 0 {
 		t.Fatalf("TabFiles = %+v", fileRows)
 	}
 	if err := fileRows[0].Execute(); err != nil {

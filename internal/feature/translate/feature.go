@@ -11,16 +11,12 @@ import (
 	"unicode/utf8"
 
 	"atools/internal/feature"
+	"atools/internal/icons"
 	"atools/internal/version"
 )
 
 const (
-	FeatureID   = "translate"
-	accentColor = "#0EA5E9"
-)
-
-var translateIconSVG = []byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`,
+	FeatureID = "translate"
 )
 
 // Options configures the pluggable multi-provider translate feature.
@@ -110,8 +106,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Version:     version.Current,
 		Keywords:    []string{"翻译", "英译中", "中译英", "有道", "谷歌翻译", "translate", "translation", "trans", "fy", "fanyi", "google", "youdao"},
 		Placeholder: "输入或粘贴待翻译文本",
-		IconSVG:     translateIconSVG,
-		Color:       accentColor,
+		IconPNG:     icons.PNG("translate"),
 	}
 }
 
@@ -213,8 +208,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 		Title:     "翻译：" + preview,
 		Subtitle:  dir + " · " + providerLabel,
 		Meta:      providerLabel,
-		IconSVG:   translateIconSVG,
-		IconColor: accentColor,
+		IconPNG:   icons.PNG("translate"),
 		Score:     score,
 		Payload: &feature.InputPayload{
 			Kind:   feature.InputText,

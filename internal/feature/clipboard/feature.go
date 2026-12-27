@@ -9,22 +9,18 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/history"
+	"atools/internal/icons"
 	"atools/internal/version"
 )
 
 const (
 	FeatureID         = "clipboard"
-	accentColor       = "#3B82F6"
 	defaultRootSearch = 12
 
 	TabAll   = "all"
 	TabText  = "text"
 	TabImage = "image"
 	TabFiles = "files"
-)
-
-var clipboardIconSVG = []byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>`,
 )
 
 var categoryTabs = []feature.ScopedTab{
@@ -63,8 +59,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Version:        version.Current,
 		Keywords:       []string{"剪贴板", "剪贴板历史", "历史", "复制", "clipboard", "clip", "cb", "jqb"},
 		Placeholder:    "搜索剪贴板历史…",
-		IconSVG:        clipboardIconSVG,
-		Color:          accentColor,
+		IconPNG:        icons.PNG("clipboard"),
 		DefaultEnabled: true,
 	}
 }

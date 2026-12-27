@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"image/draw"
 	"image/png"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -912,33 +912,54 @@ func (a *atoolsApp) refreshTrayMenu() {
 	a.tray.SetMenu(mygo.NewMenu(items))
 }
 
-// trayIconPNG draws a crisp 32x32 geometric "A" launcher glyph (black template for macOS).
+// trayIconPNG draws an anti-aliased 32x32 "A" glyph matching the app icon (black template for macOS).
 func trayIconPNG() []byte {
 	const size = 32
+	const ss = 4 // 每像素 4×4 超采样做抗锯齿
+
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
 	ink := color.NRGBA{R: 79, G: 124, B: 255, A: 255}
 	if runtime.GOOS == "darwin" {
 		ink = color.NRGBA{A: 255}
 	}
-	fill := func(x0, y0, x1, y1 int) {
-		draw.Draw(img, image.Rect(x0, y0, x1, y1), image.NewUniform(ink), image.Point{}, draw.Src)
+
+	// 与 App 图标一致的 A：两条斜边 + 横杠（圆头线段，坐标与线宽单位为像素）
+	segs := [][5]float64{
+		{16, 6, 8.55, 26, 3.9},
+		{16, 6, 23.45, 26, 3.9},
+		{12.3, 20, 19.7, 20, 3.5},
+	}
+	hit := func(px, py float64) bool {
+		for _, s := range segs {
+			dx, dy := s[2]-s[0], s[3]-s[1]
+			t := ((px-s[0])*dx + (py-s[1])*dy) / (dx*dx + dy*dy)
+			t = math.Max(0, math.Min(1, t))
+			if math.Hypot(px-(s[0]+t*dx), py-(s[1]+t*dy)) <= s[4]/2 {
+				return true
+			}
+		}
+		return false
 	}
 
-	// Outer launcher frame
-	fill(5, 5, 27, 7)
-	fill(5, 25, 27, 27)
-	fill(5, 5, 7, 27)
-	fill(25, 5, 27, 27)
-
-	// Stylized "A" chevron + crossbar inside
-	for y := 10; y <= 22; y++ {
-		t := float64(y-10) / 12.0
-		lx := int(16.0 - t*6.0)
-		rx := int(16.0 + t*6.0)
-		fill(lx-1, y, lx+1, y+1)
-		fill(rx-1, y, rx+1, y+1)
+	for y := 0; y < size; y++ {
+		for x := 0; x < size; x++ {
+			covered := 0
+			for sy := 0; sy < ss; sy++ {
+				for sx := 0; sx < ss; sx++ {
+					if hit(float64(x)+(float64(sx)+0.5)/ss, float64(y)+(float64(sy)+0.5)/ss) {
+						covered++
+					}
+				}
+			}
+			if covered == 0 {
+				continue
+			}
+			img.SetNRGBA(x, y, color.NRGBA{
+				R: ink.R, G: ink.G, B: ink.B,
+				A: uint8(covered * 255 / (ss * ss)),
+			})
+		}
 	}
-	fill(12, 17, 20, 19)
 
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, img)

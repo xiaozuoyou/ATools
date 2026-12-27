@@ -271,7 +271,6 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 			Name:        name,
 			Description: "测试工具",
 			Version:     "v26.1227.1",
-			Color:       "#3B82F6",
 		}})
 	}
 

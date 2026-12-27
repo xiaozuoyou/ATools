@@ -6,14 +6,12 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"atools/internal/icons"
 )
 
 // MarketID is the reserved system feature ID for the built-in Plugin Market view.
 const MarketID = "market"
-
-var marketIconSVG = []byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16l-1.5 11h-13z"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/><path d="M9 14h6"/></svg>`,
-)
 
 // MarketMetadata returns metadata for the always-available Plugin Market entry.
 func MarketMetadata(ver string) Metadata {
@@ -24,8 +22,7 @@ func MarketMetadata(ver string) Metadata {
 		Version:       ver,
 		Keywords:      []string{"插件市场", "插件", "市场", "应用市场", "商店", "plugin", "plugins", "market", "store", "cj"},
 		Placeholder:   "搜索内置插件…",
-		IconSVG:       marketIconSVG,
-		Color:         "#6366F1",
+		IconPNG:       icons.PNG("market"),
 		BuiltInSystem: true,
 	}
 }
@@ -50,8 +47,7 @@ type Metadata struct {
 	Version        string
 	Keywords       []string
 	Placeholder    string
-	IconSVG        []byte
-	Color          string // Hex color for the rounded tool icon badge, e.g. "#3B82F6"
+	IconPNG        []byte // 256×256 transparent PNG icon from internal/icons
 	DefaultEnabled bool
 	BuiltInSystem  bool
 }
@@ -63,7 +59,6 @@ func (m Metadata) Equal(other Metadata) bool {
 		m.Description == other.Description &&
 		m.Version == other.Version &&
 		m.Placeholder == other.Placeholder &&
-		m.Color == other.Color &&
 		m.DefaultEnabled == other.DefaultEnabled &&
 		m.BuiltInSystem == other.BuiltInSystem
 }
@@ -159,8 +154,7 @@ type Result struct {
 	Title     string
 	Subtitle  string
 	Meta      string
-	IconSVG   []byte
-	IconColor string
+	IconPNG   []byte // 256×256 transparent PNG icon from internal/icons
 	ImageKey  string
 	LoadImage func() ([]byte, error)
 	Score     int
@@ -176,7 +170,6 @@ func (r Result) Equal(other Result) bool {
 		r.Title == other.Title &&
 		r.Subtitle == other.Subtitle &&
 		r.Meta == other.Meta &&
-		r.IconColor == other.IconColor &&
 		r.ImageKey == other.ImageKey &&
 		r.Score == other.Score &&
 		r.Payload.Equal(other.Payload)
@@ -272,8 +265,7 @@ func EnterResult(meta Metadata, metaText string, score int) Result {
 		Kind:      ResultEnter,
 		Title:     meta.Name,
 		Meta:      metaText,
-		IconSVG:   meta.IconSVG,
-		IconColor: meta.Color,
+		IconPNG:   meta.IconPNG,
 		Score:     score,
 	}
 }

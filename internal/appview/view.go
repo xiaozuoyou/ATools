@@ -35,6 +35,8 @@ const (
 	thumbHeight = theme.ThumbHeight
 	thumbMaxPx  = 144
 	maxThumbs   = 256
+
+	iconMaxPx = 256 // 512×512 源图按需降采样，42pt 磁贴 @2x 足够
 )
 
 // ClipboardSnapshot carries the latest system clipboard content read on launcher wake.
@@ -89,7 +91,8 @@ type Panel struct {
 	marketList *ui.ListElement[feature.CatalogEntry, string]
 	input      ui.Element
 	thumbs     map[string]*ui.Bitmap
-	svgs       map[string]*ui.SVG
+	// iconBitmaps caches decoded tool icon PNGs, keyed by their raw bytes.
+	iconBitmaps map[string]*ui.Bitmap
 
 	onReadClipboard     func() *ClipboardSnapshot
 	onRecordRecent      func(featureID string) []string
@@ -140,7 +143,7 @@ func NewPanel(opts Options) *Panel {
 		marketChosen:        ui.NewSignal(""),
 		chosen:              ui.NewSignal(""),
 		thumbs:              map[string]*ui.Bitmap{},
-		svgs:                map[string]*ui.SVG{},
+		iconBitmaps:         map[string]*ui.Bitmap{},
 		onReadClipboard:     opts.OnReadClipboard,
 		onRecordRecent:      opts.OnRecordRecent,
 		onSetPluginEnabled:  opts.OnSetPluginEnabled,
@@ -289,12 +292,10 @@ var (
 	headerIconBoxStyle = s.Of(
 		s.Width(headerIconSize),
 		s.Height(headerIconSize),
-		s.Radius(theme.RadiusIconSM),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	headerGlyphStyle = s.Of(s.FontSize(theme.GlyphSizeHeader), s.TextColor(theme.TextOnAccent))
 	headerNameStyle  = s.Of(s.FontSize(theme.FontSizeControl), s.FontWeight(s.Semibold), s.TextColor(theme.TextPrimary), s.NoShrink(true))
 	headerSlashStyle = s.Of(s.FontSize(theme.FontSizeControl), s.TextColor(theme.TextMuted), s.Padding(0, 2), s.NoShrink(true))
 	headerCloseStyle = s.Of(
@@ -397,12 +398,10 @@ var (
 	tileIconBase = s.Of(
 		s.Width(tileIconSize),
 		s.Height(tileIconSize),
-		s.Radius(theme.RadiusIconLG),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	tileGlyphStyle = s.Of(s.FontSize(theme.GlyphSizeTile), s.TextColor(theme.TextOnAccent))
 	tileNameStyle  = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextPrimary), s.MaxLines(2), s.TextAlign(s.Center), s.Width(s.Fill))
 
 	// Plugin Market styles (unified 42pt icon sizing, restrained selection, uniform action buttons)
@@ -431,11 +430,9 @@ var (
 		s.Width(tileIconSize),
 		s.Height(tileIconSize),
 		s.NoShrink(true),
-		s.Radius(theme.RadiusIconLG),
 		s.Align(s.Center),
 		s.Justify(s.Center),
 	)
-	marketGlyphStyle   = s.Of(s.FontSize(theme.GlyphSizeTile), s.TextColor(theme.TextOnAccent))
 	marketHeaderRow    = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(theme.SpaceMD))
 	marketTitleStyle   = s.Of(s.FontSize(theme.FontSizeBody), s.FontWeight(s.Semibold), s.TextColor(theme.TextPrimary), s.SingleLine(true))
 	marketVersionStyle = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted), s.NoShrink(true))
@@ -533,17 +530,6 @@ var (
 		s.Align(s.Center),
 		s.Justify(s.Center),
 	)
-	neutralRowIconBox = s.Of(
-		s.Width(theme.IconSizeRow),
-		s.Height(theme.IconSizeRow),
-		s.NoShrink(true),
-		s.Radius(theme.RadiusMD),
-		s.Align(s.Center),
-		s.Justify(s.Center),
-		s.Background(theme.BgSurface),
-	)
-	whiteRowGlyphStyle   = s.Of(s.FontSize(theme.GlyphSizeRow), s.TextColor(theme.TextOnAccent))
-	neutralRowGlyphStyle = s.Of(s.FontSize(theme.GlyphSizeRow), s.TextColor(theme.TextPrimary))
 
 	thumbFrame = s.Of(
 		s.Width(thumbWidth),
@@ -741,14 +727,7 @@ func (p *Panel) View() {
 							}
 							ui.Row().Style(headerToolMetaStyle).Children(func() {
 								ui.Row().Style(headerToolBadgeStyle).Children(func() {
-									ui.Box().
-										Label("工具顶栏图标").
-										Style(headerIconBoxStyle, s.Background(badgeColor(meta.Color))).
-										Children(func() {
-											if svg := p.svgOf(meta.IconSVG); svg != nil {
-												ui.Icon(svg).Style(headerGlyphStyle)
-											}
-										})
+									p.toolIcon("工具顶栏图标", meta.IconPNG, headerIconBoxStyle)
 									ui.Text(meta.Name).Style(headerNameStyle)
 								})
 								ui.Text("/").Style(headerSlashStyle)
@@ -1194,14 +1173,7 @@ func (p *Panel) renderToolTile(meta feature.Metadata) {
 			p.enterFeature(meta.ID)
 		}).
 		Children(func() {
-			ui.Box().
-				Label(meta.Name + "图标").
-				Style(tileIconBase, s.Background(badgeColor(meta.Color))).
-				Children(func() {
-					if svg := p.svgOf(meta.IconSVG); svg != nil {
-						ui.Icon(svg).Style(tileGlyphStyle)
-					}
-				})
+			p.toolIcon(meta.Name+"图标", meta.IconPNG, tileIconBase)
 			ui.Text(meta.Name).Style(tileNameStyle)
 		})
 }
@@ -1222,14 +1194,7 @@ func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
 				return theme.RowIndicatorIdle
 			}))
 
-			ui.Box().
-				Label(entry.Meta.Name + "市场图标").
-				Style(marketIconBox, s.Background(badgeColor(entry.Meta.Color))).
-				Children(func() {
-					if svg := p.svgOf(entry.Meta.IconSVG); svg != nil {
-						ui.Icon(svg).Style(marketGlyphStyle)
-					}
-				})
+			p.toolIcon(entry.Meta.Name+"市场图标", entry.Meta.IconPNG, marketIconBox)
 
 			ui.Column().Style(bodyColStyle).Children(func() {
 				ui.Row().Style(marketHeaderRow).Children(func() {
@@ -1292,16 +1257,10 @@ func (p *Panel) renderRow(res feature.Result, r ui.ListRow) {
 						ui.Image(bm).Fit(ui.Cover).Style(thumbFill)
 					})
 				}
-			} else if svg := p.svgOf(res.IconSVG); svg != nil {
-				if res.IconColor != "" {
-					ui.Box().Style(coloredRowIconBox, s.Background(badgeColor(res.IconColor))).Children(func() {
-						ui.Icon(svg).Style(whiteRowGlyphStyle)
-					})
-				} else {
-					ui.Box().Style(neutralRowIconBox).Children(func() {
-						ui.Icon(svg).Style(neutralRowGlyphStyle)
-					})
-				}
+			} else if bm := p.iconBitmapOf(res.IconPNG); bm != nil {
+				ui.Box().Style(coloredRowIconBox).Children(func() {
+					ui.Image(bm).Fit(ui.Cover).Style(s.Of(s.Width(s.Fill), s.Height(s.Fill)))
+				})
 			}
 
 			ui.Column().Style(bodyColStyle).Children(func() {
@@ -1650,28 +1609,32 @@ func (p *Panel) hide() {
 	}
 }
 
-func badgeColor(hexStr string) s.Color {
-	if strings.HasPrefix(hexStr, "#") {
-		return s.Hex(hexStr)
-	}
-	return theme.Accent
-}
-
-func (p *Panel) svgOf(raw []byte) *ui.SVG {
+// iconBitmapOf decodes and caches a tool icon PNG (see internal/icons).
+func (p *Panel) iconBitmapOf(raw []byte) *ui.Bitmap {
 	if len(raw) == 0 {
 		return nil
 	}
 	key := string(raw)
-	if svg, ok := p.svgs[key]; ok {
-		return svg
+	if bm, ok := p.iconBitmaps[key]; ok {
+		return bm
 	}
-	svg, err := ui.ParseSVG(raw)
+	bm, err := ui.DecodeBitmapScaled(raw, iconMaxPx)
 	if err != nil {
-		p.svgs[key] = nil
+		p.iconBitmaps[key] = nil
 		return nil
 	}
-	p.svgs[key] = svg
-	return svg
+	p.iconBitmaps[key] = bm
+	return bm
+}
+
+// toolIcon renders a tool icon box from its PNG image icon (see internal/icons).
+// Call it inside a Children closure.
+func (p *Panel) toolIcon(label string, png []byte, box s.Attr) {
+	ui.Box().Label(label).Style(box).Children(func() {
+		if bm := p.iconBitmapOf(png); bm != nil {
+			ui.Image(bm).Fit(ui.Cover).Style(s.Of(s.Width(s.Fill), s.Height(s.Fill)))
+		}
+	})
 }
 
 func (p *Panel) thumbnailOf(res feature.Result) *ui.Bitmap {

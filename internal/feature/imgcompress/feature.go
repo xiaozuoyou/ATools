@@ -14,16 +14,12 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
+	"atools/internal/icons"
 	"atools/internal/version"
 )
 
 const (
-	FeatureID   = "imgcompress"
-	accentColor = "#EC4899"
-)
-
-var imageCompressIconSVG = []byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>`,
+	FeatureID = "imgcompress"
 )
 
 // BatchItem represents one image in the automatic lossless compression batch.
@@ -117,8 +113,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Version:     version.Current,
 		Keywords:    []string{"图片压缩", "视觉无损", "压缩", "压图", "图片", "tinypng", "pngquant", "mozjpeg", "image", "img", "compress", "png", "jpg", "jpeg", "tpys"},
 		Placeholder: "拖入或粘贴图片自动视觉无损压缩",
-		IconSVG:     imageCompressIconSVG,
-		Color:       accentColor,
+		IconPNG:     icons.PNG("imgcompress"),
 	}
 }
 
@@ -165,8 +160,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 		Title:     "图片压缩",
 		Subtitle:  sub,
 		Meta:      "视觉无损压缩",
-		IconSVG:   imageCompressIconSVG,
-		IconColor: accentColor,
+		IconPNG:   icons.PNG("imgcompress"),
 		Score:     160,
 		Payload:   &payloadCopy,
 	}}

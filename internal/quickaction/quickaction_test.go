@@ -117,7 +117,7 @@ func TestColorJSONBase64AndMathQuickActions(t *testing.T) {
 
 	// Hex color swatch + RGB copy.
 	colorRes := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: "#3b82f6"})
-	if len(colorRes) != 1 || colorRes[0].IconColor != "#3B82F6" || colorRes[0].Title != "rgb(59, 130, 246)" {
+	if len(colorRes) != 1 || len(colorRes[0].IconPNG) == 0 || colorRes[0].Title != "rgb(59, 130, 246)" {
 		t.Fatalf("color results = %+v", colorRes)
 	}
 	if err := colorRes[0].Execute(); err != nil || copied != "rgb(59, 130, 246)" {

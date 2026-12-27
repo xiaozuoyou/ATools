@@ -5,16 +5,12 @@ import (
 	"strings"
 
 	"atools/internal/feature"
+	"atools/internal/icons"
 	"atools/internal/version"
 )
 
 const (
-	FeatureID   = "urlencode"
-	accentColor = "#10B981"
-)
-
-var linkIconSVG = []byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+	FeatureID = "urlencode"
 )
 
 // Feature provides URL percent-decoding and encoding.
@@ -36,8 +32,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Version:     version.Current,
 		Keywords:    []string{"url", "url解码", "url编码", "编解码", "解码", "编码", "encode", "decode", "urlencode", "urldecode", "jm"},
 		Placeholder: "输入或粘贴 URL / 文本",
-		IconSVG:     linkIconSVG,
-		Color:       accentColor,
+		IconPNG:     icons.PNG("urlencode"),
 	}
 }
 
@@ -83,8 +78,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 				Title:     "URL 解码",
 				Subtitle:  decoded,
 				Meta:      "URL 编解码",
-				IconSVG:   linkIconSVG,
-				IconColor: accentColor,
+				IconPNG:   icons.PNG("urlencode"),
 				Score:     145,
 				Payload: &feature.InputPayload{
 					Kind:   feature.InputText,
@@ -104,8 +98,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 			Title:     "URL 编码",
 			Subtitle:  url.QueryEscape(trimmed),
 			Meta:      "URL 编解码",
-			IconSVG:   linkIconSVG,
-			IconColor: accentColor,
+			IconPNG:   icons.PNG("urlencode"),
 			Score:     135,
 			Payload: &feature.InputPayload{
 				Kind:   feature.InputText,
@@ -149,8 +142,7 @@ func (f *Feature) copyResult(id, value, subtitle, meta string, score int) featur
 		Title:     value,
 		Subtitle:  subtitle,
 		Meta:      meta,
-		IconSVG:   linkIconSVG,
-		IconColor: accentColor,
+		IconPNG:   icons.PNG("urlencode"),
 		Score:     score,
 		Execute: func() error {
 			if f.copyText == nil {

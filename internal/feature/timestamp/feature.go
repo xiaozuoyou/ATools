@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"atools/internal/feature"
+	"atools/internal/icons"
 	"atools/internal/version"
 )
 
 const (
-	FeatureID   = "timestamp"
-	accentColor = "#F59E0B"
+	FeatureID = "timestamp"
 )
 
 // Unit identifies the Unix timestamp precision selected in the converter UI.
@@ -134,10 +134,6 @@ func ParseTimestampWithUnit(raw string, unit Unit) (time.Time, bool) {
 	}
 }
 
-var clockIconSVG = []byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
-)
-
 // Feature provides Unix timestamp <-> datetime conversion.
 type Feature struct {
 	copyText func(string) error
@@ -163,8 +159,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Version:     version.Current,
 		Keywords:    []string{"时间戳", "时间戳转换", "时间", "日期", "timestamp", "time", "ts", "unix", "sjc"},
 		Placeholder: "粘贴时间戳或日期快捷填入",
-		IconSVG:     clockIconSVG,
-		Color:       accentColor,
+		IconPNG:     icons.PNG("timestamp"),
 	}
 }
 
@@ -212,8 +207,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 			Title:     "转换为时间",
 			Subtitle:  fmt.Sprintf("%s（%s）", preview, unitName),
 			Meta:      "时间戳转换",
-			IconSVG:   clockIconSVG,
-			IconColor: accentColor,
+			IconPNG:   icons.PNG("timestamp"),
 			Score:     150,
 			Payload:   payload,
 		}}
@@ -233,8 +227,7 @@ func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
 			Title:     "转换为时间戳",
 			Subtitle:  fmt.Sprintf("%s（秒） · %s", sec, trimmed),
 			Meta:      "时间戳转换",
-			IconSVG:   clockIconSVG,
-			IconColor: accentColor,
+			IconPNG:   icons.PNG("timestamp"),
 			Score:     150,
 			Payload:   payload,
 		}}
@@ -300,8 +293,7 @@ func (f *Feature) copyResult(id, value, subtitle, meta string, score int) featur
 		Title:     value,
 		Subtitle:  subtitle,
 		Meta:      meta,
-		IconSVG:   clockIconSVG,
-		IconColor: accentColor,
+		IconPNG:   icons.PNG("timestamp"),
 		Score:     score,
 		Execute: func() error {
 			if f.copyText == nil {

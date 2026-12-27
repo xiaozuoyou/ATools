@@ -68,8 +68,8 @@ func TestClipboardCategoryTabsKeyboardAndFileWriteBack(t *testing.T) {
 	if panel.activeTab.Peek() != clipboardfeature.TabText || len(textRes) != 1 || textRes[0].Title != "alpha text entry" {
 		t.Fatalf("TabText state = (%q, %+v)", panel.activeTab.Peek(), textRes)
 	}
-	if len(textRes[0].IconSVG) != 0 {
-		t.Fatalf("text item should have no leading IconSVG")
+	if len(textRes[0].IconPNG) != 0 {
+		t.Fatalf("text item should have no leading IconPNG")
 	}
 
 	// Keyboard Tab cycles: 文本 -> 图片 -> 文件.

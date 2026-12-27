@@ -10,12 +10,12 @@ import (
 	"strings"
 
 	"atools/internal/feature"
+	"atools/internal/icons"
 	"atools/internal/version"
 )
 
 const (
-	FeatureID   = "random"
-	accentColor = "#8B5CF6"
+	FeatureID = "random"
 
 	lowerChars  = "abcdefghijklmnopqrstuvwxyz"
 	lowerClean  = "abcdefghjkmnpqrstuvwxyz"
@@ -192,10 +192,6 @@ func shuffleBytes(b []byte) {
 	}
 }
 
-var diceIconSVG = []byte(
-	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1" fill="currentColor"/></svg>`,
-)
-
 const passwordAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*-_"
 
 // Feature generates cryptographically random integers, UUIDs, passwords, and hex tokens.
@@ -217,8 +213,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Version:     version.Current,
 		Keywords:    []string{"随机数", "随机数生成", "随机", "密码", "uuid", "random", "rand", "pwd", "password", "sjs"},
 		Placeholder: "范围如 1-100 / uuid / pwd",
-		IconSVG:     diceIconSVG,
-		Color:       accentColor,
+		IconPNG:     icons.PNG("random"),
 	}
 }
 
@@ -300,8 +295,7 @@ func (f *Feature) copyResult(id, value, subtitle string, score int) feature.Resu
 		Title:     value,
 		Subtitle:  subtitle,
 		Meta:      "复制",
-		IconSVG:   diceIconSVG,
-		IconColor: accentColor,
+		IconPNG:   icons.PNG("random"),
 		Score:     score,
 		Execute: func() error {
 			if f.copyText == nil {
