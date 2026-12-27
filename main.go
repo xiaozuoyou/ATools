@@ -32,6 +32,7 @@ import (
 	imgcompressfeature "atools/internal/feature/imgcompress"
 	randomfeature "atools/internal/feature/random"
 	timestampfeature "atools/internal/feature/timestamp"
+	translatefeature "atools/internal/feature/translate"
 	urlencodefeature "atools/internal/feature/urlencode"
 	"atools/internal/history"
 	"atools/internal/hotkey"
@@ -143,6 +144,7 @@ func (a *atoolsApp) ready() {
 	a.registry.Register(urlencodefeature.New(a.copyToolText))
 	a.registry.Register(randomfeature.New(a.copyToolText))
 	a.registry.Register(imgcompressfeature.New(a.copyCompressedImage, a.saveCompressedImage))
+	a.registry.Register(translatefeature.New(a.copyToolText))
 
 	var initialRecent []string
 	if a.recentStore != nil {
