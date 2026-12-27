@@ -256,9 +256,16 @@ const (
 	BtnHeightCompact   float32 = 26
 	BtnHeightRegular   float32 = 28
 	BtnHeightAction    float32 = 30
-	BtnMinWidthList    float32 = 60
-	BtnMinWidthTool    float32 = 64
-	BtnMinWidthAct     float32 = 112
+	BtnMinWidthList        float32 = 60
+	BtnMinWidthTool        float32 = 64
+	BtnMinWidthAct         float32 = 112
+	DetachedTitleBarHeight float32 = 40
+	TitleBarBtnSize        float32 = 28
+	TitleBarIconSize       float32 = 14
+	TitleBarInputHeight    float32 = 28
+	TitleBarInputMinWidth  float32 = 160
+	TitleBarInputMaxWidth  float32 = 300
+	TitleBarDragMinWidth   float32 = 48
 )
 
 // Home tile name tokens: names wrap to at most two lines, and the name area always

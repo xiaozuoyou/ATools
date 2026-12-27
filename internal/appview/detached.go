@@ -13,6 +13,10 @@ const (
 	// detached independent tool window (roomier than the main panel for data-heavy tools).
 	DetachedWidth  = 820
 	DetachedHeight = 560
+
+	// DetachedTitleBarHeight is the minimum height (DIPs) of the custom title bar
+	// on detached windows. Native window controls are vertically centered inside it.
+	DetachedTitleBarHeight = int(theme.DetachedTitleBarHeight)
 )
 
 // DetachRequest carries the feature ID and optional initial context captured when
@@ -25,18 +29,51 @@ type DetachRequest struct {
 
 // DetachedOptions configures an independent detached tool window view.
 type DetachedOptions struct {
-	Feature           feature.CustomViewFeature
-	InitialInput      *feature.InputPayload
-	InitialQuery      string
-	InitialAppearance string
-	InitialPinned     bool
-	OnSetPinned       func(pinned bool)
-	OnClose           func()
-	OnQuit            func()
+	Feature            feature.CustomViewFeature
+	InitialInput       *feature.InputPayload
+	InitialQuery       string
+	InitialAppearance  string
+	InitialPinned      bool
+	OnSetPinned        func(pinned bool)
+	OnToggleFullScreen func()
+	OnClose            func()
+	OnQuit             func()
 }
 
-// DetachedView hosts a single CustomViewFeature inside a standard macOS window
-// with its own independent UI state, toolbar input bridge, and always-on-top pin toggle.
+// titleBarLayoutSpec centralizes platform-dependent title bar chrome geometry
+// derived from mygo's ui.TitleBar insets so platform differences never leak
+// into individual widgets:
+//   - macOS windowed: traffic lights occupy Left > 0, Right == 0 -> brand clears
+//     Left and the pin button sits flush against the right edge.
+//   - Full screen: Left == 0, Right == 0 -> symmetric standard edge padding.
+//   - Windows / right-side controls (future): Left == 0, Right > 0 -> brand
+//     starts at standard left padding and the pin button clears Right so it
+//     never collides with native minimize/maximize/close buttons.
+type titleBarLayoutSpec struct {
+	Height       float32
+	PaddingLeft  float32
+	PaddingRight float32
+}
+
+func resolveTitleBarLayout(bar ui.TitleBar) titleBarLayoutSpec {
+	height := max(bar.Height, theme.DetachedTitleBarHeight)
+	padLeft := theme.Space2XL
+	if bar.Left > 0 {
+		padLeft = bar.Left + theme.SpaceXL
+	}
+	padRight := theme.Space2XL
+	if bar.Right > 0 {
+		padRight = bar.Right + theme.SpaceMD
+	}
+	return titleBarLayoutSpec{
+		Height:       height,
+		PaddingLeft:  padLeft,
+		PaddingRight: padRight,
+	}
+}
+
+// DetachedView hosts a single CustomViewFeature inside an independent window
+// with a custom uTools-style title bar, optional query bridge, and always-on-top pin toggle.
 type DetachedView struct {
 	feature      feature.CustomViewFeature
 	meta         feature.Metadata
@@ -50,9 +87,10 @@ type DetachedView struct {
 	iconBitmap   *ui.Bitmap
 	iconDecoded  bool
 
-	onSetPinned func(bool)
-	onClose     func()
-	onQuit      func()
+	onSetPinned        func(bool)
+	onToggleFullScreen func()
+	onClose            func()
+	onQuit             func()
 }
 
 var (
@@ -74,60 +112,94 @@ var (
 			`</svg>`,
 	))
 
-	detachedToolbarStyle = s.Of(
+	detachedTitleBarBaseStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Width(s.Fill),
-		s.Padding(theme.SpaceMD, theme.Space4XL),
-		s.Gap(theme.SpaceMD),
+		s.Gap(theme.SpaceLG),
+		s.Background(theme.BgWindow),
+		s.NoShrink(true),
+	)
+	detachedBrandStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(theme.SpaceSM),
+		s.NoShrink(true),
+	)
+	detachedIconBoxStyle = s.Of(
+		s.Width(headerIconSize),
+		s.Height(headerIconSize),
+		s.Radius(theme.RadiusIconSM),
+		s.Overflow(s.Clip),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.NoShrink(true),
+	)
+	detachedTitleTextStyle = s.Of(
+		s.FontSize(theme.FontSizeControl),
+		s.FontWeight(s.Semibold),
+		s.TextColor(theme.TextPrimary),
+		s.SingleLine(true),
+		s.NoShrink(true),
 	)
 	detachedInputPillStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
-		s.Grow(1),
-		s.MinWidth(0),
-		s.Gap(theme.SpaceSM),
-		s.Padding(theme.SpaceXS, theme.SpaceMD, theme.SpaceXS, theme.SpaceSM),
-		s.Radius(theme.RadiusXL),
+		s.Grow(2),
+		s.MinWidth(theme.TitleBarInputMinWidth),
+		s.MaxWidth(theme.TitleBarInputMaxWidth),
+		s.Height(theme.TitleBarInputHeight),
+		s.Padding(0, theme.SpaceMD),
+		s.Radius(theme.RadiusMD),
 		s.Background(theme.BgSurfaceSubtle),
 		s.BorderWidth(1),
 		s.BorderColor(theme.BorderSubtle),
 	)
-	detachedTitleWrapStyle = s.Of(
-		s.Direction(s.Horizontal),
-		s.Align(s.Center),
+	detachedInputStyle = s.Of(
 		s.Grow(1),
 		s.MinWidth(0),
-		s.Gap(theme.SpaceSM),
+		s.FontSize(theme.FontSizeSub),
+		s.Padding(0, theme.Space2XS),
+		s.TextColor(theme.TextPrimary),
+		s.Background(s.Transparent),
+		s.BorderColor(s.Transparent),
+		s.PlaceholderColor(theme.TextMuted),
+		s.Hover(s.BorderColor(s.Transparent)),
+		s.Focused(s.BorderColor(s.Transparent)),
+	)
+	detachedDragSpacerStyle = s.Of(
+		s.Grow(1),
+		s.MinWidth(theme.TitleBarDragMinWidth),
+		s.Height(s.Fill),
 	)
 	detachedPinBaseStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
 		s.Justify(s.Center),
-		s.Gap(theme.SpaceXS),
-		s.Height(theme.BtnHeightCompact),
-		s.Padding(0, theme.SpaceLG),
+		s.Width(theme.TitleBarBtnSize),
+		s.Height(theme.TitleBarBtnSize),
+		s.Padding(0),
 		s.Radius(theme.RadiusSM),
+		s.BorderWidth(0),
 		s.NoShrink(true),
 	)
 	detachedPinIdleStyle = s.Of(
-		s.BorderWidth(1),
-		s.BorderColor(theme.BorderControl),
-		s.Background(theme.BgSurface),
+		s.Background(s.Transparent),
 		s.TextColor(theme.TextSecondary),
-		s.Hover(s.Background(theme.BgHover), s.TextColor(theme.TextPrimary), s.BorderColor(theme.BorderControl)),
+		s.Hover(s.Background(theme.BgHoverStrong), s.TextColor(theme.TextPrimary)),
 		s.Pressed(s.Background(theme.BgPressed), s.TextColor(theme.TextPrimary)),
 	)
 	detachedPinActiveStyle = s.Of(
-		s.BorderWidth(1),
-		s.BorderColor(theme.Accent),
 		s.Background(theme.Accent),
 		s.TextColor(theme.TextOnAccent),
-		s.Hover(s.Background(theme.AccentHover), s.BorderColor(theme.AccentHover), s.TextColor(theme.TextOnAccent)),
-		s.Pressed(s.Background(theme.AccentPressed), s.BorderColor(theme.AccentPressed), s.TextColor(theme.TextOnAccent)),
+		s.Hover(s.Background(theme.AccentHover), s.TextColor(theme.TextOnAccent)),
+		s.Pressed(s.Background(theme.AccentPressed), s.TextColor(theme.TextOnAccent)),
 	)
-	detachedPinIconStyle = s.Of(s.Width(13), s.Height(13), s.NoShrink(true))
-	detachedPinTextStyle = s.Of(s.FontSize(theme.FontSizeSub), s.FontWeight(s.Medium), s.NoShrink(true))
+	detachedPinIconStyle = s.Of(
+		s.Width(theme.TitleBarIconSize),
+		s.Height(theme.TitleBarIconSize),
+		s.NoShrink(true),
+	)
 )
 
 // NewDetachedView creates an independent detached view controller for a CustomViewFeature.
@@ -137,16 +209,17 @@ func NewDetachedView(opts DetachedOptions) *DetachedView {
 		meta = opts.Feature.Meta()
 	}
 	return &DetachedView{
-		feature:      opts.Feature,
-		meta:         meta,
-		initialInput: opts.InitialInput.Clone(),
-		appearance:   ui.NewSignal(normalizeAppearance(opts.InitialAppearance)),
-		pinned:       ui.NewSignal(opts.InitialPinned),
-		query:        ui.NewSignal(opts.InitialQuery),
-		submit:       ui.NewSignal[uint64](0),
-		onSetPinned:  opts.OnSetPinned,
-		onClose:      opts.OnClose,
-		onQuit:       opts.OnQuit,
+		feature:            opts.Feature,
+		meta:               meta,
+		initialInput:       opts.InitialInput.Clone(),
+		appearance:         ui.NewSignal(normalizeAppearance(opts.InitialAppearance)),
+		pinned:             ui.NewSignal(opts.InitialPinned),
+		query:              ui.NewSignal(opts.InitialQuery),
+		submit:             ui.NewSignal[uint64](0),
+		onSetPinned:        opts.OnSetPinned,
+		onToggleFullScreen: opts.OnToggleFullScreen,
+		onClose:            opts.OnClose,
+		onQuit:             opts.OnQuit,
 	}
 }
 
@@ -202,6 +275,7 @@ func (d *DetachedView) View() {
 		applyAppearanceMode(c, mode)
 	})
 
+	bar := c.TitleBar()
 	submitInput := func() {
 		d.submit.Update(func(seq uint64) uint64 { return seq + 1 })
 	}
@@ -222,74 +296,80 @@ func (d *DetachedView) View() {
 			d.onQuit()
 		}
 	})
+	ui.Shortcut(ui.Ctrl|ui.Cmd, ui.KeyF, func() {
+		if d.onToggleFullScreen != nil {
+			d.onToggleFullScreen()
+		}
+	})
 	ui.Shortcut(0, ui.KeyEnter, submitInput)
 
 	ui.Column().Style(pageStyle).Children(func() {
-		ui.Row().Label("独立窗口工具栏").Style(detachedToolbarStyle).Children(func() {
-			if d.meta.Placeholder != "" {
-				ui.Row().Style(detachedInputPillStyle).Children(func() {
+		ui.Row().
+			Label("独立窗口标题栏").
+			DragWindow().
+			Style(detachedTitleBarBaseStyle, s.Dynamic(func() s.Attr {
+				spec := resolveTitleBarLayout(bar.Get())
+				return s.Of(
+					s.Height(spec.Height),
+					s.Padding(0, spec.PaddingRight, 0, spec.PaddingLeft),
+				)
+			})).
+			Children(func() {
+				ui.Row().Label("工具标题区").Style(detachedBrandStyle).Children(func() {
 					if bm := d.iconBitmapOf(); bm != nil {
-						ui.Box().Label("工具图标").Style(headerIconBoxStyle).Children(func() {
+						ui.Box().Label("工具图标").Style(detachedIconBoxStyle).Children(func() {
 							ui.Image(bm).Fit(ui.Cover).Style(s.Of(s.Width(s.Fill), s.Height(s.Fill)))
 						})
 					}
-					ui.TextInput(d.query).
-						Placeholder(d.meta.Placeholder).
-						OnSubmit(submitInput).
-						OnPaste(func(string) bool {
-							if d.pasteHandler != nil {
-								d.pasteHandler()
-								return true
-							}
-							return false
-						}).
-						Label("工具输入框").
-						Style(inputScopedStyle).
-						FocusRing(false)
+					ui.Text(d.meta.Name).Label("工具标题").Style(detachedTitleTextStyle)
 				})
-			} else {
-				ui.Row().Style(detachedTitleWrapStyle).Children(func() {
-					if bm := d.iconBitmapOf(); bm != nil {
-						ui.Box().Label("工具图标").Style(headerIconBoxStyle).Children(func() {
-							ui.Image(bm).Fit(ui.Cover).Style(s.Of(s.Width(s.Fill), s.Height(s.Fill)))
-						})
-					}
-					ui.Text(d.meta.Name).Style(headerNameStyle)
-				})
-			}
 
-			ui.ButtonBase().
-				Label("窗口置顶").
-				Tooltip(func() string {
-					if d.pinned.Get() {
-						return "取消置顶"
-					}
-					return "置顶窗口"
-				}).
-				KeepFocus().
-				FocusRing(false).
-				Style(detachedPinBaseStyle, s.Dynamic(func() s.Attr {
-					if d.pinned.Get() {
-						return detachedPinActiveStyle
-					}
-					return detachedPinIdleStyle
-				})).
-				OnClick(func() { d.TogglePinned() }).
-				Children(func() {
-					ui.Icon(func() *ui.SVG {
+				if d.meta.Placeholder != "" {
+					ui.Row().Label("工具输入胶囊").Style(detachedInputPillStyle).Children(func() {
+						ui.TextInput(d.query).
+							Placeholder(d.meta.Placeholder).
+							OnSubmit(submitInput).
+							OnPaste(func(string) bool {
+								if d.pasteHandler != nil {
+									d.pasteHandler()
+									return true
+								}
+								return false
+							}).
+							Label("工具输入框").
+							Style(detachedInputStyle).
+							FocusRing(false)
+					})
+				}
+
+				ui.Box().Label("标题栏拖拽区").Style(detachedDragSpacerStyle)
+
+				ui.ButtonBase().
+					Label("窗口置顶").
+					Tooltip(func() string {
 						if d.pinned.Get() {
-							return pinActiveIcon
+							return "取消置顶"
 						}
-						return pinIdleIcon
-					}).Style(detachedPinIconStyle)
-					ui.Text(func() string {
+						return "置顶窗口"
+					}).
+					KeepFocus().
+					FocusRing(false).
+					Style(detachedPinBaseStyle, s.Dynamic(func() s.Attr {
 						if d.pinned.Get() {
-							return "已置顶"
+							return detachedPinActiveStyle
 						}
-						return "置顶"
-					}).Style(detachedPinTextStyle)
-				})
-		})
+						return detachedPinIdleStyle
+					})).
+					OnClick(func() { d.TogglePinned() }).
+					Children(func() {
+						ui.Icon(func() *ui.SVG {
+							if d.pinned.Get() {
+								return pinActiveIcon
+							}
+							return pinIdleIcon
+						}).Style(detachedPinIconStyle)
+					})
+			})
 		ui.Divider().Style(theme.DividerStyle)
 
 		ui.Box().Style(bodyAreaStyle).Children(func() {

@@ -383,6 +383,132 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 	return w
 }
 
+const (
+	detachedCascadeStep     = 28
+	detachedSlotTolerance   = 12
+	darwinTrafficLightInset = 14
+	darwinTrafficLightTop   = 13
+)
+
+// detachedTrafficLightPosition returns the platform-specific traffic light anchor
+// for detached windows with TitleBarHidden. Platform chrome differences are kept
+// in this single place; non-macOS platforms rely on TitleBarHeight directly.
+func detachedTrafficLightPosition() *mygo.Point {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	return &mygo.Point{X: darwinTrafficLightInset, Y: darwinTrafficLightTop}
+}
+
+func detachedWindowOptions(title string, dv *appview.DetachedView, pos mygo.Point, width, height int) mygo.WindowOptions {
+	return mygo.WindowOptions{
+		Title:                title,
+		Width:                width,
+		Height:               height,
+		MinWidth:             appview.PanelMinWidth,
+		MinHeight:            appview.PanelMinHeight,
+		Position:             &pos,
+		TitleBarStyle:        mygo.TitleBarHidden,
+		TitleBarHeight:       appview.DetachedTitleBarHeight,
+		TrafficLightPosition: detachedTrafficLightPosition(),
+		BackgroundColor:      fmt.Sprintf("light-dark(%s, %s)", theme.LightColors.BgWindow, theme.DarkColors.BgWindow),
+		Content:              ui.View(dv.View),
+	}
+}
+
+func detachedWindowSize(workArea mygo.Rectangle) (int, int) {
+	w, h := appview.DetachedWidth, appview.DetachedHeight
+	if workArea.Width > 0 && w > workArea.Width {
+		w = max(appview.PanelMinWidth, min(w, workArea.Width))
+	}
+	if workArea.Height > 0 && h > workArea.Height {
+		h = max(appview.PanelMinHeight, min(h, workArea.Height))
+	}
+	return w, h
+}
+
+func computeDetachedWindowPosition(workArea mygo.Rectangle, width, height int, existingSameFeature []mygo.Point) mygo.Point {
+	if workArea.Width <= 0 || workArea.Height <= 0 {
+		return mygo.Point{}
+	}
+	maxX := workArea.X + max(0, workArea.Width-width)
+	maxY := workArea.Y + max(0, workArea.Height-height)
+	centerX := workArea.X + max(0, (workArea.Width-width)/2)
+	centerY := workArea.Y + max(0, (workArea.Height-height)/2)
+
+	clamp := func(x, y int) mygo.Point {
+		return mygo.Point{
+			X: max(workArea.X, min(x, maxX)),
+			Y: max(workArea.Y, min(y, maxY)),
+		}
+	}
+	occupied := func(p mygo.Point) bool {
+		for _, e := range existingSameFeature {
+			dx := p.X - e.X
+			if dx < 0 {
+				dx = -dx
+			}
+			dy := p.Y - e.Y
+			if dy < 0 {
+				dy = -dy
+			}
+			if dx <= detachedSlotTolerance && dy <= detachedSlotTolerance {
+				return true
+			}
+		}
+		return false
+	}
+
+	maxSteps := len(existingSameFeature) + 8
+	for step := 0; step <= maxSteps; step++ {
+		cand := clamp(centerX+step*detachedCascadeStep, centerY+step*detachedCascadeStep)
+		if !occupied(cand) {
+			return cand
+		}
+	}
+	for step := 1; step <= maxSteps; step++ {
+		cand := clamp(centerX-step*detachedCascadeStep, centerY-step*detachedCascadeStep)
+		if !occupied(cand) {
+			return cand
+		}
+	}
+	return clamp(centerX, centerY)
+}
+
+func (a *atoolsApp) detachedDisplay() mygo.Display {
+	if a.win != nil && !a.win.IsDestroyed() && a.win.IsVisible() {
+		x, y := a.win.Position()
+		w, h := a.win.Size()
+		if d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: x + w/2, Y: y + h/2}); d.WorkArea.Width > 0 && d.WorkArea.Height > 0 {
+			return d
+		}
+	}
+	if d := mygo.Screen.DisplayNearestPoint(mygo.Screen.CursorScreenPoint()); d.WorkArea.Width > 0 && d.WorkArea.Height > 0 {
+		return d
+	}
+	return mygo.Screen.PrimaryDisplay()
+}
+
+func (a *atoolsApp) sameFeatureDetachedPositions(featureID string) []mygo.Point {
+	a.detachedMu.Lock()
+	var wins []*mygo.Window
+	for _, d := range a.detached {
+		if d.featureID == featureID && d.win != nil && !d.win.IsDestroyed() {
+			wins = append(wins, d.win)
+		}
+	}
+	a.detachedMu.Unlock()
+
+	pts := make([]mygo.Point, 0, len(wins))
+	for _, w := range wins {
+		if !w.IsDestroyed() {
+			x, y := w.Position()
+			pts = append(pts, mygo.Point{X: x, Y: y})
+		}
+	}
+	return pts
+}
+
 func (a *atoolsApp) detachFeature(req appview.DetachRequest) *mygo.Window {
 	if a.registry == nil {
 		return nil
@@ -411,6 +537,11 @@ func (a *atoolsApp) detachFeature(req appview.DetachRequest) *mygo.Window {
 				win.SetAlwaysOnTop(pinned)
 			}
 		},
+		OnToggleFullScreen: func() {
+			if win != nil && !win.IsDestroyed() {
+				win.ToggleFullScreen()
+			}
+		},
 		OnClose: func() {
 			if win != nil && !win.IsDestroyed() {
 				win.Close()
@@ -419,26 +550,10 @@ func (a *atoolsApp) detachFeature(req appview.DetachRequest) *mygo.Window {
 		OnQuit: mygo.App.Quit,
 	})
 
-	opts := mygo.WindowOptions{
-		Title:           cf.Meta().Name,
-		Width:           appview.DetachedWidth,
-		Height:          appview.DetachedHeight,
-		MinWidth:        appview.PanelMinWidth,
-		MinHeight:       appview.PanelMinHeight,
-		BackgroundColor: fmt.Sprintf("light-dark(%s, %s)", theme.LightColors.BgWindow, theme.DarkColors.BgWindow),
-		Content:         ui.View(dv.View),
-	}
-
-	if prev := a.lastDetachedWindow(); prev != nil {
-		px, py := prev.Position()
-		nx, ny := px+28, py+28
-		d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: px + opts.Width/2, Y: py + opts.Height/2})
-		if d.WorkArea.Width > 0 && d.WorkArea.Height > 0 {
-			nx = max(d.WorkArea.X, min(nx, d.WorkArea.X+max(0, d.WorkArea.Width-opts.Width)))
-			ny = max(d.WorkArea.Y, min(ny, d.WorkArea.Y+max(0, d.WorkArea.Height-opts.Height)))
-		}
-		opts.Position = &mygo.Point{X: nx, Y: ny}
-	}
+	display := a.detachedDisplay()
+	width, height := detachedWindowSize(display.WorkArea)
+	pos := computeDetachedWindowPosition(display.WorkArea, width, height, a.sameFeatureDetachedPositions(req.FeatureID))
+	opts := detachedWindowOptions(cf.Meta().Name, dv, pos, width, height)
 
 	win = mygo.NewWindow(opts)
 	entry := &detachedWindow{
@@ -455,17 +570,6 @@ func (a *atoolsApp) detachFeature(req appview.DetachRequest) *mygo.Window {
 	})
 	win.Show()
 	return win
-}
-
-func (a *atoolsApp) lastDetachedWindow() *mygo.Window {
-	a.detachedMu.Lock()
-	defer a.detachedMu.Unlock()
-	for i := len(a.detached) - 1; i >= 0; i-- {
-		if w := a.detached[i].win; w != nil && !w.IsDestroyed() {
-			return w
-		}
-	}
-	return nil
 }
 
 func (a *atoolsApp) removeDetached(entry *detachedWindow) {

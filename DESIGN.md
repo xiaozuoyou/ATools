@@ -126,6 +126,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 - 首页磁贴名称：最多两行（超出以 `…` 截断），固定行高 `15`、名称区固定两行高度 `30`（`TileNameMaxLines` / `TileNameLineHeight` / `TileNameHeight`）；名称区始终占满两行，保证同一行磁贴等高，单行名称与两行名称的首行对齐。磁贴水平内边距 `2`，让 6 字名称保持单行。
 - 剪贴板图片缩略图：`56×36`；顶栏粘贴图片芯片缩略图：`24×24`；图片压缩列表缩略图：`32×32`（`IconSizeRow`）；图片缩放侧边栏宽：`192`（`ResizeSidebarWidth`），网格卡片宽 / 缩略图区高：`148` / `124`（`ResizeCardWidth` / `ResizeThumbSize`）；尺寸数值输入框宽度：`80`（`SizeInputWidth`）
 - 按钮标准高度：列表/表单小按钮 `26`、常规按钮 `28`、底部主操作按钮 `30`
+- 分离窗口自定义标题栏：最小高度 `40`（`DetachedTitleBarHeight`）、图标按钮 `28×28`（`TitleBarBtnSize`）、按钮内图标 `14×14`（`TitleBarIconSize`）、紧凑输入胶囊高度 `28`（`TitleBarInputHeight`，宽 `160–300`）、最小拖拽留白 `48`（`TitleBarDragMinWidth`）
 
 ---
 
@@ -173,3 +174,12 @@ list.FocusRing(false)
 
 - 复制类操作统一展示 `1500ms` 的「已复制」即时反馈后自动恢复。
 - 窗口非交互空白区（背景、顶栏空白、页脚）支持拖拽移动，交互控件不得被直接拖窗拦截。首页及工具页的顶部搜索框允许鼠标主键移动达到 5 DIP 后拖窗；有文字时按起拖方向区分纵向移窗与横向选字。
+
+### 6.4 分离窗口自定义标题栏
+
+- **窗口形态**：独立分离窗口采用 `TitleBarStyle: mygo.TitleBarHidden` + `TitleBarHeight: 40`（`DetachedTitleBarHeight`），隐藏系统标题栏文字区，保留原生窗口控制按钮、四边缩放、圆角阴影与原生全屏能力；底色复用 `BgWindow`，下方以 `1px BorderDivider` 与工具内容分隔。
+- **跨平台避让收敛**：标题栏内边距由 `resolveTitleBarLayout(c.TitleBar())` 单点计算。macOS 窗口态左避让原生红绿灯（`bar.Left + SpaceXL`）、右留 `Space2XL`；全屏态控件隐藏时左右对称回落到 `Space2XL`；未来 Windows 等右侧系统三键平台自动按 `bar.Right + SpaceMD` 避让，钉住按钮自然位于系统按钮左侧。
+- **元素布局**：从左到右依次为「`20×20` 圆角（`RadiusIconSM`）工具彩色图标 + `FontSizeControl` Semibold 工具名」→「可选紧凑输入胶囊（`28pt` 高、`BgSurfaceSubtle`、`1px BorderSubtle`，宽 `160–300pt`）」→「最小 `48pt` 可拖拽空白区」→「最右侧 `28×28` 钉住/置顶图标按钮」。
+- **置顶按钮状态**：未置顶为透明底 + `TextSecondary` 线框图钉（悬停 `BgHoverStrong` + `TextPrimary`，按下 `BgPressed`）；已置顶切换 `Accent` 实心底 + `TextOnAccent` 实心图钉（悬停 `AccentHover`，按下 `AccentPressed`），并配动态 Tooltip（「置顶窗口」/「取消置顶」）。
+- **标题栏交互**：整条标题栏挂载 `DragWindow()`，非交互区支持原生拖窗与系统双击惯例（按 macOS `AppleActionOnDoubleClick` 执行放大/还原或最小化）；`Ctrl+Cmd+F` 切换原生全屏，按钮与输入框不触发拖窗。
+- **默认位置**：首次分离任意工具在当前屏幕工作区居中打开；同一工具多开时，首个居中，后续以 `(+28, +28)` 避让偏移避免完全重叠。

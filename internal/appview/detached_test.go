@@ -4,12 +4,15 @@ import (
 	"sync/atomic"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/config"
 	"atools/internal/feature"
 	timestampfeature "atools/internal/feature/timestamp"
 	urlencodefeature "atools/internal/feature/urlencode"
+	"atools/internal/icons"
+	"atools/internal/theme"
 )
 
 type spyCustomFeature struct {
@@ -156,29 +159,48 @@ func TestPanelDetachEntryShownOnlyForCustomViewsAndKeepsPanelState(t *testing.T)
 	}
 }
 
-func TestDetachedViewPinToggleShortcutsAppearanceAndCleanup(t *testing.T) {
+func sampleRGB(tt *ui.Tester, x, y int) (uint8, uint8, uint8) {
+	r, g, b, _ := tt.Image().At(x, y).RGBA()
+	return uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)
+}
+
+func closeColor(gotR, gotG, gotB uint8, want s.Color) bool {
+	diff := func(a, b uint8) int {
+		if a > b {
+			return int(a - b)
+		}
+		return int(b - a)
+	}
+	return diff(gotR, want.R) <= 4 && diff(gotG, want.G) <= 4 && diff(gotB, want.B) <= 4
+}
+
+func TestDetachedViewCustomTitleBarPinDragDoubleClickAndShortcuts(t *testing.T) {
 	spy := &spyCustomFeature{
 		meta: feature.Metadata{
 			ID:          "spy",
 			Name:        "测试工具",
 			Placeholder: "输入测试内容…",
+			IconPNG:     icons.PNG("timestamp"),
 		},
 	}
 
 	var pinCalls []bool
+	fullScreenToggles := 0
 	closed := 0
 	quit := 0
 	dv := NewDetachedView(DetachedOptions{
-		Feature:           spy,
-		InitialInput:      &feature.InputPayload{Kind: feature.InputText, Text: `{"a":1}`},
-		InitialQuery:      "hello",
-		InitialAppearance: config.AppearanceAuto,
-		OnSetPinned:       func(p bool) { pinCalls = append(pinCalls, p) },
-		OnClose:           func() { closed++ },
-		OnQuit:            func() { quit++ },
+		Feature:            spy,
+		InitialInput:       &feature.InputPayload{Kind: feature.InputText, Text: `{"a":1}`},
+		InitialQuery:       "hello",
+		InitialAppearance:  config.AppearanceAuto,
+		OnSetPinned:        func(p bool) { pinCalls = append(pinCalls, p) },
+		OnToggleFullScreen: func() { fullScreenToggles++ },
+		OnClose:            func() { closed++ },
+		OnQuit:             func() { quit++ },
 	})
 
 	tt := ui.NewTester(dv.View, DetachedWidth, DetachedHeight)
+	tt.SetTitleBar(ui.TitleBar{Height: theme.DetachedTitleBarHeight, Left: 68, Bottom: 26, ControlsLeft: 14})
 	tt.Frame()
 
 	if spy.renderCount.Load() != 1 {
@@ -190,30 +212,89 @@ func TestDetachedViewPinToggleShortcutsAppearanceAndCleanup(t *testing.T) {
 	if spy.lastHost.Hide != nil {
 		t.Fatal("expected host.Hide == nil in detached window")
 	}
-	if !tt.HasText("spy-body:测试工具") || !tt.HasText(`spy-init:{"a":1}`) || !tt.HasText("spy-query:hello") {
-		t.Fatalf("missing expected detached content: %q", tt.Texts())
+	if !tt.HasText("测试工具") || !tt.HasText("spy-body:测试工具") || !tt.HasText(`spy-init:{"a":1}`) || !tt.HasText("spy-query:hello") {
+		t.Fatalf("missing expected detached title or content: %q", tt.Texts())
 	}
 
-	// Pin toggle via button click.
-	if dv.Pinned() || !tt.HasText("置顶") {
-		t.Fatalf("expected unpinned initial state, pinned=%v texts=%q", dv.Pinned(), tt.Texts())
+	titleBarRect, ok := tt.Find("独立窗口标题栏")
+	if !ok || titleBarRect.H < theme.DetachedTitleBarHeight {
+		t.Fatalf("title bar rect = %+v (ok=%v), want height >= %.0f", titleBarRect, ok, theme.DetachedTitleBarHeight)
+	}
+	iconRect, ok := tt.Find("工具图标")
+	if !ok || iconRect.W <= 0 || iconRect.H <= 0 {
+		t.Fatalf("expected rounded tool icon in title bar, got %+v (ok=%v)", iconRect, ok)
+	}
+	pinRect, ok := tt.Find("窗口置顶")
+	if !ok {
+		t.Fatal("expected pin icon button in title bar")
+	}
+	// Pin button must sit at the far right of the custom title bar on macOS.
+	if pinRect.X+pinRect.W < DetachedWidth-theme.Space2XL-2 || pinRect.X+pinRect.W > DetachedWidth-theme.Space2XL+2 {
+		t.Fatalf("pin button right edge = %.1f, want ~%.1f", pinRect.X+pinRect.W, DetachedWidth-theme.Space2XL)
+	}
+
+	// Blank title bar spacer supports window drag and system double-click.
+	spacerRect, ok := tt.Find("标题栏拖拽区")
+	if !ok || spacerRect.W < theme.TitleBarDragMinWidth {
+		t.Fatalf("drag spacer rect = %+v (ok=%v), want width >= %.0f", spacerRect, ok, theme.TitleBarDragMinWidth)
+	}
+	dragPt := ui.Point{X: spacerRect.X + spacerRect.W/2, Y: spacerRect.Y + spacerRect.H/2}
+	if !tt.DragRegionAt(dragPt) {
+		t.Fatalf("expected title bar spacer at %+v to be a drag region", dragPt)
+	}
+	tt.PressButton(dragPt, 0, 1)
+	tt.ReleaseButton(dragPt, 0)
+	if tt.WindowDrags() != 1 {
+		t.Fatalf("WindowDrags = %d after drag press, want 1", tt.WindowDrags())
+	}
+	tt.PressButton(dragPt, 0, 2)
+	tt.ReleaseButton(dragPt, 0)
+	if tt.TitleBarDoubleClicks() != 1 {
+		t.Fatalf("TitleBarDoubleClicks = %d after double-click, want 1", tt.TitleBarDoubleClicks())
+	}
+
+	// Pin toggle via icon button click: must NOT trigger drag and must visibly switch to Accent fill.
+	pinCornerX, pinCornerY := int(pinRect.X+3), int(pinRect.Y+3)
+	if dv.Pinned() {
+		t.Fatal("expected unpinned initial state")
+	}
+	r, g, b := sampleRGB(tt, pinCornerX, pinCornerY)
+	if !closeColor(r, g, b, s.Hex(theme.LightColors.BgWindow)) {
+		t.Fatalf("unpinned button bg rgb=(%d,%d,%d), want BgWindow %s", r, g, b, theme.LightColors.BgWindow)
 	}
 	if err := tt.Click("窗口置顶"); err != nil {
 		t.Fatalf("click pin: %v", err)
 	}
+	tt.MoveTo(ui.Point{X: 0, Y: 0}) // clear hover so we check resting pinned color
 	tt.Frame()
-	if !dv.Pinned() || !tt.HasText("已置顶") {
-		t.Fatalf("expected pinned after click, pinned=%v texts=%q", dv.Pinned(), tt.Texts())
+	if !dv.Pinned() {
+		t.Fatal("expected pinned after click")
 	}
+	if tt.WindowDrags() != 1 {
+		t.Fatalf("clicking pin button must not trigger window drag, WindowDrags=%d", tt.WindowDrags())
+	}
+	r, g, b = sampleRGB(tt, pinCornerX, pinCornerY)
+	if !closeColor(r, g, b, s.Hex(theme.LightColors.Accent)) {
+		t.Fatalf("pinned button bg rgb=(%d,%d,%d), want Accent %s", r, g, b, theme.LightColors.Accent)
+	}
+
 	if err := tt.Click("窗口置顶"); err != nil {
 		t.Fatalf("click unpin: %v", err)
 	}
+	tt.MoveTo(ui.Point{X: 0, Y: 0})
 	tt.Frame()
-	if dv.Pinned() || !tt.HasText("置顶") {
-		t.Fatalf("expected unpinned after second click, pinned=%v texts=%q", dv.Pinned(), tt.Texts())
+	if dv.Pinned() {
+		t.Fatal("expected unpinned after second click")
 	}
 	if len(pinCalls) != 2 || !pinCalls[0] || pinCalls[1] {
 		t.Fatalf("pinCalls = %v, want [true false]", pinCalls)
+	}
+
+	// Ctrl+Cmd+F triggers full-screen callback.
+	tt.Key(ui.Ctrl|ui.Cmd, ui.KeyF)
+	tt.Frame()
+	if fullScreenToggles != 1 {
+		t.Fatalf("Ctrl+Cmd+F fullScreenToggles = %d, want 1", fullScreenToggles)
 	}
 
 	// Enter submits to host.Submit.
@@ -248,14 +329,19 @@ func TestDetachedViewPinToggleShortcutsAppearanceAndCleanup(t *testing.T) {
 		t.Fatalf("Cmd+Q quit = %d, want 1", quit)
 	}
 
-	// Live appearance switching (Light / Dark / Auto).
+	// Live appearance switching (Light / Dark / Auto) + pinned Accent in Dark theme.
 	if canvasIsDark(tt) {
 		t.Fatal("auto appearance should start light on default tester")
 	}
 	dv.SetAppearance(config.AppearanceDark)
+	dv.SetPinned(true)
 	tt.Frame()
 	if !canvasIsDark(tt) {
 		t.Fatal("dark appearance should switch detached canvas dark")
+	}
+	r, g, b = sampleRGB(tt, pinCornerX, pinCornerY)
+	if !closeColor(r, g, b, s.Hex(theme.DarkColors.Accent)) {
+		t.Fatalf("dark pinned button bg rgb=(%d,%d,%d), want Dark Accent %s", r, g, b, theme.DarkColors.Accent)
 	}
 	dv.SetAppearance(config.AppearanceLight)
 	tt.Frame()
@@ -280,6 +366,63 @@ func TestDetachedViewPinToggleShortcutsAppearanceAndCleanup(t *testing.T) {
 	tt.Close()
 	if spy.cleanupCnt.Load() != 1 {
 		t.Fatalf("cleanup count = %d, want 1", spy.cleanupCnt.Load())
+	}
+}
+
+func TestDetachedViewTitleBarCrossPlatformInsets(t *testing.T) {
+	spy := &spyCustomFeature{
+		meta: feature.Metadata{
+			ID:      "layout-test",
+			Name:    "时间戳转换",
+			IconPNG: icons.PNG("timestamp"),
+		},
+	}
+	dv := NewDetachedView(DetachedOptions{Feature: spy})
+	tt := ui.NewTester(dv.View, DetachedWidth, DetachedHeight)
+	defer tt.Close()
+
+	// 1. macOS windowed: traffic lights on the left -> brand clears Left, pin sits at far right.
+	tt.SetTitleBar(ui.TitleBar{Height: theme.DetachedTitleBarHeight, Left: 68, Bottom: 26, ControlsLeft: 14})
+	brandMac, ok := tt.Find("工具标题区")
+	if !ok {
+		t.Fatal("missing brand group on macOS layout")
+	}
+	pinMac, ok := tt.Find("窗口置顶")
+	if !ok {
+		t.Fatal("missing pin button on macOS layout")
+	}
+	if brandMac.X < 68+theme.SpaceXL-1 {
+		t.Fatalf("macOS brand X = %.1f, want >= %.1f to clear traffic lights", brandMac.X, 68+theme.SpaceXL)
+	}
+	if pinMac.X+pinMac.W > DetachedWidth-theme.Space2XL+1 {
+		t.Fatalf("macOS pin right edge = %.1f, exceeds right padding", pinMac.X+pinMac.W)
+	}
+
+	// 2. Full screen: controls hidden (zero insets) -> brand collapses cleanly to left padding.
+	tt.SetTitleBar(ui.TitleBar{})
+	brandFS, _ := tt.Find("工具标题区")
+	if brandFS.X < theme.Space2XL-1 || brandFS.X > theme.Space2XL+1 {
+		t.Fatalf("full-screen brand X = %.1f, want ~%.1f", brandFS.X, theme.Space2XL)
+	}
+
+	// 3. Future Windows layout: right-side caption buttons (Right = 138) ->
+	// brand starts at left edge, pin button automatically shifts clear of Right.
+	tt.SetTitleBar(ui.TitleBar{Height: theme.DetachedTitleBarHeight, Right: 138, Bottom: theme.DetachedTitleBarHeight})
+	brandWin, _ := tt.Find("工具标题区")
+	pinWin, _ := tt.Find("窗口置顶")
+	if brandWin.X < theme.Space2XL-1 || brandWin.X > theme.Space2XL+1 {
+		t.Fatalf("Windows brand X = %.1f, want ~%.1f", brandWin.X, theme.Space2XL)
+	}
+	wantMaxPinRight := float32(DetachedWidth) - 138 - theme.SpaceMD
+	if pinWin.X+pinWin.W > wantMaxPinRight+1 {
+		t.Fatalf("Windows pin right edge = %.1f, want <= %.1f to avoid system close/max/min buttons", pinWin.X+pinWin.W, wantMaxPinRight)
+	}
+
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) != 0 {
+		t.Errorf("static effects: %v", st)
 	}
 }
 
@@ -308,8 +451,14 @@ func TestDetachedViewWithoutPlaceholderAndIndependentFromPanel(t *testing.T) {
 	dt := ui.NewTester(dv.View, DetachedWidth, DetachedHeight)
 	dt.Frame()
 
-	if !dt.HasText("无搜索框工具") || !dt.HasText("置顶") {
-		t.Fatalf("missing title or pin button: %q", dt.Texts())
+	if !dt.HasText("无搜索框工具") {
+		t.Fatalf("missing title: %q", dt.Texts())
+	}
+	if _, ok := dt.Find("窗口置顶"); !ok {
+		t.Fatal("missing pin button in detached title bar")
+	}
+	if _, ok := dt.Find("工具输入胶囊"); ok {
+		t.Fatal("input pill should not render when Placeholder is empty")
 	}
 	if got := spy.renderCount.Load(); got != panelRenders+1 {
 		t.Fatalf("expected detached view to create 1 independent RenderView instance: before=%d after=%d", panelRenders, got)

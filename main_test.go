@@ -315,6 +315,57 @@ func (f *appSpyCustomFeature) RenderView(host feature.ViewHost) {
 	ui.Text(f.name)
 }
 
+func TestComputeDetachedWindowPosition(t *testing.T) {
+	wa := mygo.Rectangle{X: 0, Y: 25, Width: 1440, Height: 875}
+	w, h := appview.DetachedWidth, appview.DetachedHeight
+	wantCenter := mygo.Point{X: 310, Y: 182}
+
+	// 1. First window of a tool opens centered in WorkArea.
+	got1 := computeDetachedWindowPosition(wa, w, h, nil)
+	if got1 != wantCenter {
+		t.Fatalf("first pos = %+v, want centered %+v", got1, wantCenter)
+	}
+
+	// 2. Second window of the same tool offsets slightly (+28, +28) to avoid overlap.
+	got2 := computeDetachedWindowPosition(wa, w, h, []mygo.Point{got1})
+	want2 := mygo.Point{X: wantCenter.X + detachedCascadeStep, Y: wantCenter.Y + detachedCascadeStep}
+	if got2 != want2 {
+		t.Fatalf("second pos = %+v, want %+v", got2, want2)
+	}
+
+	// 3. Third window continues cascading cleanly.
+	got3 := computeDetachedWindowPosition(wa, w, h, []mygo.Point{got1, got2})
+	want3 := mygo.Point{X: wantCenter.X + 2*detachedCascadeStep, Y: wantCenter.Y + 2*detachedCascadeStep}
+	if got3 != want3 {
+		t.Fatalf("third pos = %+v, want %+v", got3, want3)
+	}
+
+	// 4. If the existing window was dragged away from center, the new one centers again.
+	gotReCenter := computeDetachedWindowPosition(wa, w, h, []mygo.Point{{X: 80, Y: 60}})
+	if gotReCenter != wantCenter {
+		t.Fatalf("when existing moved away, pos = %+v, want centered %+v", gotReCenter, wantCenter)
+	}
+
+	// 5. Secondary monitor offset coordinates are respected.
+	wa2 := mygo.Rectangle{X: 1440, Y: 0, Width: 1920, Height: 1080}
+	gotSec := computeDetachedWindowPosition(wa2, w, h, nil)
+	wantSec := mygo.Point{X: 1990, Y: 260}
+	if gotSec != wantSec {
+		t.Fatalf("secondary display pos = %+v, want %+v", gotSec, wantSec)
+	}
+
+	// 6. Clamps cleanly inside a small work area.
+	small := mygo.Rectangle{X: 10, Y: 25, Width: 700, Height: 450}
+	sw, sh := detachedWindowSize(small)
+	if sw > small.Width || sh > small.Height {
+		t.Fatalf("detachedWindowSize(small) = %dx%d, exceeds %dx%d", sw, sh, small.Width, small.Height)
+	}
+	gotSmall := computeDetachedWindowPosition(small, sw, sh, nil)
+	if gotSmall.X < small.X || gotSmall.Y < small.Y {
+		t.Fatalf("small work area pos = %+v, out of bounds %+v", gotSmall, small)
+	}
+}
+
 func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
 	apptest.Reset()
 	dir := t.TempDir()
@@ -331,7 +382,11 @@ func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
 
 	runOnMain(app.ready)
 	spy := &appSpyCustomFeature{id: "spy-detach", name: "独立测试工具"}
-	runOnMain(func() { app.registry.Register(spy) })
+	spy2 := &appSpyCustomFeature{id: "spy-detach-2", name: "第二个测试工具"}
+	runOnMain(func() {
+		app.registry.Register(spy)
+		app.registry.Register(spy2)
+	})
 	t.Cleanup(func() {
 		runOnMain(func() {
 			app.shutdown()
@@ -356,9 +411,11 @@ func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
 		t.Fatal("expected nil window when detaching non-CustomViewFeature")
 	}
 
-	// Detach custom feature into a standard independent window.
+	// Detach custom feature into an independent custom-titlebar window centered on screen.
 	var w1 *mygo.Window
+	var workArea mygo.Rectangle
 	runOnMain(func() {
+		workArea = app.detachedDisplay().WorkArea
 		w1 = app.detachFeature(appview.DetachRequest{
 			FeatureID:    spy.id,
 			InitialQuery: "abc",
@@ -379,8 +436,23 @@ func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
 	if w1.IsAlwaysOnTop() {
 		t.Fatal("detached window should start unpinned (not always on top)")
 	}
+	wantCenter := computeDetachedWindowPosition(workArea, appview.DetachedWidth, appview.DetachedHeight, nil)
+	x1, y1 := w1.Position()
+	if x1 != wantCenter.X || y1 != wantCenter.Y {
+		t.Fatalf("first detached window position = (%d,%d), want centered (%d,%d)", x1, y1, wantCenter.X, wantCenter.Y)
+	}
 	if got := len(app.detachedSnapshot()); got != 1 {
 		t.Fatalf("detached count = %d, want 1", got)
+	}
+
+	// Full-screen capability is preserved on the detached custom-titlebar window.
+	runOnMain(func() { w1.ToggleFullScreen() })
+	if !w1.IsFullScreen() {
+		t.Fatal("expected detached window to enter full screen")
+	}
+	runOnMain(func() { w1.ToggleFullScreen() })
+	if w1.IsFullScreen() {
+		t.Fatal("expected detached window to exit full screen")
 	}
 
 	// Toggle pin / always-on-top via DetachedView.
@@ -430,8 +502,7 @@ func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
 		t.Fatal("main panel should hide on blur once dialog closes")
 	}
 
-	// Open a second detached window simultaneously and verify cascade offset & live appearance sync.
-	w1.SetPosition(200, 180)
+	// Open a second detached window of the SAME tool -> slight offset from center to avoid overlap.
 	var w2 *mygo.Window
 	runOnMain(func() {
 		w2 = app.detachFeature(appview.DetachRequest{FeatureID: spy.id})
@@ -439,39 +510,53 @@ func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
 	if w2 == nil || w2 == w1 || !w2.IsVisible() {
 		t.Fatalf("expected second independent detached window, got %v", w2)
 	}
-	if got := len(app.detachedSnapshot()); got != 2 {
-		t.Fatalf("detached count = %d, want 2", got)
-	}
-	x1, y1 := w1.Position()
 	x2, y2 := w2.Position()
-	if x2 == x1 && y2 == y1 {
-		t.Fatalf("expected second detached window to cascade from (%d,%d), got (%d,%d)", x1, y1, x2, y2)
+	if x2 != wantCenter.X+detachedCascadeStep || y2 != wantCenter.Y+detachedCascadeStep {
+		t.Fatalf("second same-tool window pos = (%d,%d), want (%d,%d)", x2, y2, wantCenter.X+detachedCascadeStep, wantCenter.Y+detachedCascadeStep)
 	}
+
+	// Open first detached window of a DIFFERENT tool -> centered on screen.
+	var w3 *mygo.Window
+	runOnMain(func() {
+		w3 = app.detachFeature(appview.DetachRequest{FeatureID: spy2.id})
+	})
+	if w3 == nil || !w3.IsVisible() {
+		t.Fatalf("expected third detached window for different tool, got %v", w3)
+	}
+	x3, y3 := w3.Position()
+	if x3 != wantCenter.X || y3 != wantCenter.Y {
+		t.Fatalf("first window of different tool pos = (%d,%d), want centered (%d,%d)", x3, y3, wantCenter.X, wantCenter.Y)
+	}
+	if got := len(app.detachedSnapshot()); got != 3 {
+		t.Fatalf("detached count = %d, want 3", got)
+	}
+
 	runOnMain(func() {
 		if err := app.applyAppearanceConfig(config.AppearanceDark); err != nil {
 			t.Fatalf("applyAppearanceConfig dark: %v", err)
 		}
 	})
 
-	// Closing w1 destroys only w1, removes it from tracking, and leaves w2 & app alive.
+	// Closing w1 destroys only w1, removes it from tracking, and leaves w2/w3 & app alive.
 	w1.Close()
 	if !w1.IsDestroyed() {
 		t.Fatal("expected w1 to be destroyed on Close")
 	}
-	if !w2.IsVisible() || w2.IsDestroyed() {
-		t.Fatal("closing w1 must not affect w2")
+	if !w2.IsVisible() || w2.IsDestroyed() || !w3.IsVisible() || w3.IsDestroyed() {
+		t.Fatal("closing w1 must not affect w2 or w3")
 	}
-	if got := len(app.detachedSnapshot()); got != 1 {
-		t.Fatalf("detached count after closing w1 = %d, want 1", got)
+	if got := len(app.detachedSnapshot()); got != 2 {
+		t.Fatalf("detached count after closing w1 = %d, want 2", got)
 	}
 
-	// Closing last detached window keeps app & double-Ctrl alive.
+	// Closing remaining detached windows keeps app & double-Ctrl alive.
 	w2.Close()
-	if !w2.IsDestroyed() {
-		t.Fatal("expected w2 to be destroyed on Close")
+	w3.Close()
+	if !w2.IsDestroyed() || !w3.IsDestroyed() {
+		t.Fatal("expected w2 and w3 to be destroyed on Close")
 	}
 	if got := len(app.detachedSnapshot()); got != 0 {
-		t.Fatalf("detached count after closing w2 = %d, want 0", got)
+		t.Fatalf("detached count after closing all = %d, want 0", got)
 	}
 	if app.tray == nil || !fake.Active() {
 		t.Fatal("tray or double-Ctrl unexpectedly stopped after closing all detached windows")
