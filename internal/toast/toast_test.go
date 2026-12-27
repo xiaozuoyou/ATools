@@ -221,3 +221,97 @@ func TestToastIconsSupportedByMyGo(t *testing.T) {
 		t.Fatalf("errorIcon unsupported SVG features: %v", u)
 	}
 }
+
+func TestToastAutoMountsNonBlockingViewportWhenUnmounted(t *testing.T) {
+	var ctx *ui.Context
+	clicks := 0
+	// Deliberately omit toast.Mount(...) to match standalone feature view tests
+	// or windows that call toast.Show directly. Place a button at bottom-center
+	// where MyGo's fallback default toast viewport would render and block clicks.
+	tt := ui.NewTester(func() {
+		ctx = ui.Current()
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Justify(s.End),
+			s.Align(s.Center),
+			s.Padding(0, 0, 16, 0),
+		).Children(func() {
+			ui.Button("底部操作").OnClick(func() {
+				clicks++
+				Show(ctx, "已保存：剪贴板图片.webp")
+			})
+		})
+	}, 400, 240)
+
+	if err := tt.Click("底部操作"); err != nil {
+		t.Fatalf("first click: %v", err)
+	}
+	tt.Frame()
+	if clicks != 1 || !tt.HasText("已保存：剪贴板图片.webp") {
+		t.Fatalf("clicks=%d texts=%q", clicks, tt.Texts())
+	}
+
+	// Second click while toast is still visible must not be intercepted.
+	if err := tt.Click("底部操作"); err != nil {
+		t.Fatalf("toast blocked underlying button when Mount was not called: %v", err)
+	}
+	tt.Frame()
+	if clicks != 2 {
+		t.Fatalf("clicks=%d, want 2", clicks)
+	}
+
+	// Auto-dismiss still works cleanly on the auto-mounted viewport.
+	tt.Advance(Duration + 100*time.Millisecond)
+	if tt.HasText("已保存：剪贴板图片.webp") {
+		t.Fatalf("auto-mounted toast did not dismiss: %q", tt.Texts())
+	}
+
+	if len(tt.Untracked()) != 0 || len(tt.OwnedWrites()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v owned=%v static=%v", tt.Untracked(), tt.OwnedWrites(), tt.StaticEffects())
+	}
+
+	if !isMounted(ctx) {
+		t.Fatal("expected ctx to be marked mounted after auto-mount")
+	}
+	tt.Close()
+	if isMounted(ctx) {
+		t.Fatal("expected ctx mount state to be cleaned up on window close")
+	}
+}
+
+func TestToastAutoMountsFromOutsideWindowContext(t *testing.T) {
+	var ctx *ui.Context
+	clicks := 0
+	tt := ui.NewTester(func() {
+		ctx = ui.Current()
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Height(s.Fill),
+			s.Justify(s.End),
+			s.Align(s.Center),
+			s.Padding(0, 0, 16, 0),
+		).Children(func() {
+			ui.Button("底部操作").OnClick(func() { clicks++ })
+		})
+	}, 400, 240)
+	defer tt.Close()
+
+	// Calling Show outside any UI handler must not panic and must upgrade the
+	// unmounted window to ATools' non-blocking viewport on the next frame.
+	Show(ctx, "已保存：剪贴板图片.webp")
+	tt.Frame()
+	if !tt.HasText("已保存：剪贴板图片.webp") {
+		t.Fatalf("expected toast text, got %q", tt.Texts())
+	}
+	if err := tt.Click("底部操作"); err != nil {
+		t.Fatalf("toast blocked underlying button after outside Show: %v", err)
+	}
+	tt.Frame()
+	if clicks != 1 {
+		t.Fatalf("clicks=%d, want 1", clicks)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.OwnedWrites()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v owned=%v static=%v", tt.Untracked(), tt.OwnedWrites(), tt.StaticEffects())
+	}
+}

@@ -4,6 +4,7 @@ package toast
 
 import (
 	"strings"
+	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -20,6 +21,10 @@ const (
 )
 
 var (
+	mountedMu  sync.Mutex
+	mountedCtx = make(map[*ui.Context]uint64)
+	mountSeq   uint64
+
 	checkIcon = ui.MustParseSVG([]byte(
 		`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">` +
 			`<circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.4"/>` +
@@ -62,6 +67,7 @@ var (
 //
 // If topOffset <= 0, theme.ToastTopOffsetDefault is used.
 func Mount(topOffset float32) {
+	c := ui.Current()
 	if topOffset <= 0 {
 		topOffset = theme.ToastTopOffsetDefault
 	}
@@ -73,6 +79,10 @@ func Mount(topOffset float32) {
 		s.Align(s.Center),
 	)
 	ui.ToastViewportBase(func(v ui.Element) {
+		gen := markMounted(c)
+		ui.OnCleanup(func() {
+			unmarkMounted(c, gen)
+		})
 		v.IgnoreInput(true).Style(viewportStyle)
 	}, func(t ui.ToastParts) {
 		t.Root.IgnoreInput(true).Style(theme.ToastStyle, toastMotionStyle)
@@ -82,6 +92,56 @@ func Mount(topOffset float32) {
 			ui.Icon(checkIcon).Style(toastSuccessIconStyle)
 		}
 		ui.Text(t.Title).Style(theme.ToastTextStyle)
+	})
+}
+
+func markMounted(c *ui.Context) uint64 {
+	mountedMu.Lock()
+	defer mountedMu.Unlock()
+	mountSeq++
+	gen := mountSeq
+	mountedCtx[c] = gen
+	return gen
+}
+
+func unmarkMounted(c *ui.Context, gen uint64) {
+	mountedMu.Lock()
+	defer mountedMu.Unlock()
+	if mountedCtx[c] == gen {
+		delete(mountedCtx, c)
+	}
+}
+
+func isMounted(c *ui.Context) bool {
+	mountedMu.Lock()
+	defer mountedMu.Unlock()
+	_, ok := mountedCtx[c]
+	return ok
+}
+
+func currentContext() (c *ui.Context) {
+	defer func() {
+		_ = recover()
+	}()
+	return ui.Current()
+}
+
+// ensureMounted guarantees ATools' non-blocking toast viewport is installed on
+// c before a toast is shown. Without it, MyGo falls back to its built-in
+// bottom-centered viewport whose hover-tracked container intercepts hit-testing
+// and can block bottom action bars in standalone plugin views or tests.
+func ensureMounted(c *ui.Context) {
+	if isMounted(c) {
+		return
+	}
+	if currentContext() == c {
+		Mount(0)
+		return
+	}
+	c.Post(func() {
+		if !isMounted(c) {
+			Mount(0)
+		}
 	})
 }
 
@@ -105,6 +165,7 @@ func show(c *ui.Context, message, kind string) {
 	if msg == "" {
 		return
 	}
+	ensureMounted(c)
 	c.AddToast(ui.Toast{
 		ID:      slotID,
 		Title:   msg,
