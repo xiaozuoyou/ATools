@@ -25,8 +25,21 @@ const (
 	cgFlagControl   uint64 = 0x00040000
 	cgFlagAlternate uint64 = 0x00080000
 	cgFlagCommand   uint64 = 0x00100000
-	cgOtherModMask  uint64 = cgFlagShift | cgFlagAlternate | cgFlagCommand
+	cgAllModsMask   uint64 = cgFlagShift | cgFlagControl | cgFlagAlternate | cgFlagCommand
 )
+
+func cgFlagForModifier(mod Modifier) uint64 {
+	switch mod {
+	case ModOption:
+		return cgFlagAlternate
+	case ModShift:
+		return cgFlagShift
+	case ModCmd:
+		return cgFlagCommand
+	default:
+		return cgFlagControl
+	}
+}
 
 var (
 	darwinInitOnce sync.Once
@@ -98,10 +111,11 @@ func eventTapCallback() uintptr {
 }
 
 // Listener attaches a read-only macOS CGEventTap to the main CFRunLoop to detect
-// global and local double-Ctrl taps without cgo.
+// global and local double-tap modifier presses without cgo.
 type Listener struct {
 	mu       sync.Mutex
 	detector *DoubleCtrlDetector
+	mod      Modifier
 	onToggle func()
 	tap      uintptr
 	source   uintptr
@@ -110,10 +124,30 @@ type Listener struct {
 // NewListener creates a new double-Ctrl listener. Call Start on the main thread
 // (e.g. inside mygo.App.WhenReady).
 func NewListener(interval time.Duration, onToggle func()) *Listener {
+	return NewModifierListener(interval, ModCtrl, onToggle)
+}
+
+// NewModifierListener creates a double-tap listener for mod (Ctrl/Option/Shift/Cmd).
+func NewModifierListener(interval time.Duration, mod Modifier, onToggle func()) *Listener {
+	if mod == "" {
+		mod = ModCtrl
+	}
 	return &Listener{
 		detector: NewDoubleCtrlDetector(interval),
+		mod:      mod,
 		onToggle: onToggle,
 	}
+}
+
+// SetModifier changes which modifier key is watched for double-taps, taking effect immediately.
+func (l *Listener) SetModifier(mod Modifier) {
+	if mod == "" {
+		mod = ModCtrl
+	}
+	l.mu.Lock()
+	l.mod = mod
+	l.mu.Unlock()
+	l.detector.Reset()
 }
 
 // Start installs the read-only event tap. Returns ErrPermissionDenied when macOS
@@ -210,10 +244,13 @@ func (l *Listener) handleEvent(eventType uint32, event uintptr) {
 		l.detector.OnOtherKey()
 
 	case cgEventFlagsChanged:
+		l.mu.Lock()
+		targetFlag := cgFlagForModifier(l.mod)
+		l.mu.Unlock()
 		flags := cgEventGetFlags(event)
-		ctrlDown := (flags & cgFlagControl) != 0
-		otherMods := (flags & cgOtherModMask) != 0
-		if l.detector.OnFlagsChanged(ctrlDown, otherMods, time.Now()) && l.onToggle != nil {
+		targetDown := (flags & targetFlag) != 0
+		otherMods := (flags & (cgAllModsMask &^ targetFlag)) != 0
+		if l.detector.OnFlagsChanged(targetDown, otherMods, time.Now()) && l.onToggle != nil {
 			l.onToggle()
 		}
 	}

@@ -118,3 +118,48 @@ func TestLoadInvalidJSONReturnsErrorWithDefaults(t *testing.T) {
 		t.Fatalf("unexpected fallback cfg: %+v", cfg)
 	}
 }
+
+func TestTriggerAndProxyConfigPersistenceAndValidation(t *testing.T) {
+	dir := t.TempDir()
+
+	// Valid manual proxy formats normalize cleanly.
+	u1, norm1, err := ParseProxyURL("127.0.0.1:7890")
+	if err != nil || u1 == nil || norm1 != "http://127.0.0.1:7890" {
+		t.Fatalf("ParseProxyURL host:port = (%v, %q, %v)", u1, norm1, err)
+	}
+	u2, norm2, err := ParseProxyURL("socks5://127.0.0.1:7891")
+	if err != nil || u2 == nil || norm2 != "socks5://127.0.0.1:7891" {
+		t.Fatalf("ParseProxyURL socks5 = (%v, %q, %v)", u2, norm2, err)
+	}
+	for _, bad := range []string{"", "127.0.0.1", "ftp://127.0.0.1:21", "127.0.0.1:99999", ":7890"} {
+		if _, _, err := ParseProxyURL(bad); err == nil {
+			t.Fatalf("expected error for invalid proxy %q", bad)
+		}
+	}
+
+	// Save shortcut trigger and manual proxy, verify persistence across Load.
+	cfg := Default()
+	cfg.TriggerMode = TriggerShortcut
+	cfg.TriggerShortcut = "Alt+Space"
+	cfg.ProxyMode = ProxyModeManual
+	cfg.ProxyAddr = "127.0.0.1:7890"
+	if err := Save(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.TriggerMode != TriggerShortcut || reloaded.TriggerShortcut != "Alt+Space" {
+		t.Fatalf("reloaded trigger = (%q, %q)", reloaded.TriggerMode, reloaded.TriggerShortcut)
+	}
+	if reloaded.ProxyMode != ProxyModeManual || reloaded.ProxyAddr != "http://127.0.0.1:7890" {
+		t.Fatalf("reloaded proxy = (%q, %q)", reloaded.ProxyMode, reloaded.ProxyAddr)
+	}
+	if got := TriggerDisplayLabel(reloaded.TriggerMode, reloaded.TriggerShortcut); got != "⌥Space" {
+		t.Fatalf("TriggerDisplayLabel = %q, want ⌥Space", got)
+	}
+	if got := TriggerDisplayLabel(TriggerDoubleOption, ""); got != "双击 Option" {
+		t.Fatalf("TriggerDisplayLabel double_option = %q", got)
+	}
+}

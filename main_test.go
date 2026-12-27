@@ -1,13 +1,18 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/apptest"
+
+	"atools/internal/config"
+	"atools/internal/hotkey"
 )
 
 func TestMain(m *testing.M) {
@@ -18,6 +23,8 @@ type fakeDoubleCtrlListener struct {
 	active   atomic.Bool
 	onToggle func()
 	startErr error
+	mu       sync.Mutex
+	mod      hotkey.Modifier
 }
 
 func (f *fakeDoubleCtrlListener) Start() error {
@@ -30,6 +37,16 @@ func (f *fakeDoubleCtrlListener) Start() error {
 
 func (f *fakeDoubleCtrlListener) Active() bool { return f.active.Load() }
 func (f *fakeDoubleCtrlListener) Stop()        { f.active.Store(false) }
+func (f *fakeDoubleCtrlListener) SetModifier(mod hotkey.Modifier) {
+	f.mu.Lock()
+	f.mod = mod
+	f.mu.Unlock()
+}
+func (f *fakeDoubleCtrlListener) Modifier() hotkey.Modifier {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.mod
+}
 
 func runOnMain(fn func()) {
 	done := make(chan struct{})
@@ -124,5 +141,142 @@ func TestWindowCloseHidesAndDoubleCtrlReopensWithoutQuitting(t *testing.T) {
 	runOnMain(func() {})
 	if app.win == nil || app.win == origWin || app.win.IsDestroyed() || !app.win.IsVisible() {
 		t.Fatal("expected double-Ctrl to recreate and show panel after forced destroy")
+	}
+}
+
+func TestSettingsHotSwitchTriggerProxyAndLogin(t *testing.T) {
+	apptest.Reset()
+	dir := t.TempDir()
+	mygo.App.SetPath(mygo.PathUserData, dir)
+	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
+
+	var fake *fakeDoubleCtrlListener
+	registered := map[string]func(){}
+	var conflictAcc string
+	openAtLogin := false
+
+	app := newAToolsApp()
+	app.newListener = func(_ time.Duration, onToggle func()) doubleCtrlListener {
+		fake = &fakeDoubleCtrlListener{onToggle: onToggle}
+		return fake
+	}
+	app.registerShortcut = func(acc string, fn func()) error {
+		if acc == conflictAcc {
+			return errors.New("already in use")
+		}
+		registered[acc] = fn
+		return nil
+	}
+	app.unregisterShortcut = func(acc string) {
+		delete(registered, acc)
+	}
+	app.openAtLoginGet = func() bool { return openAtLogin }
+	app.openAtLoginSet = func(enabled bool) error {
+		openAtLogin = enabled
+		return nil
+	}
+
+	runOnMain(app.ready)
+	t.Cleanup(func() {
+		runOnMain(func() {
+			app.shutdown()
+			if app.win != nil && !app.win.IsDestroyed() {
+				app.win.Destroy()
+			}
+		})
+	})
+
+	// 1. Default double-Ctrl -> switch to double-Option live without restart.
+	if fake.Modifier() != hotkey.ModCtrl || !fake.Active() {
+		t.Fatalf("initial listener = (%v, active=%v), want (ModCtrl, true)", fake.Modifier(), fake.Active())
+	}
+	runOnMain(func() {
+		if err := app.applyTriggerConfig(config.TriggerDoubleOption, ""); err != nil {
+			t.Fatalf("apply double_option: %v", err)
+		}
+	})
+	if fake.Modifier() != hotkey.ModOption || !fake.Active() {
+		t.Fatalf("after double_option = (%v, active=%v), want (ModOption, true)", fake.Modifier(), fake.Active())
+	}
+
+	// 2. Switch to combo shortcut Alt+Space: stops double-tap listener and registers global shortcut.
+	runOnMain(func() {
+		if err := app.applyTriggerConfig(config.TriggerShortcut, "Alt+Space"); err != nil {
+			t.Fatalf("apply Alt+Space: %v", err)
+		}
+	})
+	if fake.Active() {
+		t.Fatal("expected double-tap listener to stop when combo shortcut is active")
+	}
+	if _, ok := registered["Alt+Space"]; !ok {
+		t.Fatal("expected Alt+Space to be registered")
+	}
+
+	// 3. Pause during shortcut recording and restore when recording stops.
+	runOnMain(func() { app.setRecordingShortcut(true) })
+	if _, ok := registered["Alt+Space"]; ok {
+		t.Fatal("expected Alt+Space to be temporarily unregistered while recording")
+	}
+	runOnMain(func() { app.setRecordingShortcut(false) })
+	if _, ok := registered["Alt+Space"]; !ok {
+		t.Fatal("expected Alt+Space to be restored after recording finishes")
+	}
+
+	// 4. Conflicting combo shortcut fails cleanly without breaking Alt+Space.
+	conflictAcc = "Ctrl+Shift+Space"
+	var conflictErr error
+	runOnMain(func() {
+		conflictErr = app.applyTriggerConfig(config.TriggerShortcut, "Ctrl+Shift+Space")
+	})
+	if conflictErr == nil {
+		t.Fatal("expected conflict error")
+	}
+	if _, ok := registered["Alt+Space"]; !ok {
+		t.Fatal("existing Alt+Space should remain registered after conflict failure")
+	}
+
+	// 5. Proxy hot-reload + persistence.
+	runOnMain(func() {
+		normalized, err := app.applyProxyConfig(config.ProxyModeManual, "127.0.0.1:7890")
+		if err != nil {
+			t.Fatalf("apply manual proxy: %v", err)
+		}
+		if normalized != "http://127.0.0.1:7890" {
+			t.Fatalf("normalized = %q, want http://127.0.0.1:7890", normalized)
+		}
+		if err := app.setOpenAtLogin(true); err != nil {
+			t.Fatalf("setOpenAtLogin: %v", err)
+		}
+	})
+	if got := app.getProxySettings(); got.Mode != config.ProxyModeManual || got.Addr != "http://127.0.0.1:7890" {
+		t.Fatalf("getProxySettings() = %+v, want manual http://127.0.0.1:7890", got)
+	}
+	if !openAtLogin {
+		t.Fatal("expected openAtLogin to become true")
+	}
+
+	// 6. Verify persisted config.json contains shortcut + proxy settings.
+	reloaded, err := config.Load(dir)
+	if err != nil {
+		t.Fatalf("reload config: %v", err)
+	}
+	if reloaded.TriggerMode != config.TriggerShortcut || reloaded.TriggerShortcut != "Alt+Space" {
+		t.Fatalf("reloaded trigger = (%q, %q), want (shortcut, Alt+Space)", reloaded.TriggerMode, reloaded.TriggerShortcut)
+	}
+	if reloaded.ProxyMode != config.ProxyModeManual || reloaded.ProxyAddr != "http://127.0.0.1:7890" {
+		t.Fatalf("reloaded proxy = (%q, %q), want (manual, http://127.0.0.1:7890)", reloaded.ProxyMode, reloaded.ProxyAddr)
+	}
+
+	// 7. Restore default double-Ctrl unregisters combo shortcut and reactivates listener.
+	runOnMain(func() {
+		if err := app.applyTriggerConfig(config.TriggerDoubleCtrl, ""); err != nil {
+			t.Fatalf("restore double_ctrl: %v", err)
+		}
+	})
+	if len(registered) != 0 {
+		t.Fatalf("expected all combo shortcuts unregistered, remaining=%v", registered)
+	}
+	if fake.Modifier() != hotkey.ModCtrl || !fake.Active() {
+		t.Fatalf("after restore = (%v, active=%v), want (ModCtrl, true)", fake.Modifier(), fake.Active())
 	}
 }

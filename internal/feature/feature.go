@@ -347,7 +347,8 @@ func (r *Registry) Catalog(enabledIDs []string, query string) []CatalogEntry {
 
 // HomeTools returns the tools displayed on the home screen:
 // Plugin Market first, followed by enabled tools ordered by recentIDs (MRU first),
-// then any remaining enabled tools in registration order. Disabled tools are excluded.
+// remaining enabled tools in registration order, and fixed BuiltInSystem tools (such as Settings).
+// Disabled non-system tools are excluded.
 func (r *Registry) HomeTools(recentIDs, enabledIDs []string) []Metadata {
 	enabled := toSet(enabledIDs)
 	out := make([]Metadata, 0, len(r.features)+1)
@@ -359,15 +360,32 @@ func (r *Registry) HomeTools(recentIDs, enabledIDs []string) []Metadata {
 			continue
 		}
 		if f, ok := r.byID[id]; ok {
+			meta := f.Meta()
+			if meta.BuiltInSystem {
+				continue
+			}
 			if _, seen := added[id]; !seen {
 				added[id] = struct{}{}
-				out = append(out, f.Meta())
+				out = append(out, meta)
 			}
 		}
 	}
 	for _, f := range r.features {
 		meta := f.Meta()
+		if meta.BuiltInSystem {
+			continue
+		}
 		if _, ok := enabled[meta.ID]; !ok {
+			continue
+		}
+		if _, seen := added[meta.ID]; !seen {
+			added[meta.ID] = struct{}{}
+			out = append(out, meta)
+		}
+	}
+	for _, f := range r.features {
+		meta := f.Meta()
+		if !meta.BuiltInSystem {
 			continue
 		}
 		if _, seen := added[meta.ID]; !seen {
@@ -397,12 +415,14 @@ func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query
 		if activeFeatureID == MarketID {
 			return nil
 		}
-		if _, ok := enabled[activeFeatureID]; !ok {
-			return nil
-		}
 		f, ok := r.byID[activeFeatureID]
 		if !ok {
 			return nil
+		}
+		if !f.Meta().BuiltInSystem {
+			if _, ok := enabled[activeFeatureID]; !ok {
+				return nil
+			}
 		}
 		return f.MatchScoped(query)
 	}
@@ -452,8 +472,10 @@ func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query
 
 	for _, f := range r.features {
 		meta := f.Meta()
-		if _, ok := enabled[meta.ID]; !ok {
-			continue
+		if !meta.BuiltInSystem {
+			if _, ok := enabled[meta.ID]; !ok {
+				continue
+			}
 		}
 		var matches []Result
 		if cm, ok := f.(ContextMatcher); ok {
@@ -466,7 +488,11 @@ func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query
 		})
 		if !hasPlainEntry {
 			if score, ok := MatchKeywords(meta, trimmed); ok {
-				all = append(all, EnterResult(meta, "功能", score+50))
+				tag := "功能"
+				if meta.BuiltInSystem {
+					tag = "内置"
+				}
+				all = append(all, EnterResult(meta, tag, score+50))
 			}
 		}
 		all = append(all, matches...)

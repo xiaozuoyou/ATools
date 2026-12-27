@@ -3,20 +3,36 @@ package config
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 const (
-	DefaultTriggerMode       = "double_ctrl"
+	TriggerDoubleCtrl   = "double_ctrl"
+	TriggerDoubleOption = "double_option"
+	TriggerDoubleShift  = "double_shift"
+	TriggerDoubleCmd    = "double_cmd"
+	TriggerShortcut     = "shortcut"
+
+	DefaultTriggerMode       = TriggerDoubleCtrl
 	DefaultDoubleCtrlMs      = 300
 	MinDoubleCtrlMs          = 120
 	MaxDoubleCtrlMs          = 1000
 	DefaultMaxItems          = 200
 	DefaultTranslateProvider = "google"
-	fileName                 = "config.json"
+
+	ProxyModeSystem  = "system"
+	ProxyModeManual  = "manual"
+	ProxyModeDirect  = "direct"
+	DefaultProxyMode = ProxyModeSystem
+
+	fileName = "config.json"
 )
 
 // DefaultEnabledPlugins lists built-in plugins enabled on first launch.
@@ -25,10 +41,13 @@ var DefaultEnabledPlugins = []string{"clipboard"}
 // Config holds persisted user settings for ATools.
 type Config struct {
 	TriggerMode       string    `json:"trigger_mode"`
+	TriggerShortcut   string    `json:"trigger_shortcut,omitempty"`
 	DoubleCtrlMs      int       `json:"double_ctrl_ms"`
 	MaxItems          int       `json:"max_items"`
 	EnabledPlugins    *[]string `json:"enabled_plugins,omitempty"`
 	TranslateProvider string    `json:"translate_provider,omitempty"`
+	ProxyMode         string    `json:"proxy_mode,omitempty"`
+	ProxyAddr         string    `json:"proxy_addr,omitempty"`
 }
 
 // Default returns the default ATools configuration.
@@ -40,7 +59,89 @@ func Default() Config {
 		MaxItems:          DefaultMaxItems,
 		EnabledPlugins:    &enabled,
 		TranslateProvider: DefaultTranslateProvider,
+		ProxyMode:         DefaultProxyMode,
 	}
+}
+
+// IsDoubleTapTrigger reports whether mode uses double-tapping a modifier key.
+func IsDoubleTapTrigger(mode string) bool {
+	switch mode {
+	case TriggerDoubleCtrl, TriggerDoubleOption, TriggerDoubleShift, TriggerDoubleCmd:
+		return true
+	default:
+		return false
+	}
+}
+
+// TriggerDisplayLabel returns a concise human-readable label for the configured wake trigger.
+func TriggerDisplayLabel(mode, shortcut string) string {
+	switch mode {
+	case TriggerDoubleOption:
+		return "双击 Option"
+	case TriggerDoubleShift:
+		return "双击 Shift"
+	case TriggerDoubleCmd:
+		return "双击 Cmd"
+	case TriggerShortcut:
+		if trimmed := strings.TrimSpace(shortcut); trimmed != "" {
+			return formatAcceleratorLabel(trimmed)
+		}
+		return "双击 Ctrl"
+	default:
+		return "双击 Ctrl"
+	}
+}
+
+func formatAcceleratorLabel(acc string) string {
+	return strings.NewReplacer(
+		"CmdOrCtrl+", "⌘",
+		"Super+", "⌘",
+		"Cmd+", "⌘",
+		"Command+", "⌘",
+		"Ctrl+", "⌃",
+		"Control+", "⌃",
+		"Alt+", "⌥",
+		"Option+", "⌥",
+		"Shift+", "⇧",
+	).Replace(acc)
+}
+
+// ParseProxyURL validates and normalizes a manual proxy address.
+// Accepts "host:port" (defaults to http://) or full http/https/socks5/socks5h URLs.
+func ParseProxyURL(raw string) (*url.URL, string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, "", errors.New("请输入代理地址（如 127.0.0.1:7890 或 socks5://127.0.0.1:7891）")
+	}
+	candidate := trimmed
+	if !strings.Contains(candidate, "://") {
+		candidate = "http://" + candidate
+	}
+	u, err := url.Parse(candidate)
+	if err != nil {
+		return nil, "", fmt.Errorf("代理地址格式无效：%v", err)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	switch scheme {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return nil, "", fmt.Errorf("不支持的代理协议 %q（仅支持 http / https / socks5）", u.Scheme)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return nil, "", errors.New("代理地址缺少主机名")
+	}
+	portStr := u.Port()
+	if portStr == "" {
+		return nil, "", errors.New("代理地址缺少端口号（例如 127.0.0.1:7890）")
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, "", fmt.Errorf("代理端口无效：%q（需在 1~65535 之间）", portStr)
+	}
+	u.Scheme = scheme
+	u.Host = net.JoinHostPort(host, strconv.Itoa(port))
+	return u, u.String(), nil
 }
 
 // EnabledList returns a copy of the enabled plugin IDs.
@@ -98,10 +199,18 @@ func Save(dir string, cfg Config) error {
 }
 
 func normalize(cfg Config) Config {
-	cfg.TriggerMode = strings.TrimSpace(cfg.TriggerMode)
-	if cfg.TriggerMode == "" {
+	cfg.TriggerMode = strings.ToLower(strings.TrimSpace(cfg.TriggerMode))
+	cfg.TriggerShortcut = strings.TrimSpace(cfg.TriggerShortcut)
+	switch cfg.TriggerMode {
+	case TriggerDoubleCtrl, TriggerDoubleOption, TriggerDoubleShift, TriggerDoubleCmd:
+	case TriggerShortcut:
+		if cfg.TriggerShortcut == "" {
+			cfg.TriggerMode = DefaultTriggerMode
+		}
+	default:
 		cfg.TriggerMode = DefaultTriggerMode
 	}
+
 	if cfg.DoubleCtrlMs <= 0 {
 		cfg.DoubleCtrlMs = DefaultDoubleCtrlMs
 	} else if cfg.DoubleCtrlMs < MinDoubleCtrlMs {
@@ -122,6 +231,20 @@ func normalize(cfg Config) Config {
 	cfg.TranslateProvider = strings.ToLower(strings.TrimSpace(cfg.TranslateProvider))
 	if cfg.TranslateProvider == "" {
 		cfg.TranslateProvider = DefaultTranslateProvider
+	}
+
+	cfg.ProxyMode = strings.ToLower(strings.TrimSpace(cfg.ProxyMode))
+	cfg.ProxyAddr = strings.TrimSpace(cfg.ProxyAddr)
+	switch cfg.ProxyMode {
+	case ProxyModeSystem, ProxyModeDirect:
+	case ProxyModeManual:
+		if _, normalized, err := ParseProxyURL(cfg.ProxyAddr); err == nil {
+			cfg.ProxyAddr = normalized
+		} else {
+			cfg.ProxyMode = DefaultProxyMode
+		}
+	default:
+		cfg.ProxyMode = DefaultProxyMode
 	}
 	return cfg
 }

@@ -162,3 +162,38 @@ func TestCombinedProxyPrefersEnvAndCachesSystemProxy(t *testing.T) {
 		t.Fatalf("expected system proxy reload after TTL, calls=%d", sysCalls.Load())
 	}
 }
+
+func TestUserAwareProxyPriorityAndHotReload(t *testing.T) {
+	req, _ := http.NewRequest(http.MethodGet, "https://translate.googleapis.com/translate_a/single", nil)
+	envURL, _ := url.Parse("http://env-proxy.local:8080")
+	sysCfg := func() SystemProxyConfig {
+		return SystemProxyConfig{HTTPSEnable: true, HTTPSProxy: "127.0.0.1", HTTPSPort: 7890}
+	}
+
+	cur := ProxySettings{Mode: "manual", Addr: "socks5://127.0.0.1:10808"}
+	proxyFn := NewUserAwareProxyFunc(
+		func() ProxySettings { return cur },
+		func(*http.Request) (*url.URL, error) { return envURL, nil },
+		sysCfg,
+	)
+
+	// 1) Manual proxy overrides both env and system proxy.
+	got, err := proxyFn(req)
+	if err != nil || got == nil || got.String() != "socks5://127.0.0.1:10808" {
+		t.Fatalf("manual proxy = %v (err=%v), want socks5://127.0.0.1:10808", got, err)
+	}
+
+	// 2) Switching to direct bypasses env and system proxy immediately.
+	cur = ProxySettings{Mode: "direct"}
+	got, err = proxyFn(req)
+	if err != nil || got != nil {
+		t.Fatalf("direct mode = %v (err=%v), want nil", got, err)
+	}
+
+	// 3) Switching back to system resumes env/system fallback immediately.
+	cur = ProxySettings{Mode: "system"}
+	got, err = proxyFn(req)
+	if err != nil || got == nil || got.String() != envURL.String() {
+		t.Fatalf("system mode = %v (err=%v), want %s", got, err, envURL)
+	}
+}

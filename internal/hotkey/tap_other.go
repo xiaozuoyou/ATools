@@ -8,6 +8,10 @@ import "time"
 type Listener struct{}
 
 func NewListener(_ time.Duration, _ func()) *Listener { return &Listener{} }
-func (*Listener) Start() error                        { return ErrUnsupported }
-func (*Listener) Active() bool                        { return false }
-func (*Listener) Stop()                               {}
+func NewModifierListener(_ time.Duration, _ Modifier, _ func()) *Listener {
+	return &Listener{}
+}
+func (*Listener) SetModifier(Modifier) {}
+func (*Listener) Start() error         { return ErrUnsupported }
+func (*Listener) Active() bool         { return false }
+func (*Listener) Stop()                {}

@@ -11,6 +11,32 @@ const (
 	DefaultMaxHoldDuration    = 400 * time.Millisecond
 )
 
+// Modifier selects which modifier key triggers a double-tap wake action.
+type Modifier string
+
+const (
+	ModCtrl   Modifier = "ctrl"
+	ModOption Modifier = "option"
+	ModShift  Modifier = "shift"
+	ModCmd    Modifier = "cmd"
+)
+
+// ModifierFromTriggerMode maps a config trigger_mode string to a Modifier.
+func ModifierFromTriggerMode(mode string) (Modifier, bool) {
+	switch mode {
+	case "double_ctrl":
+		return ModCtrl, true
+	case "double_option":
+		return ModOption, true
+	case "double_shift":
+		return ModShift, true
+	case "double_cmd":
+		return ModCmd, true
+	default:
+		return "", false
+	}
+}
+
 // ErrPermissionDenied indicates the OS blocked global keyboard monitoring until
 // the user grants Input Monitoring / Accessibility permission.
 var ErrPermissionDenied = errors.New("hotkey: input monitoring permission required")

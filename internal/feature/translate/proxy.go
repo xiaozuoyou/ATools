@@ -8,9 +8,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"atools/internal/config"
 )
 
 const systemProxyCacheTTL = 3 * time.Second
+
+// ProxySettings holds user-configured proxy preferences read dynamically on every request.
+type ProxySettings struct {
+	Mode string // config.ProxyModeSystem, config.ProxyModeManual, config.ProxyModeDirect
+	Addr string // e.g. "127.0.0.1:7890" or "socks5://127.0.0.1:7891"
+}
 
 // SystemProxyConfig holds proxy settings parsed from macOS `scutil --proxy`.
 type SystemProxyConfig struct {
@@ -256,8 +264,41 @@ func newCachedSystemProxy(ttl time.Duration, now func() time.Time, load func() S
 	}
 }
 
+// NewUserAwareProxyFunc selects proxy in strict priority order:
+//  1. User settings == "direct": direct connection (nil)
+//  2. User settings == "manual": parsed manual proxy URL (http/https/socks5)
+//  3. Otherwise ("system"): envProxy (http.ProxyFromEnvironment), falling back to systemProxy.
+func NewUserAwareProxyFunc(
+	getUserSettings func() ProxySettings,
+	envProxy func(*http.Request) (*url.URL, error),
+	systemProxy func() SystemProxyConfig,
+) func(*http.Request) (*url.URL, error) {
+	fallback := NewCombinedProxyFunc(envProxy, systemProxy)
+	return func(req *http.Request) (*url.URL, error) {
+		if getUserSettings != nil {
+			ps := getUserSettings()
+			switch strings.ToLower(strings.TrimSpace(ps.Mode)) {
+			case config.ProxyModeDirect:
+				return nil, nil
+			case config.ProxyModeManual:
+				u, _, err := config.ParseProxyURL(ps.Addr)
+				if err != nil {
+					return nil, err
+				}
+				return u, nil
+			}
+		}
+		return fallback(req)
+	}
+}
+
 func defaultProxyFunc() func(*http.Request) (*url.URL, error) {
-	return NewCombinedProxyFunc(
+	return proxyFuncWithUser(nil)
+}
+
+func proxyFuncWithUser(getUserSettings func() ProxySettings) func(*http.Request) (*url.URL, error) {
+	return NewUserAwareProxyFunc(
+		getUserSettings,
 		http.ProxyFromEnvironment,
 		newCachedSystemProxy(systemProxyCacheTTL, time.Now, readSystemProxy),
 	)

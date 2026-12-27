@@ -31,6 +31,7 @@ import (
 	clipboardfeature "atools/internal/feature/clipboard"
 	imgcompressfeature "atools/internal/feature/imgcompress"
 	randomfeature "atools/internal/feature/random"
+	settingsfeature "atools/internal/feature/settings"
 	timestampfeature "atools/internal/feature/timestamp"
 	translatefeature "atools/internal/feature/translate"
 	urlencodefeature "atools/internal/feature/urlencode"
@@ -47,10 +48,12 @@ type doubleCtrlListener interface {
 	Start() error
 	Active() bool
 	Stop()
+	SetModifier(hotkey.Modifier)
 }
 
 type atoolsApp struct {
 	dataDir     string
+	cfgMu       sync.RWMutex
 	cfg         config.Config
 	store       *history.Store
 	recentStore *recent.Store
@@ -62,6 +65,13 @@ type atoolsApp struct {
 	listener    doubleCtrlListener
 	newListener func(time.Duration, func()) doubleCtrlListener
 	stopClip    func()
+
+	activeShortcut     string
+	pausedShortcut     string
+	registerShortcut   func(string, func()) error
+	unregisterShortcut func(string)
+	openAtLoginGet     func() bool
+	openAtLoginSet     func(bool) error
 
 	permMu       sync.Mutex
 	permNeeded   bool
@@ -80,6 +90,14 @@ func newAToolsApp() *atoolsApp {
 		newListener: func(interval time.Duration, onToggle func()) doubleCtrlListener {
 			return hotkey.NewListener(interval, onToggle)
 		},
+		registerShortcut: func(acc string, fn func()) error {
+			return mygo.GlobalShortcut.Register(acc, fn)
+		},
+		unregisterShortcut: func(acc string) {
+			mygo.GlobalShortcut.Unregister(acc)
+		},
+		openAtLoginGet: mygo.App.OpenAtLogin,
+		openAtLoginSet: mygo.App.SetOpenAtLogin,
 	}
 }
 
@@ -153,6 +171,14 @@ func (a *atoolsApp) ready() {
 		CopyText:          a.copyToolText,
 		DefaultProviderID: cfg.TranslateProvider,
 		OnSelectProvider:  a.setTranslateProvider,
+		GetProxySettings:  a.getProxySettings,
+	}))
+	a.registry.Register(settingsfeature.New(settingsfeature.Options{
+		GetState:             a.settingsState,
+		ApplyTrigger:         a.applyTriggerConfig,
+		SetRecordingShortcut: a.setRecordingShortcut,
+		ApplyProxy:           a.applyProxyConfig,
+		SetOpenAtLogin:       a.setOpenAtLogin,
 	}))
 
 	var initialRecent []string
@@ -162,7 +188,7 @@ func (a *atoolsApp) ready() {
 
 	a.panel = appview.NewPanel(appview.Options{
 		Registry:            a.registry,
-		TriggerHint:         "双击 Ctrl",
+		TriggerHint:         a.currentTriggerLabel(),
 		InitialRecent:       initialRecent,
 		InitialEnabled:      cfg.EnabledList(),
 		OnRecordRecent:      a.recordRecentFeature,
@@ -194,7 +220,7 @@ func (a *atoolsApp) ready() {
 		a.postMain(a.toggle)
 	})
 	a.setupTray()
-	a.tryStartDoubleCtrl()
+	a.initTrigger()
 
 	// If double-Ctrl permission is missing on a user-initiated launch, open the
 	// panel so the user immediately sees the permission guide instead of silent failure.
@@ -254,6 +280,7 @@ func (a *atoolsApp) shutdown() {
 	if a.cancelFn != nil {
 		a.cancelFn()
 	}
+	a.unregisterActiveShortcut()
 	if a.listener != nil {
 		a.listener.Stop()
 	}
@@ -267,11 +294,237 @@ func (a *atoolsApp) shutdown() {
 	}
 }
 
+func (a *atoolsApp) currentTriggerLabel() string {
+	a.cfgMu.RLock()
+	mode, shortcut := a.cfg.TriggerMode, a.cfg.TriggerShortcut
+	a.cfgMu.RUnlock()
+	return config.TriggerDisplayLabel(mode, shortcut)
+}
+
+func (a *atoolsApp) settingsState() settingsfeature.State {
+	a.cfgMu.RLock()
+	cfg := a.cfg
+	a.cfgMu.RUnlock()
+	openAtLogin := false
+	if a.openAtLoginGet != nil {
+		openAtLogin = a.openAtLoginGet()
+	}
+	return settingsfeature.State{
+		TriggerMode:     cfg.TriggerMode,
+		TriggerShortcut: cfg.TriggerShortcut,
+		ProxyMode:       cfg.ProxyMode,
+		ProxyAddr:       cfg.ProxyAddr,
+		OpenAtLogin:     openAtLogin,
+		Version:         version.Current,
+	}
+}
+
+func (a *atoolsApp) initTrigger() {
+	a.cfgMu.RLock()
+	mode, shortcut := a.cfg.TriggerMode, a.cfg.TriggerShortcut
+	a.cfgMu.RUnlock()
+
+	if mode == config.TriggerShortcut && strings.TrimSpace(shortcut) != "" {
+		if a.registerShortcut != nil {
+			if err := a.registerShortcut(shortcut, a.toggle); err == nil {
+				a.activeShortcut = shortcut
+				a.setPermissionNeeded(false)
+				a.syncTriggerUI()
+				return
+			} else {
+				log.Printf("register saved global shortcut %q failed, falling back to double-Ctrl: %v", shortcut, err)
+			}
+		}
+		// Fallback to double-Ctrl for runtime usability without silently destroying the saved preference.
+		if a.listener != nil {
+			a.listener.SetModifier(hotkey.ModCtrl)
+		}
+		a.tryStartDoubleCtrl()
+		if a.panel != nil {
+			a.panel.SetTriggerHint(config.TriggerDisplayLabel(config.TriggerDoubleCtrl, ""))
+		}
+		return
+	}
+
+	if a.listener != nil {
+		mod, ok := hotkey.ModifierFromTriggerMode(mode)
+		if !ok {
+			mod = hotkey.ModCtrl
+		}
+		a.listener.SetModifier(mod)
+	}
+	a.tryStartDoubleCtrl()
+	a.syncTriggerUI()
+}
+
+func (a *atoolsApp) unregisterActiveShortcut() {
+	if a.activeShortcut != "" {
+		if a.unregisterShortcut != nil {
+			a.unregisterShortcut(a.activeShortcut)
+		}
+		a.activeShortcut = ""
+	}
+	a.pausedShortcut = ""
+}
+
+func (a *atoolsApp) setRecordingShortcut(recording bool) {
+	if recording {
+		if a.activeShortcut != "" && a.pausedShortcut == "" {
+			if a.unregisterShortcut != nil {
+				a.unregisterShortcut(a.activeShortcut)
+			}
+			a.pausedShortcut = a.activeShortcut
+			a.activeShortcut = ""
+		}
+		return
+	}
+	if a.pausedShortcut != "" {
+		acc := a.pausedShortcut
+		a.pausedShortcut = ""
+		if a.registerShortcut != nil {
+			if err := a.registerShortcut(acc, a.toggle); err == nil {
+				a.activeShortcut = acc
+			} else {
+				log.Printf("restore paused global shortcut %q failed: %v", acc, err)
+			}
+		}
+	}
+}
+
+func (a *atoolsApp) applyTriggerConfig(mode, shortcut string) error {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	shortcut = strings.TrimSpace(shortcut)
+
+	switch {
+	case mode == config.TriggerShortcut:
+		if shortcut == "" {
+			return errors.New("请先录制或选择一个组合快捷键")
+		}
+		if a.registerShortcut == nil {
+			return errors.New("当前环境不支持注册全局组合快捷键")
+		}
+		if a.activeShortcut != shortcut {
+			if err := a.registerShortcut(shortcut, a.toggle); err != nil {
+				return fmt.Errorf("快捷键 %s 注册失败（可能与其他应用冲突）：%v", config.TriggerDisplayLabel(mode, shortcut), err)
+			}
+			if a.activeShortcut != "" && a.unregisterShortcut != nil {
+				a.unregisterShortcut(a.activeShortcut)
+			}
+			a.activeShortcut = shortcut
+		}
+		a.pausedShortcut = ""
+		if a.listener != nil {
+			a.listener.Stop()
+		}
+		a.setPermissionNeeded(false)
+
+		a.cfgMu.Lock()
+		a.cfg.TriggerMode = config.TriggerShortcut
+		a.cfg.TriggerShortcut = shortcut
+		cfgSnap := a.cfg
+		a.cfgMu.Unlock()
+		if err := config.Save(a.dataDir, cfgSnap); err != nil {
+			log.Printf("save trigger config: %v", err)
+		}
+		a.syncTriggerUI()
+		return nil
+
+	case config.IsDoubleTapTrigger(mode):
+		a.unregisterActiveShortcut()
+		if a.listener != nil {
+			mod, ok := hotkey.ModifierFromTriggerMode(mode)
+			if !ok {
+				mod = hotkey.ModCtrl
+			}
+			a.listener.SetModifier(mod)
+		}
+		a.cfgMu.Lock()
+		a.cfg.TriggerMode = mode
+		a.cfg.TriggerShortcut = ""
+		cfgSnap := a.cfg
+		a.cfgMu.Unlock()
+		if err := config.Save(a.dataDir, cfgSnap); err != nil {
+			log.Printf("save trigger config: %v", err)
+		}
+		a.tryStartDoubleCtrl()
+		a.syncTriggerUI()
+		return nil
+
+	default:
+		return fmt.Errorf("不支持的唤醒方式：%s", mode)
+	}
+}
+
+func (a *atoolsApp) syncTriggerUI() {
+	label := a.currentTriggerLabel()
+	if a.panel != nil {
+		a.panel.SetTriggerHint(label)
+	}
+	if a.tray != nil {
+		a.tray.SetToolTip(fmt.Sprintf("%s（%s）", appName, label))
+	}
+	a.refreshTrayMenu()
+}
+
+func (a *atoolsApp) getProxySettings() translatefeature.ProxySettings {
+	a.cfgMu.RLock()
+	defer a.cfgMu.RUnlock()
+	return translatefeature.ProxySettings{
+		Mode: a.cfg.ProxyMode,
+		Addr: a.cfg.ProxyAddr,
+	}
+}
+
+func (a *atoolsApp) applyProxyConfig(mode, addr string) (string, error) {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	var normalized string
+	switch mode {
+	case config.ProxyModeSystem, config.ProxyModeDirect:
+	case config.ProxyModeManual:
+		var err error
+		_, normalized, err = config.ParseProxyURL(addr)
+		if err != nil {
+			return "", err
+		}
+	default:
+		return "", fmt.Errorf("不支持的代理模式：%s", mode)
+	}
+
+	a.cfgMu.Lock()
+	a.cfg.ProxyMode = mode
+	if mode == config.ProxyModeManual {
+		a.cfg.ProxyAddr = normalized
+	}
+	cfgSnap := a.cfg
+	a.cfgMu.Unlock()
+
+	if err := config.Save(a.dataDir, cfgSnap); err != nil {
+		log.Printf("save proxy config: %v", err)
+		return normalized, fmt.Errorf("保存代理配置失败：%v", err)
+	}
+	return normalized, nil
+}
+
+func (a *atoolsApp) setOpenAtLogin(enabled bool) error {
+	if a.openAtLoginSet == nil {
+		return errors.New("当前环境不支持开机启动设置")
+	}
+	if err := a.openAtLoginSet(enabled); err != nil {
+		return err
+	}
+	a.refreshTrayMenu()
+	return nil
+}
+
 func (a *atoolsApp) postMain(fn func()) {
 	mygo.App.WhenReady(fn)
 }
 
 func (a *atoolsApp) tryStartDoubleCtrl() {
+	if a.activeShortcut != "" {
+		a.setPermissionNeeded(false)
+		return
+	}
 	if a.listener == nil || a.listener.Active() {
 		a.setPermissionNeeded(false)
 		return
@@ -470,6 +723,7 @@ func (a *atoolsApp) recordRecentFeature(featureID string) []string {
 }
 
 func (a *atoolsApp) setPluginEnabled(featureID string, enabled bool) []string {
+	a.cfgMu.Lock()
 	list := a.cfg.EnabledList()
 	if enabled {
 		if !slices.Contains(list, featureID) {
@@ -479,15 +733,21 @@ func (a *atoolsApp) setPluginEnabled(featureID string, enabled bool) []string {
 		list = slices.DeleteFunc(list, func(id string) bool { return id == featureID })
 	}
 	a.cfg.SetEnabledList(list)
-	if err := config.Save(a.dataDir, a.cfg); err != nil {
+	cfgSnap := a.cfg
+	enabledOut := a.cfg.EnabledList()
+	a.cfgMu.Unlock()
+	if err := config.Save(a.dataDir, cfgSnap); err != nil {
 		log.Printf("save enabled plugins: %v", err)
 	}
-	return a.cfg.EnabledList()
+	return enabledOut
 }
 
 func (a *atoolsApp) setTranslateProvider(providerID string) {
+	a.cfgMu.Lock()
 	a.cfg.TranslateProvider = providerID
-	if err := config.Save(a.dataDir, a.cfg); err != nil {
+	cfgSnap := a.cfg
+	a.cfgMu.Unlock()
+	if err := config.Save(a.dataDir, cfgSnap); err != nil {
 		log.Printf("save translate provider: %v", err)
 	}
 	if a.panel != nil {
@@ -544,7 +804,7 @@ func (a *atoolsApp) setupTray() {
 		ID:             "atools-tray",
 		Icon:           trayIconPNG(),
 		IconIsTemplate: true,
-		ToolTip:        "ATools（双击 Ctrl）",
+		ToolTip:        fmt.Sprintf("%s（%s）", appName, a.currentTriggerLabel()),
 	})
 	if err != nil {
 		log.Printf("create tray icon failed: %v", err)
@@ -560,9 +820,10 @@ func (a *atoolsApp) refreshTrayMenu() {
 	}
 
 	permNeeded := a.isPermissionNeeded()
-	openLabel := "打开 ATools（双击 Ctrl）"
+	triggerLabel := a.currentTriggerLabel()
+	openLabel := fmt.Sprintf("打开 ATools（%s）", triggerLabel)
 	if permNeeded {
-		openLabel = "打开 ATools（双击 Ctrl 需授权）"
+		openLabel = fmt.Sprintf("打开 ATools（%s 需授权）", triggerLabel)
 	}
 
 	items := []*mygo.MenuItem{
@@ -604,9 +865,9 @@ func (a *atoolsApp) refreshTrayMenu() {
 			Label:   "登录时启动",
 			Type:    mygo.MenuItemCheckbox,
 			ID:      "open-at-login",
-			Checked: mygo.App.OpenAtLogin(),
+			Checked: a.openAtLoginGet != nil && a.openAtLoginGet(),
 			Click: func(it *mygo.MenuItem, _ *mygo.Window) {
-				if err := mygo.App.SetOpenAtLogin(it.Checked); err != nil {
+				if err := a.setOpenAtLogin(it.Checked); err != nil {
 					log.Printf("set open at login: %v", err)
 				}
 			},

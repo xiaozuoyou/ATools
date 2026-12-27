@@ -29,6 +29,7 @@ type Options struct {
 	Providers         []Provider
 	DefaultProviderID string
 	OnSelectProvider  func(providerID string)
+	GetProxySettings  func() ProxySettings
 	DebounceDelay     time.Duration
 }
 
@@ -57,7 +58,7 @@ func New(copyText func(string) error) *Feature {
 func NewWithOptions(opts Options) *Feature {
 	providers := slices.Clone(opts.Providers)
 	if len(providers) == 0 {
-		sharedHTTP := newDefaultHTTPClient()
+		sharedHTTP := newHTTPClientWithProxy(opts.GetProxySettings)
 		providers = []Provider{
 			NewClient("", sharedHTTP),
 			NewYoudaoProvider("", sharedHTTP),

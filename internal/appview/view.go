@@ -55,7 +55,7 @@ type Options struct {
 // All signal mutations must occur on the main thread (or via App.WhenReady).
 type Panel struct {
 	registry    *feature.Registry
-	triggerHint string
+	triggerHint *ui.Signal[string]
 
 	activeFeature    *ui.Signal[string]
 	enterSeq         *ui.Signal[uint64]
@@ -112,7 +112,7 @@ func NewPanel(opts Options) *Panel {
 	}
 	return &Panel{
 		registry:            reg,
-		triggerHint:         hint,
+		triggerHint:         ui.NewSignal(hint),
 		activeFeature:       ui.NewSignal(""),
 		enterSeq:            ui.NewSignal[uint64](0),
 		query:               ui.NewSignal(""),
@@ -153,6 +153,14 @@ func (p *Panel) SetEnabledPlugins(ids []string) {
 // SetPermissionNeeded toggles the macOS Input Monitoring permission guidance banner.
 func (p *Panel) SetPermissionNeeded(needed bool) {
 	p.permissionNeeded.Set(needed)
+}
+
+// SetTriggerHint updates the wake-shortcut label shown in the panel footer.
+func (p *Panel) SetTriggerHint(hint string) {
+	if strings.TrimSpace(hint) == "" {
+		hint = "双击 Ctrl"
+	}
+	p.triggerHint.Set(hint)
 }
 
 // PrepareShow resets the panel to the home tool-navigation screen and focuses the search box.
@@ -733,7 +741,9 @@ func (p *Panel) View() {
 
 		ui.Show(func() bool { return p.permissionNeeded.Get() }, func() {
 			ui.Row().Style(permBarStyle).Children(func() {
-				ui.Text("未开启「输入监控」权限，双击 Ctrl 暂不可用").Style(permTextStyle)
+				ui.Text(func() string {
+					return fmt.Sprintf("未开启「输入监控」权限，%s 暂不可用", p.triggerHint.Get())
+				}).Style(permTextStyle)
 				ui.Button("前往授权").Style(theme.ButtonPrimaryCompactStyle).KeepFocus().FocusRing(false).OnClick(func() {
 					if p.onRequestPermission != nil {
 						p.onRequestPermission()
@@ -826,7 +836,7 @@ func (p *Panel) View() {
 
 		ui.Row().Style(footerStyle).Children(func() {
 			ui.Text(func() string {
-				status := p.triggerHint
+				status := p.triggerHint.Get()
 				if p.permissionNeeded.Get() {
 					status += " · 需授权"
 				}
@@ -1137,13 +1147,17 @@ func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.Input
 		return
 	}
 
-	if _, ok := p.registry.Get(featureID); !ok {
+	feat, ok := p.registry.Get(featureID)
+	if !ok {
 		return
 	}
-	if !slices.Contains(p.enabledIDs.Peek(), featureID) {
+	isSystem := feat.Meta().BuiltInSystem
+	if !isSystem && !slices.Contains(p.enabledIDs.Peek(), featureID) {
 		return
 	}
-	p.recordRecent(featureID)
+	if !isSystem {
+		p.recordRecent(featureID)
+	}
 	p.enteredPayload = payload
 	_, isCustom := p.customFeatureByID(featureID)
 	p.activeFeature.Set(featureID)

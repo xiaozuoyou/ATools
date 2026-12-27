@@ -57,10 +57,14 @@ type Client struct {
 var _ Provider = (*Client)(nil)
 
 func newDefaultHTTPClient() *http.Client {
+	return newHTTPClientWithProxy(nil)
+}
+
+func newHTTPClientWithProxy(getUserSettings func() ProxySettings) *http.Client {
 	var transport http.RoundTripper
 	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
 		tr := dt.Clone()
-		tr.Proxy = defaultProxyFunc()
+		tr.Proxy = proxyFuncWithUser(getUserSettings)
 		transport = tr
 	}
 	return &http.Client{
