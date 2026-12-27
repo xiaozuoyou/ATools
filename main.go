@@ -31,6 +31,7 @@ import (
 	clipboardfeature "atools/internal/feature/clipboard"
 	cropfeature "atools/internal/feature/crop"
 	imgcompressfeature "atools/internal/feature/imgcompress"
+	imgresizefeature "atools/internal/feature/imgresize"
 	randomfeature "atools/internal/feature/random"
 	settingsfeature "atools/internal/feature/settings"
 	timestampfeature "atools/internal/feature/timestamp"
@@ -207,6 +208,11 @@ func (a *atoolsApp) ready() {
 		SaveFile: func(name string, data []byte, done func(string, error)) {
 			a.saveImage("另存为剪裁后的图片", name, data, done)
 		},
+	}))
+	a.registry.Register(imgresizefeature.New(imgcompressfeature.Options{
+		CopyImage:     a.copyCompressedImage,
+		PickFiles:     a.pickImageFiles,
+		PickDirectory: a.pickSaveDirectory,
 	}))
 	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{
 		CopyText:         a.copyToolText,
@@ -751,7 +757,7 @@ func (a *atoolsApp) pickSaveDirectory(done func(string, error)) {
 		defer a.dialogOpen.Store(false)
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 			Parent:            parent,
-			Title:             "选择保存压缩副本的目录",
+			Title:             "选择保存副本的目录",
 			Directory:         true,
 			CreateDirectories: true,
 		})

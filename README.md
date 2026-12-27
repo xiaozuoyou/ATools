@@ -80,6 +80,7 @@ ATools 是一款面向 macOS 的轻量桌面效率工具箱：连续按两次 `C
 | **URL 编解码** | `url` `编码` `解码` | 否 | Query / Path 双向编解码，首页识别 `%XX` 与链接直接给出建议 |
 | **随机数生成** | `随机数` `uuid` `pwd` | 否 | 随机密码（长度 / 字符集 / 强度提示）、随机整数、UUID v4 与 Hex |
 | **图片剪裁** | `剪裁` `裁剪` `裁切` `切割` `crop` | 否 | 粘贴、拖入或选择单张 PNG / JPEG（最多 5000 万像素），按左上角 X、Y 和宽高实时预览；支持居中 1:1、4:3、16:9 预设。复制或另存为 PNG 保留透明度，二次确认后可按原格式覆盖（JPEG 会重新编码） |
+| **图片调整尺寸** | `调整尺寸` `改大小` `resize` `缩放` | 否 | 粘贴、拖入或选择多图，按宽、高或百分比批量缩放；支持锁定比例、预设、逐张复制和选择目录另存，覆盖原图需确认 |
 | **图片压缩** | `图片压缩` `压图` `tinypng` | 否 | 零配置视觉无损批量压缩（PNG 用 `pngquant`，JPEG 自动矫正 EXIF 方向并用 `mozjpeg`），支持逐张复制与批量另存为；覆盖原文件需二次确认 |
 | **翻译** | `翻译` `translate` `fy` | 否 | Google 翻译，左侧输入原文、右侧查看译文，两栏可独立滚动；支持中英自动检测、多段拼接、代理配置和 `Cmd+Enter` 立即翻译 |
 
@@ -98,6 +99,8 @@ ATools 是一款面向 macOS 的轻量桌面效率工具箱：连续按两次 `C
 ## 技术栈与开源技术
 
 ATools 以 **Go** 编写全部业务逻辑，通过 [MyGo](https://github.com/egoist/mygo) 渲染原生控件与毛玻璃窗口，并借助 [purego](https://github.com/ebitengine/purego) 在不引入 cgo 的前提下调用 macOS 系统能力（`CGEventTap` 双击监听、代理读取、Finder 定位等）。
+
+图片调整尺寸使用纯 Go [imaging](https://pkg.go.dev/github.com/disintegration/imaging) 的 Lanczos 重采样，无需安装外部工具。锁定比例时以最后修改的宽或高为准，每张图片分别保持原比例；输入框显示首张尺寸，列表按像素面积估算文件大小。PNG 保留透明度，JPEG 缩放时校正方向并以质量 95 编码，缩放后不保留原始元数据。GIF 和动态 PNG 仅导出首帧 PNG，不覆盖动图。另存副本自动避开同名文件。
 
 图片压缩内置 [pngquant](https://pngquant.org/) 3.0.3 与 [Mozilla mozjpeg](https://github.com/mozilla/mozjpeg) 4.1.5（macOS arm64），翻译基于 Google 翻译接口；各组件版本与许可证详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
