@@ -38,7 +38,7 @@ func TestResizeView(t *testing.T) {
 	}
 	var copied []byte
 	tool := New(compress.Options{CopyImage: func(data []byte) error { copied = data; return nil }, PickFiles: func(done func([]string, error)) { done([]string{path}, nil) }, PickDirectory: func(done func(string, error)) { done(dir, nil) }})
-	tt := ui.NewTester(func() { tool.RenderView(feature.ViewHost{}) }, 680, 300)
+	tt := ui.NewTester(func() { tool.RenderView(feature.ViewHost{}) }, 680, 460)
 	defer tt.Close()
 	click := func(label string) {
 		t.Helper()
@@ -52,32 +52,59 @@ func TestResizeView(t *testing.T) {
 		deadline := time.Now().Add(3 * time.Second)
 		for !tt.HasText(label) {
 			if time.Now().After(deadline) {
-				t.Fatal(label, tt.Texts())
+				t.Fatalf("missing %q, got %v", label, tt.Texts())
 			}
 			time.Sleep(time.Millisecond)
 			tt.Frame()
 		}
 	}
-	click("选择图片")
-	wait("20×10 → 20×10")
-	edit := func(label, value string) {
+	edit := func(a11y, value string) {
 		t.Helper()
-		if err := tt.Focus(label + "输入"); err != nil {
-			t.Fatal(err)
+		if err := tt.Focus(a11y); err != nil {
+			t.Fatalf("focus %s: %v", a11y, err)
 		}
 		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Type(value)
 		tt.Frame()
 	}
-	edit("高", "8")
-	wait("20×10 → 16×8")
-	click("锁定比例")
-	edit("宽", "13")
-	wait("20×10 → 13×8")
-	edit("缩放", "75")
-	wait("20×10 → 15×8")
-	click("50%")
-	wait("20×10 → 10×5")
+
+	click("选择图片")
+	wait("test.png")
+	if !tt.HasText("20×10") || tt.HasText("10×5") { // default fixed pixel size
+		t.Fatalf("badges missing: %v", tt.Texts())
+	}
+
+	// Fixed-pixel mode with ratio lock and no-upscale switch (default mode).
+	edit("宽度输入", "16")
+	wait("16×8")
+	edit("高度输入", "4")
+	wait("8×4")
+	click("保持宽高比")
+	edit("宽度输入", "12")
+	wait("12×4")
+	click("保持宽高比")
+	wait("12×6")
+	click("小图不放大")
+	edit("宽度输入", "100")
+	tt.Frame()
+	click("小图不放大")
+	edit("宽度输入", "10")
+	wait("10×5")
+
+	// Percent mode: preset radios and custom percentage share one signal.
+	click("按百分比")
+	wait("10×5")
+	click("缩放至 75%")
+	wait("15×8")
+	edit("百分比输入", "60")
+	wait("12×6")
+	click("按像素")
+	wait("10×5")
+	click("按百分比")
+	wait("12×6")
+
+	click("缩放至 50%")
+	wait("10×5")
 	click("复制 test.png")
 	wait("已复制")
 	cfg, err := png.DecodeConfig(bytes.NewReader(copied))
@@ -105,7 +132,7 @@ func TestResizeView(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()
 	wait("剪贴板图片.png")
-	tt.DropFiles(ui.Point{X: 300, Y: 162}, path)
+	tt.DropFiles(ui.Point{X: 150, Y: 150}, path)
 	tt.Frame()
 	wait("2 张图片")
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
@@ -133,7 +160,8 @@ func TestResizeViewConcurrentBatchLoadAndClose(t *testing.T) {
 			{Name: "b.png", SourcePath: p2},
 		},
 	}
-	tt := ui.NewTester(func() { tool.RenderView(feature.ViewHost{InitialInput: &initial}) }, 680, 300)
+	tt := ui.NewTester(func() { tool.RenderView(feature.ViewHost{InitialInput: &initial}) }, 680, 460)
+	defer tt.Close()
 	deadline := time.Now().Add(3 * time.Second)
 	for !tt.HasText("2 张图片") {
 		if time.Now().After(deadline) {
@@ -142,11 +170,10 @@ func TestResizeViewConcurrentBatchLoadAndClose(t *testing.T) {
 		time.Sleep(time.Millisecond)
 		tt.Frame()
 	}
-	if !tt.HasText("1 张无法读取或尺寸过大") || !tt.HasText("a.png") || !tt.HasText("b.png") {
+	if !tt.HasText("1 张无法读取") || !tt.HasText("a.png") || !tt.HasText("b.png") {
 		t.Fatalf("unexpected texts: %v", tt.Texts())
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("%v %v", tt.Untracked(), tt.StaticEffects())
 	}
-	tt.Close()
 }

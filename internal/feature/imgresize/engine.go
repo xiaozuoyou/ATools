@@ -13,10 +13,23 @@ import (
 	"strings"
 
 	"github.com/disintegration/imaging"
+	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
 	compress "atools/internal/feature/imgcompress"
 )
+
+// resizeTarget applies optional no-upscale protection on top of sizing.target.
+func resizeTarget(spec sizing, src image.Point, noUpscale bool) image.Point {
+	dst := spec.target(src)
+	if dst == (image.Point{}) || !noUpscale {
+		return dst
+	}
+	if dst.X > src.X || dst.Y > src.Y {
+		return src
+	}
+	return dst
+}
 
 type sizing struct{ width, height, percent int }
 
@@ -48,6 +61,18 @@ type picture struct {
 	size       image.Point
 	format     string
 	firstFrame bool
+	thumb      *ui.Bitmap
+}
+
+// thumbPixelSide is twice the DIP thumbnail frame size so 2x Retina screens stay sharp.
+const thumbPixelSide = 112
+
+func decodeThumb(data []byte) (*ui.Bitmap, error) {
+	img, err := imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
+	if err != nil {
+		return nil, err
+	}
+	return ui.NewBitmap(imaging.Fit(img, thumbPixelSide, thumbPixelSide, imaging.Lanczos)), nil
 }
 
 func inspect(att feature.ImageAttachment) (picture, error) {
@@ -66,7 +91,11 @@ func inspect(att feature.ImageAttachment) (picture, error) {
 	if att.Name == "" {
 		att.Name = "剪贴板图片.png"
 	}
-	return picture{att, size, format, format == "gif" || format == "png" && bytes.Contains(att.Data, []byte("acTL"))}, nil
+	thumb, err := decodeThumb(att.Data)
+	if err != nil {
+		return picture{}, err
+	}
+	return picture{ImageAttachment: att, size: size, format: format, firstFrame: format == "gif" || format == "png" && bytes.Contains(att.Data, []byte("acTL")), thumb: thumb}, nil
 }
 
 func (pic picture) render(dst image.Point, clipboard bool) ([]byte, error) {

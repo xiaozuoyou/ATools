@@ -219,18 +219,22 @@ const (
 
 // Component & icon sizing tokens.
 const (
-	IconSizeHeader   float32 = 20
-	IconSizeRow      float32 = 32
-	IconSizeTile     float32 = 42
-	TileWidth        float32 = 76
-	ThumbWidth       float32 = 56
-	ThumbHeight      float32 = 36
-	BtnHeightCompact float32 = 26
-	BtnHeightRegular float32 = 28
-	BtnHeightAction  float32 = 30
-	BtnMinWidthList  float32 = 60
-	BtnMinWidthTool  float32 = 64
-	BtnMinWidthAct   float32 = 112
+	IconSizeHeader     float32 = 20
+	IconSizeRow        float32 = 32
+	IconSizeTile       float32 = 42
+	TileWidth          float32 = 76
+	ThumbWidth         float32 = 56
+	ThumbHeight        float32 = 36
+	SizeInputWidth     float32 = 80
+	ResizeSidebarWidth float32 = 192
+	ResizeCardWidth    float32 = 148
+	ResizeThumbSize    float32 = 124
+	BtnHeightCompact   float32 = 26
+	BtnHeightRegular   float32 = 28
+	BtnHeightAction    float32 = 30
+	BtnMinWidthList    float32 = 60
+	BtnMinWidthTool    float32 = 64
+	BtnMinWidthAct     float32 = 112
 )
 
 // Home tile name tokens: names wrap to at most two lines, and the name area always

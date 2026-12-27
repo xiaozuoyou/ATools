@@ -32,6 +32,24 @@ func TestTarget(t *testing.T) {
 	}
 }
 
+func TestResizeTargetNoUpscale(t *testing.T) {
+	for _, tc := range []struct {
+		spec      sizing
+		src       image.Point
+		noUpscale bool
+		want      image.Point
+	}{
+		{sizing{width: 1920}, image.Pt(800, 600), true, image.Pt(800, 600)},
+		{sizing{width: 1920}, image.Pt(800, 600), false, image.Pt(1920, 1440)},
+		{sizing{width: 1920}, image.Pt(3840, 2160), true, image.Pt(1920, 1080)},
+		{sizing{percent: 50}, image.Pt(800, 600), true, image.Pt(400, 300)},
+	} {
+		if got := resizeTarget(tc.spec, tc.src, tc.noUpscale); got != tc.want {
+			t.Errorf("%+v src=%v noUpscale=%v: got %v want %v", tc.spec, tc.src, tc.noUpscale, got, tc.want)
+		}
+	}
+}
+
 func sample(t *testing.T, jpg bool) feature.ImageAttachment {
 	t.Helper()
 	src := image.NewNRGBA(image.Rect(0, 0, 20, 10))
@@ -57,6 +75,13 @@ func TestResize(t *testing.T) {
 		item, err := inspect(att)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if item.thumb == nil {
+			t.Fatal("missing thumbnail")
+		}
+		tw, th := item.thumb.Size()
+		if tw <= 0 || th <= 0 || tw > thumbPixelSide || th > thumbPixelSide || tw != 2*th {
+			t.Fatalf("unexpected thumbnail size %dx%d", tw, th)
 		}
 		raw, err := item.render(item.size, false)
 		if err != nil || !bytes.Equal(raw, att.Data) {
