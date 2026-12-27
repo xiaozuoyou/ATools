@@ -340,6 +340,56 @@ func TestHomeGridCompactLayoutAndIconSizing(t *testing.T) {
 	}
 }
 
+func TestSearchDrag(t *testing.T) {
+	var moves [][2]int
+	panel := NewPanel(Options{OnMoveWindowBy: func(dx, dy int) { moves = append(moves, [2]int{dx, dy}) }})
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	box, ok := tt.Find("万能搜索框")
+	if !ok {
+		t.Fatal("missing search input")
+	}
+	center := ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}
+	tt.ClickAt(center)
+	tt.PressButton(center, 0, 1)
+	tt.MoveTo(ui.Point{X: center.X + 2, Y: center.Y + 1})
+	if !tt.Focused("万能搜索框") || len(moves) != 0 || tt.WindowDrags() != 0 {
+		t.Fatal("click or jitter stole input focus or moved window")
+	}
+	end := ui.Point{X: center.X + 20, Y: center.Y + 1}
+	tt.MoveTo(end)
+	tt.ReleaseButton(end, 0)
+	tt.MoveTo(center)
+	if len(moves) != 1 || moves[0] != ([2]int{20, 1}) {
+		t.Fatalf("empty search drag: %v", moves)
+	}
+	tt.Compose("ni", 2)
+	tt.Type("你")
+	tt.SetClipboard("好")
+	tt.Command("paste")
+	if got := panel.query.Peek(); got != "你好" {
+		t.Fatalf("IME and paste: %q", got)
+	}
+	start := ui.Point{X: box.X + 1, Y: center.Y}
+	tt.Drag(start, center)
+	tt.Type("abc")
+	if got := panel.query.Peek(); got != "abc" || len(moves) != 1 {
+		t.Fatalf("drag selection: query=%q moves=%v", got, moves)
+	}
+	tt.Drag(start, ui.Point{X: start.X + 12, Y: start.Y + 28})
+	tt.Type("!")
+	if got := panel.query.Peek(); got != "!abc" || len(moves) != 2 || moves[1] != ([2]int{12, 28}) {
+		t.Fatalf("vertical drag: query=%q moves=%v", got, moves)
+	}
+	tt.ClickAt(center)
+	tt.Type("?")
+	if got := panel.query.Peek(); got != "!abc?" || len(moves) != 2 {
+		t.Fatalf("click to position caret: query=%q moves=%v", got, moves)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
 func TestWindowDragRegionsAndInteractiveExclusions(t *testing.T) {
 	dir := t.TempDir()
 	store, err := history.Open(dir, 200)
@@ -350,10 +400,12 @@ func TestWindowDragRegionsAndInteractiveExclusions(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var moves int
 	reg := feature.NewRegistry()
 	reg.Register(clipboardfeature.New(store, nil))
 
 	panel := NewPanel(Options{
+		OnMoveWindowBy: func(dx, dy int) { moves++ },
 		Registry:       reg,
 		InitialEnabled: []string{"clipboard"},
 	})
@@ -426,6 +478,18 @@ func TestWindowDragRegionsAndInteractiveExclusions(t *testing.T) {
 	}
 	if tt.DragRegionAt(ui.Point{X: rowBox.X + rowBox.W/2, Y: rowBox.Y + rowBox.H/2}) {
 		t.Fatal("clipboard list row must not be a drag region")
+	}
+	inputBox, ok = tt.Find("万能搜索框")
+	if !ok || moves != 0 {
+		t.Fatalf("tool input present=%v, unexpected moves=%d", ok, moves)
+	}
+	inputCenter = ui.Point{X: inputBox.X + inputBox.W/2, Y: inputBox.Y + inputBox.H/2}
+	tt.Drag(inputCenter, ui.Point{X: inputCenter.X + 16, Y: inputCenter.Y})
+	if moves != 1 || !tt.Focused("万能搜索框") {
+		t.Fatalf("tool search drag: moves=%d", moves)
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: %v %v", tt.Untracked(), tt.StaticEffects())
 	}
 }
 

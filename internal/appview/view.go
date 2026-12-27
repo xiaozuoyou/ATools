@@ -9,6 +9,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -55,6 +56,7 @@ type Options struct {
 	OnReadClipboard    func() *ClipboardSnapshot
 	OnRecordRecent     func(featureID string) []string
 	OnSetPluginEnabled func(featureID string, enabled bool) []string
+	OnMoveWindowBy     func(dx, dy int)
 	OnHide             func()
 	OnQuit             func()
 }
@@ -97,6 +99,7 @@ type Panel struct {
 	onReadClipboard    func() *ClipboardSnapshot
 	onRecordRecent     func(featureID string) []string
 	onSetPluginEnabled func(featureID string, enabled bool) []string
+	onMoveWindowBy     func(dx, dy int)
 	onHide             func()
 	onQuit             func()
 }
@@ -145,9 +148,53 @@ func NewPanel(opts Options) *Panel {
 		onReadClipboard:    opts.OnReadClipboard,
 		onRecordRecent:     opts.OnRecordRecent,
 		onSetPluginEnabled: opts.OnSetPluginEnabled,
+		onMoveWindowBy:     opts.OnMoveWindowBy,
 		onHide:             opts.OnHide,
 		onQuit:             opts.OnQuit,
 	}
+}
+
+func (p *Panel) bindSearchDrag(input *ui.TextInputElement) {
+	if p.onMoveWindowBy == nil {
+		return
+	}
+	const threshold = 5
+	var origin ui.Point
+	var pending, dragging bool
+	var caret int
+	input.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			origin = ev.Window
+			caret = -1
+			pending = ev.Pointer == ui.PointerMouse && ev.Button == 0 && ev.Clicks == 1 && ev.Mods == 0 && !input.Composing()
+			dragging = false
+		case ui.PointerMove:
+			if !pending && !dragging {
+				return
+			}
+			dx, dy := ev.Window.X-origin.X, ev.Window.Y-origin.Y
+			if pending {
+				if caret < 0 {
+					caret, _ = input.TextSelection()
+				}
+				if dx*dx+dy*dy < threshold*threshold {
+					return
+				}
+				pending = false
+				if p.query.Peek() != "" && dx*dx >= dy*dy {
+					return
+				}
+				dragging = true
+			}
+			p.onMoveWindowBy(int(math.Round(float64(dx))), int(math.Round(float64(dy))))
+		case ui.PointerRelease, ui.PointerCancel:
+			if dragging {
+				input.SetTextSelection(caret, caret)
+			}
+			pending, dragging = false, false
+		}
+	})
 }
 
 // Refresh notifies the panel that underlying feature data (e.g. clipboard history) changed.
@@ -840,7 +887,9 @@ func (p *Panel) View() {
 							})
 						})
 
-						p.input = ui.TextInput(p.query).
+						input := ui.TextInput(p.query)
+						p.bindSearchDrag(input)
+						p.input = input.
 							Placeholder(func() string {
 								if id := p.activeFeature.Get(); id != "" {
 									if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {

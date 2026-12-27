@@ -258,8 +258,14 @@ func (a *atoolsApp) ready() {
 		OnReadClipboard:    func() *appview.ClipboardSnapshot { return wake.Read(a.readClipboard) },
 		OnRecordRecent:     a.recordRecentFeature,
 		OnSetPluginEnabled: a.setPluginEnabled,
-		OnHide:             a.hide,
-		OnQuit:             mygo.App.Quit,
+		OnMoveWindowBy: func(dx, dy int) {
+			if w := a.win; w != nil {
+				left, top := w.Position()
+				w.SetPosition(left+dx, top+dy)
+			}
+		},
+		OnHide: a.hide,
+		OnQuit: mygo.App.Quit,
 	})
 
 	if a.launcher != nil && slices.Contains(cfg.EnabledList(), launcherfeature.FeatureID) {
