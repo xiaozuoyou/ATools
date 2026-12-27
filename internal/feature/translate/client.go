@@ -14,20 +14,10 @@ import (
 )
 
 const (
-	ProviderGoogle = "google"
-	ProviderYoudao = "youdao"
-
 	defaultEndpoint = "https://clients5.google.com/translate_a/t"
 	defaultTimeout  = 8 * time.Second
 	maxResponseBody = 2 << 20 // 2 MiB safety cap
 )
-
-// Provider abstracts a pluggable translation backend (Google, Youdao, etc.).
-type Provider interface {
-	ID() string
-	Name() string
-	Translate(ctx context.Context, text string, mode DirectionMode) (Response, error)
-}
 
 // DirectionMode selects source/target language behavior.
 type DirectionMode int
@@ -38,14 +28,12 @@ const (
 	ModeZhToEn
 )
 
-// Response holds a parsed translation result from a translation provider.
+// Response holds a parsed translation result from Google.
 type Response struct {
 	Translated   string
 	DetectedLang string
 	SourceLang   string
 	TargetLang   string
-	ProviderID   string
-	ProviderName string
 }
 
 // Client calls the public Google Translate endpoint using Go's net/http and system proxy defaults.
@@ -53,8 +41,6 @@ type Client struct {
 	endpoint   string
 	httpClient *http.Client
 }
-
-var _ Provider = (*Client)(nil)
 
 func newDefaultHTTPClient() *http.Client {
 	return newHTTPClientWithProxy(nil)
@@ -86,12 +72,6 @@ func NewClient(endpoint string, httpClient *http.Client) *Client {
 		httpClient: httpClient,
 	}
 }
-
-// ID returns the stable identifier for Google Translate.
-func (c *Client) ID() string { return ProviderGoogle }
-
-// Name returns the display name for Google Translate.
-func (c *Client) Name() string { return "Google" }
 
 // ResolveLanguages decides (sourceLang, targetLang) for mode and input text.
 func ResolveLanguages(mode DirectionMode, text string) (srcLang, tgtLang string) {
@@ -194,8 +174,6 @@ func (c *Client) Translate(ctx context.Context, text string, mode DirectionMode)
 		DetectedLang: detected,
 		SourceLang:   sl,
 		TargetLang:   tl,
-		ProviderID:   c.ID(),
-		ProviderName: c.Name(),
 	}, nil
 }
 

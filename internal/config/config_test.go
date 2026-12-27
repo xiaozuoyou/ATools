@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,9 +27,6 @@ func TestLoadCreatesDefaultConfigWithDefaultPlugins(t *testing.T) {
 	if got := cfg.EnabledList(); !slices.Equal(got, DefaultEnabledPlugins) {
 		t.Fatalf("EnabledList = %v, want %v", got, DefaultEnabledPlugins)
 	}
-	if cfg.TranslateProvider != DefaultTranslateProvider {
-		t.Fatalf("TranslateProvider = %q, want %q", cfg.TranslateProvider, DefaultTranslateProvider)
-	}
 	if _, err := os.Stat(Path(dir)); err != nil {
 		t.Fatalf("expected config.json to be created: %v", err)
 	}
@@ -38,7 +36,7 @@ func TestLoadPreservesCustomValuesAndEmptyEnabledPlugins(t *testing.T) {
 	dir := t.TempDir()
 
 	// Legacy config without enabled_plugins falls back to defaults.
-	raw := `{"shortcut":"Alt+Space","double_ctrl_ms":260,"max_items":0}`
+	raw := `{"shortcut":"Alt+Space","double_ctrl_ms":260,"max_items":0,"translate_provider":"legacy"}`
 	if err := os.WriteFile(filepath.Join(dir, fileName), []byte(raw), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -46,21 +44,19 @@ func TestLoadPreservesCustomValuesAndEmptyEnabledPlugins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load legacy failed: %v", err)
 	}
-	if cfg.DoubleCtrlMs != 260 || cfg.MaxItems != DefaultMaxItems || !slices.Equal(cfg.EnabledList(), DefaultEnabledPlugins) || cfg.TranslateProvider != DefaultTranslateProvider {
+	if cfg.DoubleCtrlMs != 260 || cfg.MaxItems != DefaultMaxItems || !slices.Equal(cfg.EnabledList(), DefaultEnabledPlugins) {
 		t.Fatalf("unexpected legacy normalized cfg: %+v", cfg)
 	}
 
-	// Saving custom translate provider persists across reload.
-	cfg.TranslateProvider = "Youdao"
 	if err := Save(dir, cfg); err != nil {
-		t.Fatalf("Save translate provider: %v", err)
+		t.Fatal(err)
 	}
-	reloadedProvider, err := Load(dir)
+	saved, err := os.ReadFile(Path(dir))
 	if err != nil {
-		t.Fatalf("reload translate provider: %v", err)
+		t.Fatal(err)
 	}
-	if reloadedProvider.TranslateProvider != "youdao" {
-		t.Fatalf("TranslateProvider = %q, want youdao", reloadedProvider.TranslateProvider)
+	if bytes.Contains(saved, []byte("translate_provider")) {
+		t.Fatal("obsolete translation setting persisted")
 	}
 
 	// Explicitly saving an empty list must persist as empty across restart.

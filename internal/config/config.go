@@ -20,12 +20,11 @@ const (
 	TriggerDoubleCmd    = "double_cmd"
 	TriggerShortcut     = "shortcut"
 
-	DefaultTriggerMode       = TriggerDoubleCtrl
-	DefaultDoubleCtrlMs      = 300
-	MinDoubleCtrlMs          = 120
-	MaxDoubleCtrlMs          = 1000
-	DefaultMaxItems          = 200
-	DefaultTranslateProvider = "google"
+	DefaultTriggerMode  = TriggerDoubleCtrl
+	DefaultDoubleCtrlMs = 300
+	MinDoubleCtrlMs     = 120
+	MaxDoubleCtrlMs     = 1000
+	DefaultMaxItems     = 200
 
 	ProxyModeSystem  = "system"
 	ProxyModeManual  = "manual"
@@ -40,26 +39,24 @@ var DefaultEnabledPlugins = []string{"clipboard"}
 
 // Config holds persisted user settings for ATools.
 type Config struct {
-	TriggerMode       string    `json:"trigger_mode"`
-	TriggerShortcut   string    `json:"trigger_shortcut,omitempty"`
-	DoubleCtrlMs      int       `json:"double_ctrl_ms"`
-	MaxItems          int       `json:"max_items"`
-	EnabledPlugins    *[]string `json:"enabled_plugins,omitempty"`
-	TranslateProvider string    `json:"translate_provider,omitempty"`
-	ProxyMode         string    `json:"proxy_mode,omitempty"`
-	ProxyAddr         string    `json:"proxy_addr,omitempty"`
+	TriggerMode     string    `json:"trigger_mode"`
+	TriggerShortcut string    `json:"trigger_shortcut,omitempty"`
+	DoubleCtrlMs    int       `json:"double_ctrl_ms"`
+	MaxItems        int       `json:"max_items"`
+	EnabledPlugins  *[]string `json:"enabled_plugins,omitempty"`
+	ProxyMode       string    `json:"proxy_mode,omitempty"`
+	ProxyAddr       string    `json:"proxy_addr,omitempty"`
 }
 
 // Default returns the default ATools configuration.
 func Default() Config {
 	enabled := slices.Clone(DefaultEnabledPlugins)
 	return Config{
-		TriggerMode:       DefaultTriggerMode,
-		DoubleCtrlMs:      DefaultDoubleCtrlMs,
-		MaxItems:          DefaultMaxItems,
-		EnabledPlugins:    &enabled,
-		TranslateProvider: DefaultTranslateProvider,
-		ProxyMode:         DefaultProxyMode,
+		TriggerMode:    DefaultTriggerMode,
+		DoubleCtrlMs:   DefaultDoubleCtrlMs,
+		MaxItems:       DefaultMaxItems,
+		EnabledPlugins: &enabled,
+		ProxyMode:      DefaultProxyMode,
 	}
 }
 
@@ -228,11 +225,6 @@ func normalize(cfg Config) Config {
 		cleaned := dedupeIDs(*cfg.EnabledPlugins)
 		cfg.EnabledPlugins = &cleaned
 	}
-	cfg.TranslateProvider = strings.ToLower(strings.TrimSpace(cfg.TranslateProvider))
-	if cfg.TranslateProvider == "" {
-		cfg.TranslateProvider = DefaultTranslateProvider
-	}
-
 	cfg.ProxyMode = strings.ToLower(strings.TrimSpace(cfg.ProxyMode))
 	cfg.ProxyAddr = strings.TrimSpace(cfg.ProxyAddr)
 	switch cfg.ProxyMode {

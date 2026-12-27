@@ -196,10 +196,8 @@ func (a *atoolsApp) ready() {
 		PickDirectory: a.pickSaveDirectory,
 	}))
 	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{
-		CopyText:          a.copyToolText,
-		DefaultProviderID: cfg.TranslateProvider,
-		OnSelectProvider:  a.setTranslateProvider,
-		GetProxySettings:  a.getProxySettings,
+		CopyText:         a.copyToolText,
+		GetProxySettings: a.getProxySettings,
 	}))
 	a.registry.Register(settingsfeature.New(settingsfeature.Options{
 		GetState:             a.settingsState,
@@ -769,19 +767,6 @@ func (a *atoolsApp) setPluginEnabled(featureID string, enabled bool) []string {
 		log.Printf("save enabled plugins: %v", err)
 	}
 	return enabledOut
-}
-
-func (a *atoolsApp) setTranslateProvider(providerID string) {
-	a.cfgMu.Lock()
-	a.cfg.TranslateProvider = providerID
-	cfgSnap := a.cfg
-	a.cfgMu.Unlock()
-	if err := config.Save(a.dataDir, cfgSnap); err != nil {
-		log.Printf("save translate provider: %v", err)
-	}
-	if a.panel != nil {
-		a.panel.Refresh()
-	}
 }
 
 func (a *atoolsApp) show() {

@@ -39,7 +39,7 @@ ATools/
     │   ├── urlencode/            # URL 编解码插件（列表交互 + 上下文识别）
     │   ├── random/               # 随机数/密码/UUID 生成插件（自定义视图）
     │   ├── imgcompress/          # 视觉无损图片压缩插件（内置 darwin-arm64 pngquant + mozjpeg）
-    │   ├── translate/            # 多源翻译插件（Google / 有道 + 用户/环境/macOS 系统代理）
+    │   ├── translate/            # 翻译插件（Google + 用户/环境/macOS 系统代理）
     │   └── settings/             # 内置系统设置页（BuiltInSystem，固定展示在首页末尾）
     ├── history/                  # 剪贴板历史持久化（纯文本 + PNG 文件）
     ├── hotkey/                   # 无 cgo 双击修饰键监听（macOS CGEventTap，支持 Ctrl/Option/Shift/Cmd 热切换）
@@ -173,7 +173,6 @@ git push origin main "${VER}"
   "double_ctrl_ms": 300,
   "max_items": 200,
   "enabled_plugins": ["clipboard"],
-  "translate_provider": "google",
   "proxy_mode": "system",
   "proxy_addr": ""
 }

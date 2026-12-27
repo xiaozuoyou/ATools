@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"atools/internal/config"
 	"atools/internal/feature"
 	translatefeature "atools/internal/feature/translate"
 )
@@ -42,12 +41,6 @@ func waitText(t *testing.T, tt *ui.Tester, text string) {
 }
 
 func TestTranslateContextInjectionAndEnablement(t *testing.T) {
-	dir := t.TempDir()
-	cfg, err := config.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	googleClient := newRecorderClient(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Query().Get("tl") == "en" {
@@ -57,43 +50,14 @@ func TestTranslateContextInjectionAndEnablement(t *testing.T) {
 		_, _ = w.Write([]byte(`[[["人工智能","artificial intelligence"]],null,"en"]`))
 	}))
 
-	youdaoClient := newRecorderClient(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"type":"EN2ZH_CN","errorCode":0,"translateResult":[[{"src":"artificial intelligence","tgt":"人工智能（有道）"}]]}`))
-	}))
-
 	var copied []string
-	buildPanel := func(loadedCfg config.Config, initialEnabled []string) *Panel {
-		reg := feature.NewRegistry()
-		reg.SetMarketVersion("v26.1227.1")
-		var panel *Panel
-		reg.Register(translatefeature.NewWithOptions(translatefeature.Options{
-			CopyText: func(s string) error {
-				copied = append(copied, s)
-				return nil
-			},
-			Providers: []translatefeature.Provider{
-				translatefeature.NewClient("https://google.test/single", googleClient),
-				translatefeature.NewYoudaoProvider("https://youdao.test/translate", youdaoClient),
-			},
-			DefaultProviderID: loadedCfg.TranslateProvider,
-			OnSelectProvider: func(id string) {
-				cfg.TranslateProvider = id
-				_ = config.Save(dir, cfg)
-				if panel != nil {
-					panel.Refresh()
-				}
-			},
-		}))
-		panel = NewPanel(Options{
-			Registry:       reg,
-			InitialEnabled: initialEnabled,
-		})
-		return panel
-	}
-
-	// Disabled translate plugin must NOT suggest translations on home screen.
-	panel := buildPanel(cfg, []string{})
+	reg := feature.NewRegistry()
+	reg.SetMarketVersion("v26.1227.1")
+	reg.Register(translatefeature.NewWithEndpoint(func(s string) error {
+		copied = append(copied, s)
+		return nil
+	}, "https://google.test/single", googleClient))
+	panel := NewPanel(Options{Registry: reg, InitialEnabled: []string{}})
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 	if err := tt.Focus("万能搜索框"); err != nil {
 		t.Fatal(err)
@@ -140,44 +104,15 @@ func TestTranslateContextInjectionAndEnablement(t *testing.T) {
 		t.Fatalf("copied = %v, want [人工智能]", copied)
 	}
 
-	// Switch provider to 有道 inside panel -> re-translates via Youdao and persists to config.json.
-	if err := tt.Click("有道"); err != nil {
-		t.Fatalf("click 有道 provider: %v", err)
+	if !tt.HasText("译文 · Google") {
+		t.Fatalf("missing Google result title: %q", tt.Texts())
 	}
-	waitText(t, tt, "人工智能（有道）")
-
-	// Simulate app restart by reloading config.json and creating a fresh Panel.
-	reloadedCfg, err := config.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if reloadedCfg.TranslateProvider != translatefeature.ProviderYoudao {
-		t.Fatalf("reloaded TranslateProvider = %q, want youdao", reloadedCfg.TranslateProvider)
-	}
-
-	panel2 := buildPanel(reloadedCfg, []string{"translate"})
-	tt2 := ui.NewTester(panel2.View, PanelWidth, PanelHeight)
-	if err := tt2.Focus("万能搜索框"); err != nil {
-		t.Fatal(err)
-	}
-	tt2.Type("artificial intelligence")
-	tt2.Frame()
-	if !tt2.HasText("有道翻译") {
-		t.Fatalf("home suggestion after restart should use persisted 有道翻译: %q", tt2.Texts())
-	}
-	tt2.Key(0, ui.KeyEnter)
-	waitText(t, tt2, "人工智能（有道）")
 
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("tt untracked reads: %v", u)
 	}
-	if u := tt2.Untracked(); len(u) > 0 {
-		t.Errorf("tt2 untracked reads: %v", u)
-	}
 	if st := tt.StaticEffects(); len(st) > 0 {
 		t.Errorf("tt static effects: %v", st)
 	}
-	if st := tt2.StaticEffects(); len(st) > 0 {
-		t.Errorf("tt2 static effects: %v", st)
-	}
+
 }

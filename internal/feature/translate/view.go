@@ -30,11 +30,6 @@ var (
 		s.Gap(theme.SpaceMD),
 		s.Width(s.Fill),
 	)
-	trControlsGroupStyle = s.Of(
-		s.Direction(s.Horizontal),
-		s.Align(s.Center),
-		s.Gap(theme.SpaceMD),
-	)
 	trTopActionsStyle = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
@@ -110,20 +105,9 @@ var (
 	)
 )
 
-// RenderView renders the interactive multi-provider translation panel following DESIGN.md tokens.
+// RenderView renders the interactive Google translation panel following DESIGN.md tokens.
 func (f *Feature) RenderView(host feature.ViewHost) {
 	c := ui.Current()
-
-	providers := f.Providers()
-	providerNames := make([]string, len(providers))
-	initialProvIdx := 0
-	activeID := f.ActiveProviderID()
-	for i, p := range providers {
-		providerNames[i] = p.Name()
-		if p.ID() == activeID {
-			initialProvIdx = i
-		}
-	}
 
 	initialText := ""
 	if host.InitialInput != nil && host.InitialInput.Kind == feature.InputText {
@@ -131,7 +115,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	modeIdx := ui.NewSignal(int(ModeAuto))
-	providerIdx := ui.NewSignal(initialProvIdx)
 	sourceText := ui.NewSignal(initialText)
 	translatedText := ui.NewSignal("")
 	detectedLang := ui.NewSignal("")
@@ -169,16 +152,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 	})
 
-	selectedProvider := func(idx int) Provider {
-		if len(providers) == 0 {
-			return nil
-		}
-		if idx < 0 || idx >= len(providers) {
-			idx = 0
-		}
-		return providers[idx]
-	}
-
 	runTranslate := func() {
 		if cleaned {
 			return
@@ -198,12 +171,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 
-		p := selectedProvider(providerIdx.Peek())
-		if p == nil {
-			errMsg.Set("未配置可用翻译源")
-			return
-		}
-
 		stopInFlight()
 		reqID++
 		myID := reqID
@@ -215,7 +182,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		errMsg.Set("")
 
 		go func() {
-			resp, err := p.Translate(ctx, text, mode)
+			resp, err := f.client.Translate(ctx, text, mode)
 			cancel()
 			c.Post(func() {
 				if cleaned || myID != reqID {
@@ -302,23 +269,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 	})
 
-	// Watch translation provider switches: persist default and re-translate immediately.
-	lastProvIdx := initialProvIdx
-	ui.Watch(providerIdx.Get, func(next, _ int) {
-		if next == lastProvIdx {
-			return
-		}
-		lastProvIdx = next
-		if p := selectedProvider(next); p != nil {
-			f.SetProvider(p.ID())
-		}
-		if strings.TrimSpace(sourceText.Peek()) != "" {
-			runTranslate()
-		} else {
-			errMsg.Set("")
-		}
-	})
-
 	// Bridge text typed into the top launcher bar into sourceText.
 	if host.Query != nil {
 		ui.Watch(host.Query.Get, func(q, _ string) {
@@ -339,14 +289,9 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	ui.Column().Style(trPanelStyle).Children(func() {
-		// Top bar: direction switch + provider switch + clear & translate actions
+		// Top bar: direction switch + clear & translate actions
 		ui.Row().Style(trTopBarStyle).Children(func() {
-			ui.Row().Style(trControlsGroupStyle).Children(func() {
-				ui.Segmented(modeIdx, "自动", "英 → 中", "中 → 英").Label("翻译方向")
-				if len(providerNames) > 1 {
-					ui.Segmented(providerIdx, providerNames...).Label("翻译源")
-				}
-			})
+			ui.Segmented(modeIdx, "自动", "英 → 中", "中 → 英").Label("翻译方向")
 			ui.Row().Style(trTopActionsStyle).Children(func() {
 				ui.Button("清空").
 					Label("清空原文").
@@ -393,12 +338,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		ui.Column().Style(theme.CardStyle).Children(func() {
 			ui.Row().Style(trCardHeaderStyle).Children(func() {
 				ui.Row().Style(trTopActionsStyle).Children(func() {
-					ui.Text(func() string {
-						if p := selectedProvider(providerIdx.Get()); p != nil {
-							return "译文 · " + p.Name()
-						}
-						return "译文"
-					}).Label("译文标题").Style(trCardTitleStyle)
+					ui.Text("译文 · Google").Label("译文标题").Style(trCardTitleStyle)
 					ui.Show(loading, func() {
 						ui.Text("正在翻译…").Label("加载状态").Style(trLoadingBadgeStyle)
 					})
