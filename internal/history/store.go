@@ -29,6 +29,7 @@ type Kind string
 const (
 	KindText  Kind = "text"
 	KindImage Kind = "image"
+	KindFiles Kind = "files"
 )
 
 // Item represents one persisted clipboard history entry.
@@ -37,6 +38,7 @@ type Item struct {
 	Kind      Kind      `json:"kind"`
 	Text      string    `json:"text,omitempty"`
 	ImageFile string    `json:"image_file,omitempty"`
+	Files     []string  `json:"files,omitempty"`
 	Width     int       `json:"width,omitempty"`
 	Height    int       `json:"height,omitempty"`
 	Hash      string    `json:"hash"`
@@ -50,6 +52,7 @@ func (i Item) Equal(other Item) bool {
 		i.Kind == other.Kind &&
 		i.Text == other.Text &&
 		i.ImageFile == other.ImageFile &&
+		slices.Equal(i.Files, other.Files) &&
 		i.Width == other.Width &&
 		i.Height == other.Height &&
 		i.Hash == other.Hash &&
@@ -76,6 +79,36 @@ type Store struct {
 func HashBytes(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// CleanFilePaths trims, cleans, and deduplicates file paths while preserving order.
+func CleanFilePaths(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	seen := make(map[string]struct{}, len(paths))
+	for _, raw := range paths {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
+		}
+		p = filepath.Clean(p)
+		if _, ok := seen[p]; ok {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
+// HashFiles computes a stable, order-independent digest for a batch of file paths.
+func HashFiles(paths []string) string {
+	cleaned := CleanFilePaths(paths)
+	if len(cleaned) == 0 {
+		return ""
+	}
+	sorted := slices.Clone(cleaned)
+	slices.Sort(sorted)
+	return HashBytes([]byte(strings.Join(sorted, "\x00")))
 }
 
 // Open loads clipboard history from dir, creating the directory structure if needed.
@@ -127,6 +160,20 @@ func Open(dir string, maxItems int) (*Store, error) {
 			if _, err := os.Stat(s.imagePath(it.ImageFile)); err != nil {
 				dirty = true
 				continue
+			}
+		case KindFiles:
+			cleanedFiles := CleanFilePaths(it.Files)
+			if len(cleanedFiles) == 0 {
+				dirty = true
+				continue
+			}
+			if !slices.Equal(it.Files, cleanedFiles) {
+				it.Files = cleanedFiles
+				dirty = true
+			}
+			if it.Hash == "" {
+				it.Hash = HashFiles(cleanedFiles)
+				dirty = true
 			}
 		default:
 			dirty = true
@@ -261,6 +308,49 @@ func (s *Store) AddImage(pngData []byte) (Item, bool, error) {
 	return entry, true, nil
 }
 
+// AddFiles inserts or promotes a file-list clipboard entry (e.g. copied from Finder).
+// Empty path slices are ignored and return added=false.
+func (s *Store) AddFiles(paths []string) (Item, bool, error) {
+	cleaned := CleanFilePaths(paths)
+	if len(cleaned) == 0 {
+		return Item{}, false, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	now := s.now().UTC()
+	hash := HashFiles(cleaned)
+
+	var entry Item
+	if idx := slices.IndexFunc(s.items, func(it Item) bool {
+		return it.Kind == KindFiles && it.Hash == hash
+	}); idx >= 0 {
+		entry = s.items[idx]
+		entry.Files = cleaned
+		entry.Hash = hash
+		entry.UpdatedAt = now
+		s.items = slices.Delete(s.items, idx, idx+1)
+	} else {
+		entry = Item{
+			ID:        s.nextID(now),
+			Kind:      KindFiles,
+			Files:     cleaned,
+			Hash:      hash,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+	}
+
+	s.items = append([]Item{entry}, s.items...)
+	evicted := s.trimLocked()
+	if err := s.saveLocked(); err != nil {
+		return Item{}, false, err
+	}
+	s.removeUnusedImagesLocked(evicted)
+	return entry, true, nil
+}
+
 // ImagePath returns the absolute path on disk for an image item.
 func (s *Store) ImagePath(item Item) string {
 	if item.ImageFile == "" {
@@ -293,33 +383,56 @@ func (s *Store) Clear() error {
 
 // Filter returns items matching all whitespace-separated keywords in query (case-insensitive).
 func Filter(items []Item, query string) []Item {
+	return FilterByKind(items, "", query)
+}
+
+// FilterByKind filters items by optional Kind (empty means all kinds) and whitespace-separated query tokens.
+func FilterByKind(items []Item, kind Kind, query string) []Item {
 	tokens := strings.Fields(strings.ToLower(strings.TrimSpace(query)))
-	if len(tokens) == 0 {
+	if kind == "" && len(tokens) == 0 {
 		return slices.Clone(items)
 	}
 
 	out := make([]Item, 0, len(items))
 	for _, it := range items {
-		haystack := searchableText(it)
-		matched := true
-		for _, tok := range tokens {
-			if !strings.Contains(haystack, tok) {
-				matched = false
-				break
+		if kind != "" && it.Kind != kind {
+			continue
+		}
+		if len(tokens) > 0 {
+			haystack := searchableText(it)
+			matched := true
+			for _, tok := range tokens {
+				if !strings.Contains(haystack, tok) {
+					matched = false
+					break
+				}
+			}
+			if !matched {
+				continue
 			}
 		}
-		if matched {
-			out = append(out, it)
-		}
+		out = append(out, it)
 	}
 	return out
 }
 
 func searchableText(it Item) string {
-	if it.Kind == KindImage {
+	switch it.Kind {
+	case KindImage:
 		return strings.ToLower(fmt.Sprintf("图片 image png %dx%d %d×%d", it.Width, it.Height, it.Width, it.Height))
+	case KindFiles:
+		var b strings.Builder
+		b.WriteString("文件 file files ")
+		for _, p := range it.Files {
+			b.WriteString(filepath.Base(p))
+			b.WriteByte(' ')
+			b.WriteString(p)
+			b.WriteByte(' ')
+		}
+		return strings.ToLower(b.String())
+	default:
+		return strings.ToLower(it.Text)
 	}
-	return strings.ToLower(it.Text)
 }
 
 func (s *Store) historyPath() string {

@@ -63,13 +63,44 @@ func TestClipboardFeatureRootEmptyAndKeywordAndScoped(t *testing.T) {
 		t.Fatalf("wrote = %+v", wrote)
 	}
 
-	// Scoped search returns all matching clipboard items (text + image).
+	// Scoped search returns all matching clipboard items (text + image) and text rows omit leading icon.
 	allScoped := feat.MatchScoped("")
 	if len(allScoped) != 2 || allScoped[0].Title != "图片 · 32×24" || allScoped[1].Title != "hello golang" {
 		t.Fatalf("all scoped = %+v", allScoped)
 	}
+	if len(allScoped[1].IconSVG) != 0 {
+		t.Fatalf("text row should not have a leading IconSVG, got %d bytes", len(allScoped[1].IconSVG))
+	}
 	imgScoped := feat.MatchScoped("图片")
 	if len(imgScoped) != 1 || imgScoped[0].Title != "图片 · 32×24" {
 		t.Fatalf("image scoped = %+v", imgScoped)
+	}
+
+	// Add files and verify category tabs + clean file row formatting (no redundant icon).
+	if _, _, err := store.AddFiles([]string{"/tmp/demo/report.pdf", "/tmp/demo/cover.png"}); err != nil {
+		t.Fatal(err)
+	}
+	tabs := feat.ScopedTabs()
+	if len(tabs) != 4 || tabs[0].Label != "全部" || tabs[1].Label != "文本" || tabs[2].Label != "图片" || tabs[3].Label != "文件" {
+		t.Fatalf("unexpected tabs: %+v", tabs)
+	}
+	if got := feat.MatchScopedTab(TabAll, ""); len(got) != 3 {
+		t.Fatalf("TabAll len = %d, want 3", len(got))
+	}
+	if got := feat.MatchScopedTab(TabText, ""); len(got) != 1 || got[0].Title != "hello golang" || len(got[0].IconSVG) != 0 {
+		t.Fatalf("TabText = %+v", got)
+	}
+	if got := feat.MatchScopedTab(TabImage, ""); len(got) != 1 || got[0].LoadImage == nil {
+		t.Fatalf("TabImage = %+v", got)
+	}
+	fileRows := feat.MatchScopedTab(TabFiles, "report")
+	if len(fileRows) != 1 || fileRows[0].Title != "report.pdf 等 2 个文件" || len(fileRows[0].IconSVG) != 0 {
+		t.Fatalf("TabFiles = %+v", fileRows)
+	}
+	if err := fileRows[0].Execute(); err != nil {
+		t.Fatalf("execute file row: %v", err)
+	}
+	if len(wrote) != 2 || wrote[1].Kind != history.KindFiles || len(wrote[1].Files) != 2 {
+		t.Fatalf("expected file writeBack, wrote=%+v", wrote)
 	}
 }

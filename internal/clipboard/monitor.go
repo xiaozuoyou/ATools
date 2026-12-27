@@ -26,23 +26,27 @@ var concealedFormats = []string{
 type System interface {
 	Formats() []transfer.Format
 	AvailableFormats() []string
+	ReadFiles() ([]string, error)
 	ReadImage() []byte
 	ReadText() string
 	WriteText(text string)
 	WriteImage(pngData []byte) error
+	WriteFiles(paths ...string) error
 	Flush() error
 }
 
 // MyGoSystem bridges System to mygo.Clipboard.
 type MyGoSystem struct{}
 
-func (MyGoSystem) Formats() []transfer.Format    { return mygo.Clipboard.Formats() }
-func (MyGoSystem) AvailableFormats() []string    { return mygo.Clipboard.AvailableFormats() }
-func (MyGoSystem) ReadImage() []byte             { return mygo.Clipboard.ReadImage() }
-func (MyGoSystem) ReadText() string              { return mygo.Clipboard.ReadText() }
-func (MyGoSystem) WriteText(text string)         { mygo.Clipboard.WriteText(text) }
-func (MyGoSystem) WriteImage(pngData []byte) error { return mygo.Clipboard.WriteImage(pngData) }
-func (MyGoSystem) Flush() error                  { return mygo.Clipboard.Flush() }
+func (MyGoSystem) Formats() []transfer.Format       { return mygo.Clipboard.Formats() }
+func (MyGoSystem) AvailableFormats() []string       { return mygo.Clipboard.AvailableFormats() }
+func (MyGoSystem) ReadFiles() ([]string, error)     { return mygo.Clipboard.ReadFiles() }
+func (MyGoSystem) ReadImage() []byte                { return mygo.Clipboard.ReadImage() }
+func (MyGoSystem) ReadText() string                 { return mygo.Clipboard.ReadText() }
+func (MyGoSystem) WriteText(text string)            { mygo.Clipboard.WriteText(text) }
+func (MyGoSystem) WriteImage(pngData []byte) error  { return mygo.Clipboard.WriteImage(pngData) }
+func (MyGoSystem) WriteFiles(paths ...string) error { return mygo.Clipboard.WriteFiles(paths...) }
+func (MyGoSystem) Flush() error                     { return mygo.Clipboard.Flush() }
 
 // Coordinator synchronizes system clipboard changes with history storage while
 // suppressing loops caused by ATools writing an item back to the clipboard.
@@ -101,6 +105,25 @@ func (c *Coordinator) WriteBack(item history.Item) error {
 		}
 		return nil
 
+	case history.KindFiles:
+		paths := history.CleanFilePaths(item.Files)
+		if len(paths) == 0 {
+			return errors.New("clipboard: empty file list")
+		}
+		hash := item.Hash
+		if hash == "" {
+			hash = history.HashFiles(paths)
+		}
+		c.armSuppression(history.KindFiles, hash)
+		if err := c.sys.WriteFiles(paths...); err != nil {
+			c.clearSuppression()
+			return err
+		}
+		if err := c.sys.Flush(); err != nil && !errors.Is(err, mygo.ErrClipboardPersistence) {
+			return err
+		}
+		return nil
+
 	default:
 		return errors.New("clipboard: unsupported item kind")
 	}
@@ -133,8 +156,27 @@ func (c *Coordinator) HandleChange() (bool, error) {
 	formats := c.sys.Formats()
 	hasFileList := slices.Contains(formats, transfer.FileList)
 
-	// Prefer image content when present unless the clipboard holds a Finder/file list
-	// (whose image representation is typically just a file icon).
+	// Copied files from Finder (including image files) are recorded as file-list entries
+	// so pasting them back preserves the actual file references instead of a file icon.
+	if hasFileList {
+		if paths, err := c.sys.ReadFiles(); err == nil {
+			cleaned := history.CleanFilePaths(paths)
+			if len(cleaned) > 0 {
+				hash := history.HashFiles(cleaned)
+				if c.shouldIgnore(history.KindFiles, hash) {
+					return false, nil
+				}
+				_, added, err := c.store.AddFiles(cleaned)
+				if err != nil || !added {
+					return false, err
+				}
+				c.notifyUpdate()
+				return true, nil
+			}
+		}
+	}
+
+	// Prefer raw image data (screenshots / copied image pixels) when no file list is present.
 	if !hasFileList && slices.Contains(formats, transfer.PNG) {
 		if pngData := c.sys.ReadImage(); len(pngData) > 0 {
 			hash := history.HashBytes(pngData)

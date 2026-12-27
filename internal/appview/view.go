@@ -66,6 +66,7 @@ type Panel struct {
 	triggerHint *ui.Signal[string]
 
 	activeFeature    *ui.Signal[string]
+	activeTab        *ui.Signal[string]
 	enterSeq         *ui.Signal[uint64]
 	query            *ui.Signal[string]
 	attachedImage    *ui.Signal[*feature.InputPayload]
@@ -125,6 +126,7 @@ func NewPanel(opts Options) *Panel {
 		registry:            reg,
 		triggerHint:         ui.NewSignal(hint),
 		activeFeature:       ui.NewSignal(""),
+		activeTab:           ui.NewSignal(""),
 		enterSeq:            ui.NewSignal[uint64](0),
 		query:               ui.NewSignal(""),
 		attachedImage:       ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
@@ -181,6 +183,7 @@ func (p *Panel) SetTriggerHint(hint string) {
 // smart suggestions (image or recognized text), and focuses the search box.
 func (p *Panel) PrepareShow() {
 	p.activeFeature.Set("")
+	p.activeTab.Set("")
 	p.query.Set("")
 	p.attachedImage.Set(nil)
 	p.clipContext.Set(nil)
@@ -447,7 +450,53 @@ var (
 	marketStatusAdded = s.Of(s.FontSize(theme.FontSizeMicro), s.FontWeight(s.Medium), s.TextColor(theme.SuccessText))
 
 	// Search & tool list styles
-	resultsStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
+	scopedTabBarStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Justify(s.SpaceBetween),
+		s.Padding(theme.SpaceMD, theme.Space4XL, theme.SpaceSM, theme.Space4XL),
+		s.Gap(theme.SpaceMD),
+		s.Width(s.Fill),
+	)
+	scopedTabGroupStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(2),
+		s.Padding(2),
+		s.Radius(theme.RadiusMD),
+		s.Background(theme.BgSurfaceSubtle),
+		s.BorderWidth(1),
+		s.BorderColor(theme.BorderSubtle),
+	)
+	scopedTabItemStyle = s.Of(
+		s.Padding(theme.SpaceXS, theme.SpaceLG),
+		s.Radius(theme.RadiusSM),
+		s.FontSize(theme.FontSizeMeta),
+		s.FontWeight(s.Medium),
+		s.TextColor(theme.TextSecondary),
+		s.Background(s.Transparent),
+		s.BorderWidth(1),
+		s.BorderColor(s.Transparent),
+		s.Hover(s.Background(theme.BgHover), s.TextColor(theme.TextPrimary)),
+	)
+	scopedTabItemActiveStyle = s.Of(
+		s.Padding(theme.SpaceXS, theme.SpaceLG),
+		s.Radius(theme.RadiusSM),
+		s.FontSize(theme.FontSizeMeta),
+		s.FontWeight(s.Semibold),
+		s.TextColor(theme.TextPrimary),
+		s.Background(theme.BgSurface),
+		s.BorderWidth(1),
+		s.BorderColor(theme.BorderSubtle),
+	)
+	scopedTabCountStyle = s.Of(
+		s.FontSize(theme.FontSizeMicro),
+		s.FontFeatures("tnum"),
+		s.TextColor(theme.TextMuted),
+		s.NoShrink(true),
+	)
+	resultsColStyle = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
+	resultsStyle    = s.Of(s.Grow(1), s.Height(0), s.Width(s.Fill))
 	listStyle    = s.Of(s.Grow(1), s.Padding(theme.SpaceSM, theme.SpaceXL), s.Background(s.Transparent))
 	emptyStyle   = s.Of(s.Position(s.Absolute), s.Top(theme.SpaceMD), s.Left(theme.SpaceXL), s.Padding(theme.Space3XL), s.FontSize(theme.FontSizeControl), s.TextColor(theme.TextMuted))
 	footerStyle  = s.Of(s.Direction(s.Horizontal), s.Padding(theme.SpaceMD, theme.Space4XL), s.Gap(theme.SpaceXL), s.Align(s.Center), s.Background(theme.BgFooter))
@@ -539,7 +588,7 @@ func (p *Panel) View() {
 			}
 			return nil
 		}
-		return p.registry.SearchInput(active, feature.InputPayload{}, q, p.enabledIDs.Get())
+		return p.registry.SearchScopedTab(active, p.activeTab.Get(), q, p.enabledIDs.Get())
 	}, resultsEqual)
 
 	ui.Watch(p.query.Get, func(next, prev string) {
@@ -629,6 +678,16 @@ func (p *Panel) View() {
 			p.moveMarket(-1)
 		default:
 			p.moveList(-1)
+		}
+	})
+	ui.Shortcut(0, ui.KeyTab, func() {
+		if !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
+			p.cycleScopedTab(1)
+		}
+	})
+	ui.Shortcut(ui.Shift, ui.KeyTab, func() {
+		if !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
+			p.cycleScopedTab(-1)
 		}
 	})
 	ui.Shortcut(0, ui.KeyEnter, func() {
@@ -790,6 +849,14 @@ func (p *Panel) View() {
 						}).
 						Label("万能搜索框").
 						OnKey(func(ev ui.KeyEvent) bool {
+							if ev.Key == ui.KeyTab && !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
+								if ev.Mods&ui.Shift != 0 {
+									p.cycleScopedTab(-1)
+								} else {
+									p.cycleScopedTab(1)
+								}
+								return true
+							}
 							if ev.Key == ui.KeyBackspace && p.query.Peek() == "" {
 								if p.activeFeature.Peek() != "" {
 									p.exitFeature()
@@ -916,33 +983,73 @@ func (p *Panel) View() {
 							})
 						})
 					}, func() {
-						ui.Box().Style(resultsStyle).Children(func() {
-							p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
-								Select(p.chosen).
-								SelectionColor(s.Transparent).
-								SelectionTextColor(theme.TextPrimary).
-								KeepFocus().
-								KeepOffset(true).
-								RowLabel(func(r feature.Result) string { return r.Title }).
-								RowStyle(rowOuter).
-								Style(listStyle)
-							p.list.FocusRing(false)
-							ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
-								ui.Text(func() string {
-									if p.activeFeature.Get() == "" && p.attachedImage.Get() != nil {
-										return "暂无已启用的图片工具，可在插件市场添加「图片压缩」"
+						ui.Column().Style(resultsColStyle).Children(func() {
+							ui.Show(func() bool { return len(p.scopedTabs()) > 0 }, func() {
+								ui.DynamicOn(p.activeFeature.Get, func(_ string) {
+									tabs := p.scopedTabsPeek()
+									if len(tabs) == 0 {
+										return
 									}
-									if p.query.Get() == "" {
-										switch p.activeFeature.Get() {
-										case "clipboard":
-											return "暂无剪贴板记录"
-										case "urlencode":
-											return "输入或粘贴文本开始编解码"
+									ui.Row().Label("分类筛选栏").Style(scopedTabBarStyle).Children(func() {
+										ui.Row().Style(scopedTabGroupStyle).Children(func() {
+											for _, tab := range tabs {
+												tabID := tab.ID
+												ui.Button(tab.Label).
+													Label("分类 " + tab.Label).
+													KeepFocus().
+													FocusRing(false).
+													Style(s.Dynamic(func() s.Attr {
+														if p.activeTab.Get() == tabID {
+															return scopedTabItemActiveStyle
+														}
+														return scopedTabItemStyle
+													})).
+													OnClick(func() { p.selectScopedTab(tabID) })
+											}
+										})
+										ui.Text(func() string {
+											return fmt.Sprintf("%d 条", len(p.results.Get()))
+										}).Label("当前分类条数").Style(scopedTabCountStyle)
+									})
+								})
+							})
+							ui.Box().Style(resultsStyle).Children(func() {
+								p.list = ui.List(p.results, func(r feature.Result) string { return r.ID }, p.renderRow).
+									Select(p.chosen).
+									SelectionColor(s.Transparent).
+									SelectionTextColor(theme.TextPrimary).
+									KeepFocus().
+									KeepOffset(true).
+									RowLabel(func(r feature.Result) string { return r.Title }).
+									RowStyle(rowOuter).
+									Style(listStyle)
+								p.list.FocusRing(false)
+								ui.Show(func() bool { return len(p.results.Get()) == 0 }, func() {
+									ui.Text(func() string {
+										if p.activeFeature.Get() == "" && p.attachedImage.Get() != nil {
+											return "暂无已启用的图片工具，可在插件市场添加「图片压缩」"
 										}
-										return "暂无内容"
-									}
-									return "无匹配结果"
-								}).Style(emptyStyle)
+										if p.query.Get() == "" {
+											switch p.activeFeature.Get() {
+											case "clipboard":
+												switch p.activeTab.Get() {
+												case "text":
+													return "暂无文本记录"
+												case "image":
+													return "暂无图片记录"
+												case "files":
+													return "暂无文件记录"
+												default:
+													return "暂无剪贴板记录"
+												}
+											case "urlencode":
+												return "输入或粘贴文本开始编解码"
+											}
+											return "暂无内容"
+										}
+										return "无匹配结果"
+									}).Style(emptyStyle)
+								})
 							})
 						})
 					})
@@ -970,6 +1077,8 @@ func (p *Panel) View() {
 					return "↑↓ 选择 · ↵ 切换 · Esc 隐藏"
 				case p.isCustomView():
 					return "点 × 返回 · Esc 隐藏"
+				case len(p.scopedTabs()) > 0:
+					return "Tab 切换分类 · ↑↓ 选择 · ↵ 执行 · Esc 隐藏"
 				default:
 					return "↑↓ 选择 · ↵ 执行 · Esc 隐藏"
 				}
@@ -1020,6 +1129,55 @@ func (p *Panel) isCustomView() bool {
 func (p *Panel) isCustomViewPeek() bool {
 	_, ok := p.customFeatureByID(p.activeFeature.Peek())
 	return ok
+}
+
+func (p *Panel) scopedTabsFor(id string) []feature.ScopedTab {
+	if id == "" || id == feature.MarketID {
+		return nil
+	}
+	f, ok := p.registry.Get(id)
+	if !ok {
+		return nil
+	}
+	tf, ok := f.(feature.ScopedTabFeature)
+	if !ok {
+		return nil
+	}
+	return tf.ScopedTabs()
+}
+
+func (p *Panel) scopedTabs() []feature.ScopedTab {
+	return p.scopedTabsFor(p.activeFeature.Get())
+}
+
+func (p *Panel) scopedTabsPeek() []feature.ScopedTab {
+	return p.scopedTabsFor(p.activeFeature.Peek())
+}
+
+func (p *Panel) selectScopedTab(tabID string) {
+	p.activeTab.Set(tabID)
+	if p.list != nil && p.list.Valid() {
+		p.list.ScrollTo(0, s.Start)
+	}
+	if p.input.Valid() {
+		p.input.Focus()
+	}
+}
+
+func (p *Panel) cycleScopedTab(delta int) {
+	tabs := p.scopedTabsPeek()
+	if len(tabs) == 0 {
+		return
+	}
+	idx := slices.IndexFunc(tabs, func(t feature.ScopedTab) bool { return t.ID == p.activeTab.Peek() })
+	if idx < 0 {
+		idx = 0
+	}
+	next := (idx + delta) % len(tabs)
+	if next < 0 {
+		next += len(tabs)
+	}
+	p.selectScopedTab(tabs[next].ID)
 }
 
 func (p *Panel) renderToolTile(meta feature.Metadata) {
@@ -1262,6 +1420,7 @@ func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.Input
 	if featureID == feature.MarketID {
 		p.enteredPayload = nil
 		p.activeFeature.Set(feature.MarketID)
+		p.activeTab.Set("")
 		p.query.Set("")
 		if p.marketList != nil && p.marketList.Valid() {
 			p.marketList.ScrollTo(0, s.Start)
@@ -1285,6 +1444,12 @@ func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.Input
 	}
 	p.enteredPayload = payload
 	_, isCustom := p.customFeatureByID(featureID)
+	tabs := p.scopedTabsFor(featureID)
+	if len(tabs) > 0 {
+		p.activeTab.Set(tabs[0].ID)
+	} else {
+		p.activeTab.Set("")
+	}
 	p.activeFeature.Set(featureID)
 	p.enterSeq.Update(func(v uint64) uint64 { return v + 1 })
 	if !isCustom && payload != nil && payload.Kind == feature.InputText {
@@ -1454,6 +1619,7 @@ func (p *Panel) recordRecent(featureID string) {
 
 func (p *Panel) exitFeature() {
 	p.activeFeature.Set("")
+	p.activeTab.Set("")
 	p.enteredPayload = nil
 	p.attachedImage.Set(nil)
 	p.clipContext.Set(nil)

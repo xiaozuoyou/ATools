@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,26 +17,38 @@ import (
 type fakeSystem struct {
 	formats   []transfer.Format
 	available []string
+	files     []string
 	text      string
 	img       []byte
 	flushed   int
 }
 
-func (f *fakeSystem) Formats() []transfer.Format { return f.formats }
-func (f *fakeSystem) AvailableFormats() []string { return f.available }
-func (f *fakeSystem) ReadImage() []byte          { return f.img }
-func (f *fakeSystem) ReadText() string           { return f.text }
+func (f *fakeSystem) Formats() []transfer.Format    { return f.formats }
+func (f *fakeSystem) AvailableFormats() []string    { return f.available }
+func (f *fakeSystem) ReadFiles() ([]string, error)  { return slices.Clone(f.files), nil }
+func (f *fakeSystem) ReadImage() []byte             { return f.img }
+func (f *fakeSystem) ReadText() string              { return f.text }
 func (f *fakeSystem) WriteText(text string) {
 	f.text = text
 	f.img = nil
+	f.files = nil
 	f.formats = []transfer.Format{transfer.Text}
 	f.available = []string{"public.utf8-plain-text"}
 }
 func (f *fakeSystem) WriteImage(pngData []byte) error {
 	f.img = bytes.Clone(pngData)
 	f.text = ""
+	f.files = nil
 	f.formats = []transfer.Format{transfer.PNG}
 	f.available = []string{"public.png"}
+	return nil
+}
+func (f *fakeSystem) WriteFiles(paths ...string) error {
+	f.files = slices.Clone(paths)
+	f.img = nil
+	f.text = ""
+	f.formats = []transfer.Format{transfer.FileList}
+	f.available = []string{"public.file-url"}
 	return nil
 }
 func (f *fakeSystem) Flush() error {
@@ -153,5 +166,52 @@ func TestHandleChangeSkipsConcealedAndFileListIcons(t *testing.T) {
 	items := store.Items()
 	if len(items) != 1 || items[0].Kind != history.KindText || items[0].Text != "report.pdf" {
 		t.Fatalf("unexpected items: %+v", items)
+	}
+}
+
+func TestHandleChangeAndWriteBackFilesWithSelfWriteSuppression(t *testing.T) {
+	store, err := history.Open(t.TempDir(), 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	sys := &fakeSystem{}
+	updates := 0
+	coord := NewCoordinator(sys, store, func([]history.Item) { updates++ })
+	coord.now = func() time.Time { return now }
+
+	// Finder copies an image file + pdf (macOS also supplies icon PNG and filename text).
+	// It must be classified as KindFiles, not KindImage or KindText.
+	sys.files = []string{"/Users/demo/Desktop/photo.png", "/Users/demo/Desktop/spec.pdf"}
+	sys.img = testPNG(t, color.NRGBA{R: 255, A: 255})
+	sys.text = "photo.png\nspec.pdf"
+	sys.formats = []transfer.Format{transfer.FileList, transfer.PNG, transfer.Text}
+	sys.available = []string{"public.file-url", "public.tiff", "public.utf8-plain-text"}
+
+	if changed, err := coord.HandleChange(); err != nil || !changed {
+		t.Fatalf("file copy HandleChange = (%v, %v), want (true, nil)", changed, err)
+	}
+	items := store.Items()
+	if len(items) != 1 || items[0].Kind != history.KindFiles || len(items[0].Files) != 2 {
+		t.Fatalf("expected 1 file-list item, got %+v", items)
+	}
+	fileItem := items[0]
+
+	// Add a newer text entry so we can verify WriteBack does not reorder history.
+	if _, _, err := store.AddText("newer"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := coord.WriteBack(fileItem); err != nil {
+		t.Fatalf("WriteBack files: %v", err)
+	}
+	if !slices.Equal(sys.files, fileItem.Files) {
+		t.Fatalf("written files = %v, want %v", sys.files, fileItem.Files)
+	}
+	if changed, err := coord.HandleChange(); err != nil || changed {
+		t.Fatalf("self-write files should be suppressed: changed=%v err=%v", changed, err)
+	}
+	if store.Items()[0].Text != "newer" || updates != 1 {
+		t.Fatalf("order or updates mutated by self-write: top=%+v updates=%d", store.Items()[0], updates)
 	}
 }

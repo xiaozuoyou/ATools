@@ -219,6 +219,20 @@ type CustomViewFeature interface {
 	RenderView(host ViewHost)
 }
 
+// ScopedTab defines a category filter tab rendered above a scoped tool's result list.
+type ScopedTab struct {
+	ID    string
+	Label string
+}
+
+// ScopedTabFeature is an optional interface for list-based tools that support
+// category tab filtering (e.g. Clipboard: 全部 / 文本 / 图片 / 文件).
+type ScopedTabFeature interface {
+	Feature
+	ScopedTabs() []ScopedTab
+	MatchScopedTab(tabID, query string) []Result
+}
+
 // MatchKeywords scores how well query matches a feature's Name, Keywords, or Description.
 func MatchKeywords(meta Metadata, query string) (int, bool) {
 	q := strings.ToLower(strings.TrimSpace(query))
@@ -453,6 +467,27 @@ func (r *Registry) SearchContext(input InputPayload, enabledIDs []string) []Resu
 		return cmp.Compare(b.Score, a.Score)
 	})
 	return all
+}
+
+// SearchScopedTab queries a scoped feature restricted to a specific category tab.
+func (r *Registry) SearchScopedTab(activeFeatureID, tabID, query string, enabledIDs []string) []Result {
+	if activeFeatureID == "" || activeFeatureID == MarketID {
+		return nil
+	}
+	f, ok := r.byID[activeFeatureID]
+	if !ok {
+		return nil
+	}
+	if !f.Meta().BuiltInSystem {
+		enabled := toSet(enabledIDs)
+		if _, ok := enabled[activeFeatureID]; !ok {
+			return nil
+		}
+	}
+	if tf, ok := f.(ScopedTabFeature); ok && tabID != "" {
+		return tf.MatchScopedTab(tabID, query)
+	}
+	return f.MatchScoped(query)
 }
 
 // SearchInput queries either a single scoped feature or all enabled features using

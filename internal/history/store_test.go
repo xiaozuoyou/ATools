@@ -199,3 +199,57 @@ func TestClearRemovesItemsAndImageFiles(t *testing.T) {
 		t.Fatalf("expected image removed after Clear, stat err=%v", err)
 	}
 }
+
+func TestAddFilesDeduplicatesPersistsAndFiltersByKind(t *testing.T) {
+	dir := t.TempDir()
+	store, err := Open(dir, 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 27, 11, 0, 0, 0, time.UTC)
+	store.now = func() time.Time {
+		now = now.Add(time.Second)
+		return now
+	}
+
+	if _, added, err := store.AddFiles(nil); err != nil || added {
+		t.Fatalf("empty files should be ignored: added=%v err=%v", added, err)
+	}
+
+	first, added, err := store.AddFiles([]string{"/Users/demo/Downloads/a.pdf", "/Users/demo/Downloads/b.png"})
+	if err != nil || !added || first.Kind != KindFiles || len(first.Files) != 2 {
+		t.Fatalf("AddFiles first = (%+v, %v, %v)", first, added, err)
+	}
+	if _, _, err := store.AddText("middle note"); err != nil {
+		t.Fatal(err)
+	}
+	// Copying the same batch of files (even in reversed order) deduplicates and promotes to top.
+	promoted, added, err := store.AddFiles([]string{"/Users/demo/Downloads/b.png", "/Users/demo/Downloads/a.pdf"})
+	if err != nil || !added || promoted.ID != first.ID {
+		t.Fatalf("expected dedup promotion: promoted=%+v first=%+v err=%v", promoted, first, err)
+	}
+
+	// Reload from disk to verify persistence across restarts.
+	reopened, err := Open(dir, 200)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	items := reopened.Items()
+	if len(items) != 2 || items[0].Kind != KindFiles || len(items[0].Files) != 2 {
+		t.Fatalf("reopened items = %+v", items)
+	}
+
+	// Category filtering and filename/path search.
+	if got := FilterByKind(items, KindFiles, "a.pdf"); len(got) != 1 || got[0].ID != first.ID {
+		t.Fatalf("FilterByKind files by name = %+v", got)
+	}
+	if got := FilterByKind(items, KindFiles, "downloads"); len(got) != 1 {
+		t.Fatalf("FilterByKind files by path = %+v", got)
+	}
+	if got := FilterByKind(items, KindText, "a.pdf"); len(got) != 0 {
+		t.Fatalf("FilterByKind text should exclude file items: %+v", got)
+	}
+	if got := FilterByKind(items, KindText, "middle"); len(got) != 1 || got[0].Text != "middle note" {
+		t.Fatalf("FilterByKind text = %+v", got)
+	}
+}
