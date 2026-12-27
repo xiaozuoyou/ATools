@@ -12,6 +12,7 @@
 - **不要造轮子**：复杂编解码/视觉无损压缩等基础算法优先使用成熟业界工具或标准库，不手写简化版替代算法。
 - **Git 纪律**：
   - 提交标题遵循 `中文类型: 简短中文描述`（例如 `新增: ...`、`修复: ...`、`重构: ...`、`文档: ...`）。
+  - **`main` 线性历史规则**：`main` 分支保持线性提交历史，禁止产生 merge commit；并行分支或 worktree 合入 `main` 前，先基于最新 `main` 变基（`git rebase main`）或以 fast-forward / cherry-pick 方式线性合入。
   - 未经用户明确指示，不执行 `git push`，不修改或删除已有 Git tag。
 
 ---
@@ -31,26 +32,35 @@ ATools/
 ├── .github/ISSUE_TEMPLATE/       # GitHub Issue 表单模板（Bug 反馈、功能建议、选择页配置）
 ├── cmd/bumpversion/              # CalVer 校验与按日递增版本号脚本
 ├── resources/icon.png            # 应用图标
+├── scripts/release-local.sh      # macOS 本机打包、签名验版与 Release 上传脚本
 └── internal/
     ├── appview/                  # uTools 风格主面板（首页磁贴、插件市场、搜索结果、唤醒剪贴板识别、自由拖拽）
-    ├── clipboard/                # 剪贴板防自写循环协调器（Coordinator）
+    ├── async/                    # 通用异步调度（1–5 自适应并发池 Pool、批量映射与最新任务优先取消器 Runner）
+    ├── clipboard/                # 剪贴板防自写循环协调器（Coordinator）与唤醒时效追踪（WakeTracker）
     ├── config/                   # config.json 原子读写、旧配置兼容、快捷键与代理 URL 校验
     ├── feature/                  # 统一功能注册表（Registry）与扩展接口定义
+    │   ├── calculator/           # 计算器稿纸插件（Expr 本地求值 + 历史持久化）
     │   ├── clipboard/            # 剪贴板历史插件
-    │   ├── timestamp/            # 时间戳转换插件（自定义视图 + 上下文识别）
-    │   ├── urlencode/            # URL 编解码插件（列表交互 + 上下文识别）
-    │   ├── random/               # 随机数/密码/UUID 生成插件（自定义视图）
+    │   ├── crop/                 # 图片剪裁插件（自定义视图）
     │   ├── filesearch/           # Spotlight 文件搜索插件（macOS mdfind 异步检索 + 自定义视图 + 首页联想）
     │   ├── imgcompress/          # 视觉无损图片压缩插件（内置 darwin-arm64 pngquant + mozjpeg）
+    │   ├── imgconvert/           # 图片格式转换插件（PNG / JPEG / WebP，支持 macOS sips 解码 HEIC）
+    │   ├── imgresize/            # 图片调整尺寸插件（纯 Go Lanczos 批量缩放）
+    │   ├── launcher/             # macOS 应用启动器（支持中文拼音与 Finder 显示名）
     │   ├── qrcode/               # 独立二维码生成与识别插件（纯 Go gozxing）
+    │   ├── random/               # 随机数/密码/UUID 生成插件（自定义视图）
+    │   ├── removebg/             # 去除背景插件（macOS 14+ Vision 离线抠图）
+    │   ├── settings/             # 内置系统设置页（BuiltInSystem，固定展示在首页末尾）
+    │   ├── timestamp/            # 时间戳转换插件（自定义视图 + 上下文识别）
     │   ├── translate/            # 翻译插件（Google + 用户/环境/macOS 系统代理）
-    │   └── settings/             # 内置系统设置页（BuiltInSystem，固定展示在首页末尾）
+    │   └── urlencode/            # URL 编解码插件（列表交互 + 上下文识别）
     ├── history/                  # 剪贴板历史持久化（纯文本 + PNG 文件）
     ├── hotkey/                   # 无 cgo 双击修饰键监听（macOS CGEventSourceFlagsState 每 20ms 轮询，支持 Ctrl/Option/Shift/Cmd 热切换）
     ├── icons/                    # 内嵌工具图标 PNG（256×256 透明底插画，来源 design/brand/prep_icons）
     ├── quickaction/              # 不依赖插件开关的系统级智能快捷动作（本地路径、URL、邮件、色值、JSON、Base64、算式）
     ├── recent/                   # 首页「最近使用」MRU 顺序持久化
     ├── theme/                    # Light/Dark 设计令牌与通用控件样式
+    ├── trayicon/                 # 菜单栏模板图标资源
     ├── updates/                  # MyGo 更新窗口、发布通道与设置接入
     └── version/                  # 运行期版本变量（支持 -ldflags 注入）
 ```
@@ -103,6 +113,7 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
 ### 测试规范
 
 - **完全离线可测**：禁止测试依赖公网或本地监听真实端口（沙盒环境会阻止 `127.0.0.1` TCP 绑定）；HTTP 测试统一使用 `httptest.NewRecorder()` + 自定义 `http.RoundTripper`，系统能力（快捷键、剪贴板、打开文件/URL、开机启动）通过 `Options` 依赖注入替身。
+- **跨平台与平台专属测试分层**：GitHub Actions 仅使用 Linux runner（不增设排队较长的 macOS runner）。涉及 macOS 能力的模块须优先通过依赖注入或子进程桩在跨平台单测中覆盖核心逻辑（`hotkey`、`clipboard`、`imgcompress`、`imgconvert`、`removebg`、`translate`）；真实系统框架与内置二进制则通过 `*_darwin_test.go` 在本机离线验证。
 - **UI 反应式健壮性**：使用 `ui.NewTester` 测试界面交互时，必须断言 `tt.Untracked()` 和 `tt.StaticEffects()` 均为空。
 - **视觉检查**：新增或大幅调整原生视图后，建议检查 `internal/theme` 使用是否零硬编码，并可通过 `ui.NewTester` 2x 离屏渲染检查浅色/深色布局（检查完毕删除临时文件和图片，不提交到仓库）。
 
@@ -131,7 +142,7 @@ git push origin main "refs/tags/$VER"
 make release                        # 默认 Beta；稳定版改用 make release STABLE=1
 ```
 
-正式发布前应同步更新 [CHANGELOG.md](CHANGELOG.md)（归档 `[Unreleased]` 并核对底部对比链接）；发布要求工作区干净，标签（`TAG` 默认为 `VERSION`）与版本完全一致，本地与 GitHub 标签均指向 HEAD。缺少远端标签时先确认提交与标签，再手动推送，不要移动已有标签。
+正式发布需基于线性历史的最新 `main`，要求工作区干净，标签（`TAG` 默认为 `VERSION`）与版本完全一致，本地与 GitHub 标签均指向 HEAD。缺少远端标签时先确认提交与标签，再手动推送，不要移动已有标签。正式发布前应同步更新 [CHANGELOG.md](CHANGELOG.md)（归档 `[Unreleased]` 并核对底部对比链接）。
 
 ---
 
@@ -161,7 +172,7 @@ make release                        # 默认 Beta；稳定版改用 make release
 
 ### 图片压缩内置二进制（`internal/feature/imgcompress`）
 
-- **异步批处理**：先按输入顺序创建占位行，再后台读文件、压缩和生成缩略图。取 runtime.NumCPU() 与 runtime.GOMAXPROCS(0) 的较小值，乘 2/3 向下取整，限制在 1–5；同一插件的追加批次和重入共用信号量。通过 ui.Context.Post 按原下标回填。清空、视图卸载、隐藏窗口或重新进入时取消上下文，停止外部命令，丢弃迟到结果。
+- **异步批处理**：统一基于 `internal/async` 的自适应并发池（`Pool`，取 `runtime.NumCPU()` 与 `runtime.GOMAXPROCS(0)` 较小值乘 `2/3` 向下取整并限制在 `1–5`）与取消调度器（`Runner`）。图片压缩先按输入顺序创建占位行，再通过 `async.RunBatch` 在共享信号量下后台处理并通过 `ui.Context.Post` 按原下标回填；清空、视图卸载、隐藏窗口或重新进入时取消上下文，停止外部命令并丢弃迟到结果。图片格式转换、图片调整尺寸、去除背景与翻译的后台任务也复用 `internal/async`。
 - **引擎选型**：PNG 使用 `pngquant 3.0.3`（`--quality=65-95 --speed 3 --strip`，保留透明通道），JPEG 使用纯 Go 读取 EXIF 方向矫正后调用 `Mozilla mozjpeg 4.1.5 (cjpeg -quality 82 -optimize -progressive)`；压缩后未变小自动保留原图。
 - **打包方式**：`internal/feature/imgcompress/tools/darwin-arm64/` 通过 `go:embed` 内置自包含的 `pngquant`、`cjpeg` 及运行库（`libjpeg.62.dylib`、`libpng16.16.dylib`、`liblcms2.2.dylib`），运行期释放至临时缓存目录通过 `exec.Command` 调用，主程序仍保持零 cgo。
 - **跨平台降级**：非 `darwin/arm64` 环境回退查找系统 `PATH` 中的 `pngquant`/`cjpeg`，缺失时跳过实际压缩测试但核心逻辑测试保持运行。
@@ -180,7 +191,7 @@ make release                        # 默认 Beta；稳定版改用 make release
   "double_ctrl_ms": 300,
   "max_items": 200,
   "clipboard_context_max_age_seconds": 600,
-  "enabled_plugins": ["clipboard"],
+  "enabled_plugins": ["clipboard", "timestamp", "..."],
   "proxy_mode": "system",
   "proxy_addr": "",
   "appearance": "auto"
