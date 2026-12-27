@@ -166,3 +166,41 @@ func TestSettingsViewTriggerProxyLoginAndVersion(t *testing.T) {
 		t.Errorf("static effects: %v", st)
 	}
 }
+
+func TestUpdateControls(t *testing.T) {
+	var writes, checks int
+	var refresh func()
+	status := "上次检查：12-27 09:00"
+	settings := New(Options{Updates: &UpdateControls{
+		Automatic: func() bool { return true },
+		SetAutomatic: func(enabled bool) {
+			if enabled {
+				t.Error("unexpected enable")
+			}
+			writes++
+		},
+		Check:    func() { checks++ },
+		Status:   func() string { return status },
+		OnChange: func(fn func()) func() { refresh = fn; return func() { refresh = nil } },
+	}})
+	tt := ui.NewTester(func() { settings.RenderView(feature.ViewHost{}) }, 680, 600)
+	if writes != 0 || !tt.Checked("自动检查更新开关") || !tt.HasText(status) {
+		t.Fatalf("initial writes=%d texts=%q", writes, tt.Texts())
+	}
+	if err := tt.Click("自动检查更新开关"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click("检查更新"); err != nil {
+		t.Fatal(err)
+	}
+	status = "发现新版本 v26.1227.10"
+	refresh()
+	tt.Frame()
+	if writes != 1 || checks != 1 || !tt.HasText(status) || tt.Checked("自动检查更新开关") {
+		t.Fatalf("writes=%d checks=%d texts=%q", writes, checks, tt.Texts())
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}

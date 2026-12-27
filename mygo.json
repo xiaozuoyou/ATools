@@ -2,6 +2,11 @@
   "name": "ATools",
   "identifier": "com.atools.app",
   "out": "build",
+  "updates": {
+    "github": "xiaozuoyou/ATools",
+    "publicKey": "UBlBMQ5Sz9ttZ6zoXx1NsUmZNw6ThxspbmWIkVyzLG8=",
+    "deltas": 0
+  },
   "macos": {
     "infoPlist": {
       "LSUIElement": true

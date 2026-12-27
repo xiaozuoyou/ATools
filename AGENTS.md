@@ -47,6 +47,7 @@ ATools/
     ├── quickaction/              # 不依赖插件开关的系统级智能快捷动作（本地路径、URL、邮件、色值、JSON、Base64、算式）
     ├── recent/                   # 首页「最近使用」MRU 顺序持久化
     ├── theme/                    # Light/Dark 设计令牌与通用控件样式
+    ├── updates/                  # MyGo 更新窗口、发布通道与设置接入
     └── version/                  # 运行期版本变量（支持 -ldflags 注入）
 ```
 
@@ -132,10 +133,18 @@ make release                        # 默认 Beta；稳定版改用 make release
 ## 6. CI 与本机发布
 
 - **CI**：`.github/workflows/ci.yml` 在 main 推送、面向 main 的 PR 和手动触发时仅使用 Ubuntu。检查 CalVer、Go 与 Darwin vet、MyGo vet、单测与竞态、二进制版本及 Darwin arm64/amd64 交叉编译。标签推送不触发工作流。
-- **本机发布**：`scripts/release-local.sh` 调用 `make build-dmg` 严格校验签名，核对 Info.plist 两个版本字段及包内二进制版本，在 `build/release/` 生成 DMG、保留应用目录的 ZIP 和 `SHA256SUMS.txt`。
-- **上传**：新 Release 自动生成说明；已有 Release 覆盖同名附件并按所选模式更新标题及预发布状态，保留说明。无 gh 时可在 GitHub Releases 选择已推送的同名标签，按对应发布模式手动上传这三个文件。
+- **本机发布**：`scripts/release-local.sh` 调用 `make build-dmg` 严格校验签名，核对 Info.plist 两个版本字段及包内二进制版本，在 `build/release/` 生成 DMG、保留应用目录的 ZIP、签名更新归档、JSON 清单和 `SHA256SUMS.txt`。
+- **上传**：新 Release 自动生成说明；已有 Release 覆盖同名附件并按所选模式更新标题及预发布状态，保留说明。无 gh 时可在 GitHub Releases 选择已推送的同名标签，按对应发布模式手动上传本次构建的五个文件，清单最后上传。
 
 ---
+
+### 自动更新与密钥
+
+- 使用 MyGo 内置 updater，应用就绪后确认启动成功；自动检查默认开启，开关、跳过版本及上次成功检查由插件保存到应用数据目录的 `updater.json`，不重复写 `config.json`。`make test-update-feed` 使用临时应用和离线 HTTP 替身验证真实 MyGo 检查逻辑。
+- `mygo.json` 固定仓库、更新公钥和应用标识。首次建钥使用 `go tool mygo keygen -o "$HOME/Library/Application Support/mygo/update-keys/ATools"`，**已有密钥不要重新生成**。安全备份 `mygo-update.key`（权限 600，禁止入库）；换机从备份恢复到此目录，或通过 `MYGO_UPDATER_PRIVATE_KEY` 提供密钥内容。丢失私钥需用户手动重新安装；更换公钥或标识会中断旧版本更新。
+- 普通 `make build-app` 不需要私钥；`make release`（含演练）由 MyGo 用 Ed25519 签名，私钥缺失或不匹配即中止。仅发布全量包（`deltas: 0`），无需联网取历史归档。清单 `update-darwin-<arch>.json` 指向同一标签的 `atools-<版本号不含v>-darwin-<arch>.tar.gz`。归档必须来自同次构建，不要修改或重新签名。每次发布使用递增版本；同版本重发不会触发更新。
+- GitHub 仓库及附件须公开。稳定包读 `https://github.com/xiaozuoyou/ATools/releases/latest/download/update-darwin-<arch>.json`，正式版需设为 Latest。默认 Beta 发布通过 `MYGO_LDFLAGS` 启用 `SetPrereleases(true)`，按 GitHub API 选择最高版本，受匿名限流影响。通道随安装包变化。只发布本机架构，缺少对应清单会检查失败。
+- MyGo 在可写父目录中暂存应用，退出后替换，按用户选择重新打开。更新验签独立于 Apple 公证；macOS 本机 ad-hoc 可用，但不保证 Gatekeeper 放行、权限延续或只读目录可更新。开发模式和非 .app 的 macOS 二进制不支持自更新。
 
 ## 7. macOS 签名与第三方内置二进制
 

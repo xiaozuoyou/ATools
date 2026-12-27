@@ -28,10 +28,25 @@ check_source() {
 if [[ $dry_run == 0 ]]; then
     check_source
 fi
-make build-dmg
 arch=$(go env GOARCH)
 short=${version#v}
 build=build/darwin-$arch
+archive=atools-$short-darwin-$arch.tar.gz
+manifest=update-darwin-$arch.json
+channel=beta
+if [[ $stable == 1 ]]; then channel=stable; fi
+(
+    if [[ -z ${MYGO_UPDATER_PRIVATE_KEY:-} ]]; then
+        key_file="$HOME/Library/Application Support/mygo/update-keys/ATools/mygo-update.key"
+        [[ -s $key_file ]] || fail "缺少更新私钥 $key_file，请从备份恢复或设置 MYGO_UPDATER_PRIVATE_KEY。"
+        MYGO_UPDATER_PRIVATE_KEY=$(cat "$key_file")
+        export MYGO_UPDATER_PRIVATE_KEY
+    fi
+    export MYGO_LDFLAGS="-X atools/internal/updates.channel=$channel"
+    rm -f "$build/$archive" "$build/$manifest"
+    make build-dmg
+)
+[[ -s $build/$archive && -s $build/$manifest ]] || fail '缺少签名更新包或清单。'
 app=$build/ATools.app/Contents
 for key in CFBundleShortVersionString CFBundleVersion; do
     actual=$(/usr/libexec/PlistBuddy -c "Print :$key" "$app/Info.plist")
@@ -45,11 +60,11 @@ dmg=atools-$short-$arch.dmg
 zip=atools-$short-darwin-$arch.app.zip
 [[ -s $build/$dmg ]] || fail "找不到有效镜像 $build/${dmg}。"
 mkdir -p "$out"
-cp "$build/$dmg" "$out/$dmg"
+cp "$build/$dmg" "$build/$archive" "$build/$manifest" "$out/"
 ditto -c -k --sequesterRsrc --keepParent "$build/ATools.app" "$out/$zip"
 (
     cd "$out"
-    shasum -a 256 "$dmg" "$zip" > SHA256SUMS.txt
+    shasum -a 256 "$dmg" "$zip" "$archive" "$manifest" > SHA256SUMS.txt
     echo "产物目录：${PWD}（校验文件：SHA256SUMS.txt）"
     cat SHA256SUMS.txt
 )
@@ -60,7 +75,7 @@ fi
 
 check_source
 if ! command -v gh >/dev/null || ! gh auth status --hostname github.com >/dev/null 2>&1; then
-    fail "请安装 GitHub CLI 并运行 gh auth login，或在 GitHub Releases 选择 ${tag}，手动上传 $out 下的 ${dmg}、$zip 和 SHA256SUMS.txt。"
+    fail "请安装 GitHub CLI 并运行 gh auth login，或在 GitHub Releases 选择 ${tag}，手动上传 $out 下的 ${dmg}、$zip、$archive、SHA256SUMS.txt 和 $manifest。"
 fi
 repo=xiaozuoyou/ATools
 remote=$(gh api "repos/$repo/commits/refs%2Ftags%2F$tag" --jq .sha) ||
@@ -69,15 +84,18 @@ remote=$(gh api "repos/$repo/commits/refs%2Ftags%2F$tag" --jq .sha) ||
 
 title="ATools $tag Beta"
 prerelease=true
+latest=false
 if [[ $stable == 1 ]]; then
     title="ATools $tag"
     prerelease=false
+    latest=true
 fi
-assets=("$out/$dmg" "$out/$zip" "$out/SHA256SUMS.txt")
+assets=("$out/$dmg" "$out/$zip" "$out/$archive" "$out/SHA256SUMS.txt")
 if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
     gh release upload "$tag" --repo "$repo" "${assets[@]}" --clobber
-    gh release edit "$tag" --repo "$repo" --title "$title" --prerelease="$prerelease"
+    gh release upload "$tag" --repo "$repo" "$out/$manifest" --clobber
+    gh release edit "$tag" --repo "$repo" --title "$title" --prerelease="$prerelease" --latest="$latest"
 else
-    gh release create "$tag" --repo "$repo" "${assets[@]}" --verify-tag --generate-notes \
-        --title "$title" --prerelease="$prerelease"
+    gh release create "$tag" --repo "$repo" "${assets[@]}" "$out/$manifest" --verify-tag --generate-notes \
+        --title "$title" --prerelease="$prerelease" --latest="$latest"
 fi

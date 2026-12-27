@@ -40,6 +40,7 @@ import (
 	"atools/internal/quickaction"
 	"atools/internal/recent"
 	"atools/internal/theme"
+	"atools/internal/updates"
 	"atools/internal/version"
 )
 
@@ -63,6 +64,7 @@ type atoolsApp struct {
 	panel       *appview.Panel
 	win         *mygo.Window
 	tray        *mygo.Tray
+	updates     *settingsfeature.UpdateControls
 	listener    doubleCtrlListener
 	newListener func(time.Duration, func()) doubleCtrlListener
 	stopClip    func()
@@ -137,6 +139,7 @@ func main() {
 	}
 
 	app := newAToolsApp()
+	app.updates = updates.Register()
 	mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnSecondInstance(func([]string, string) { app.show() })
@@ -200,6 +203,7 @@ func (a *atoolsApp) ready() {
 		GetProxySettings: a.getProxySettings,
 	}))
 	a.registry.Register(settingsfeature.New(settingsfeature.Options{
+		Updates:              a.updates,
 		GetState:             a.settingsState,
 		ApplyTrigger:         a.applyTriggerConfig,
 		SetRecordingShortcut: a.setRecordingShortcut,
@@ -260,6 +264,7 @@ func (a *atoolsApp) ready() {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		a.shutdown()
 	})
+	mygo.Updater.ConfirmStart()
 }
 
 func (a *atoolsApp) ensureWindow() *mygo.Window {
@@ -893,6 +898,11 @@ func (a *atoolsApp) refreshTrayMenu() {
 			Label:    fmt.Sprintf("%s %s", appName, version.Current),
 			Disabled: true,
 		},
+		&mygo.MenuItem{Label: "检查更新…", Click: func(*mygo.MenuItem, *mygo.Window) {
+			if a.updates != nil {
+				a.updates.Check()
+			}
+		}},
 		&mygo.MenuItem{Label: "退出 ATools", Role: mygo.RoleQuit},
 	)
 

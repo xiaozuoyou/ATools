@@ -40,6 +40,9 @@ jobs:
       - name: Vet (mygo vet)
         run: CGO_ENABLED=0 go tool mygo vet .
 
+      - name: Test offline update feed
+        run: make test-update-feed
+
       - name: Test (CGO_ENABLED=0)
         run: CGO_ENABLED=0 go test -count=1 ./...
 

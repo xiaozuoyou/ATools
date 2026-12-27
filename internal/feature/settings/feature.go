@@ -24,8 +24,17 @@ type State struct {
 	Version         string
 }
 
+type UpdateControls struct {
+	Automatic    func() bool
+	SetAutomatic func(bool)
+	Check        func()
+	Status       func() string
+	OnChange     func(func()) func()
+}
+
 // Options wires Settings UI actions into the host app (or test doubles).
 type Options struct {
+	Updates              *UpdateControls
 	GetState             func() State
 	ApplyTrigger         func(mode, shortcut string) error
 	SetRecordingShortcut func(recording bool)
@@ -52,7 +61,7 @@ func (f *Feature) Meta() feature.Metadata {
 		Name:          "设置",
 		Description:   "唤醒快捷键、网络代理、开机启动与版本信息",
 		Version:       version.Current,
-		Keywords:      []string{"设置", "偏好", "快捷键", "唤醒", "代理", "开机启动", "版本", "settings", "preferences", "config", "hotkey", "proxy", "sz"},
+		Keywords:      []string{"设置", "偏好", "快捷键", "唤醒", "代理", "开机启动", "版本", "更新", "update", "settings", "preferences", "config", "hotkey", "proxy", "sz"},
 		Placeholder:   "设置与偏好",
 		IconPNG:       icons.PNG("settings"),
 		BuiltInSystem: true,

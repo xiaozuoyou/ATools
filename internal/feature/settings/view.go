@@ -427,7 +427,7 @@ func (f *Feature) RenderView(_ feature.ViewHost) {
 			})
 		})
 
-		// Card 3: General (Open at login + Version)
+		// Card 3: General
 		ui.Column().Style(theme.CardStyle).Children(func() {
 			ui.Row().Style(stSpaceBetweenRow).Children(func() {
 				ui.Row().Style(stTitleGroupStyle).Children(func() {
@@ -445,9 +445,33 @@ func (f *Feature) RenderView(_ feature.ViewHost) {
 			})
 			ui.Divider().Style(theme.DividerStyle)
 			ui.Row().Style(stSpaceBetweenRow).Children(func() {
-				ui.Text("版本").Style(stFieldTitleStyle)
-				ui.Text(versionText).Label("应用版本号").Style(stVersionValueStyle)
+				ui.Row().Style(stTitleGroupStyle).Children(func() {
+					ui.Text("当前版本").Style(stFieldTitleStyle)
+					ui.Text(versionText).Label("应用版本号").Style(stVersionValueStyle)
+				})
+				if updates := f.opts.Updates; updates != nil {
+					ui.Button("检查更新").Style(theme.ButtonSecondaryCompactStyle).OnClick(updates.Check)
+				}
 			})
+			if updates := f.opts.Updates; updates != nil {
+				last := updates.Automatic()
+				automatic := ui.NewSignal(last)
+				status := ui.NewSignal(updates.Status())
+				ui.OnCleanup(updates.OnChange(func() { status.Set(updates.Status()) }))
+				ui.Watch(automatic.Get, func(next, _ bool) {
+					if next != last {
+						last = next
+						updates.SetAutomatic(next)
+					}
+				})
+				ui.Row().Style(stSpaceBetweenRow).Children(func() {
+					ui.Row().Style(stTitleGroupStyle).Children(func() {
+						ui.Text("自动检查更新").Style(stFieldTitleStyle)
+						ui.Text(status).Label("更新状态").Style(stLabelStyle)
+					})
+					ui.Switch(automatic, "").Label("自动检查更新开关")
+				})
+			}
 		})
 	})
 }

@@ -28,3 +28,4 @@ mygo_windows_*.syso
 .env
 .env.local
 .env.*.local
+mygo-update.key

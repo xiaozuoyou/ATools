@@ -19,9 +19,16 @@ vet: check-version
 	CGO_ENABLED=0 go vet ./...
 	CGO_ENABLED=0 go tool mygo vet .
 
-test:
+test: test-update-feed
 	CGO_ENABLED=0 go test -count=1 ./...
 	go test -race -count=1 ./...
+
+.PHONY: test-update-feed
+test-update-feed:
+	@set -e; fixture=$$(mktemp -d); trap 'rm -rf "$$fixture"' EXIT; \
+	bin="$$fixture/ATools.app/Contents/MacOS/ATools"; mkdir -p "$$(dirname "$$bin")"; \
+	CGO_ENABLED=0 go test -c -o "$$bin" -ldflags "-X github.com/egoist/mygo.production=1 -X github.com/egoist/mygo.packageUpdateKey=fixture -X github.com/egoist/mygo.packageUpdateFeed=https://github.com/xiaozuoyou/ATools/releases/latest/download/update-darwin-arm64.json" ./internal/updates; \
+	ATOOLS_TEST_FEED=1 "$$bin" -test.run '^TestReleaseFeed$$'
 
 build: check-version
 	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o build/atools .
