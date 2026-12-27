@@ -9,12 +9,17 @@ import (
 
 // PaletteSpec holds concrete hex colors for one appearance (Light or Dark).
 // Exported for contrast verification tests and documentation parity.
+//
+// The palette is opaque and neutral ("Quiet Ink"): a soft gray canvas with
+// white cards, ink text, a restrained indigo accent and warm warning tones.
+// No token relies on translucency or a blurred window material.
 type PaletteSpec struct {
 	BgWindow        string
 	BgSurface       string
 	BgSurfaceSubtle string
 	BgSurfaceStrong string
 	BgResultField   string
+	BgFooter        string
 	BgBannerWarn    string
 
 	BgHover       string
@@ -50,82 +55,84 @@ type PaletteSpec struct {
 
 // LightColors defines the Light theme color palette.
 var LightColors = PaletteSpec{
-	BgWindow:        "#FFFFFF",
-	BgSurface:       "#F7F8FA",
-	BgSurfaceSubtle: "#F3F4F6",
-	BgSurfaceStrong: "#E7EAEF",
-	BgResultField:   "#FFFFFF",
-	BgBannerWarn:    "#FFFBEB",
+	BgWindow:        "#F2F2F3",
+	BgSurface:       "#FFFFFF",
+	BgSurfaceSubtle: "#E8E8EB",
+	BgSurfaceStrong: "#DCDCE0",
+	BgResultField:   "#F4F4F6",
+	BgFooter:        "#EDEDF0",
+	BgBannerWarn:    "#FDF6E3",
 
-	BgHover:       "#F3F4F7",
-	BgHoverStrong: "#DCE0E8",
-	BgSelected:    "#EAEFF6",
-	BgPressed:     "#E2E7F0",
-	BgDangerHover: "#FEF2F2",
+	BgHover:       "#E9E9EC",
+	BgHoverStrong: "#D9D9DE",
+	BgSelected:    "#E4E4E8",
+	BgPressed:     "#DCDCE1",
+	BgDangerHover: "#FCEDED",
 
-	BorderDivider:     "#EAECF0",
-	BorderSubtle:      "#E5E8EE",
-	BorderControl:     "#D5D9E2",
-	BorderSelected:    "#DCE2EC",
-	BorderDangerHover: "#FCA5A5",
+	BorderDivider:     "#E2E2E6",
+	BorderSubtle:      "#E4E4E8",
+	BorderControl:     "#D2D2D8",
+	BorderSelected:    "#D8D8DE",
+	BorderDangerHover: "#F2B8B8",
 
-	TextPrimary:   "#18181B",
-	TextSecondary: "#525866",
-	TextMuted:     "#6B7280",
-	TextDisabled:  "#9CA3AF",
+	TextPrimary:   "#1C1C1E",
+	TextSecondary: "#55555C",
+	TextMuted:     "#66666E",
+	TextDisabled:  "#85858D",
 	TextOnAccent:  "#FFFFFF",
 
-	Accent:        "#2563EB",
-	AccentHover:   "#1D4ED8",
-	AccentPressed: "#1E40AF",
+	Accent:        "#4C51D9",
+	AccentHover:   "#4348C4",
+	AccentPressed: "#3A3FAE",
 
-	Success:     "#16A34A",
-	SuccessBg:   "#ECFDF3",
-	SuccessText: "#047857",
-	Warning:     "#D97706",
-	WarningText: "#B45309",
-	Danger:      "#DC2626",
-	DangerText:  "#B91C1C",
+	Success:     "#2F9E5E",
+	SuccessBg:   "#E9F7EF",
+	SuccessText: "#0F6B3C",
+	Warning:     "#D08700",
+	WarningText: "#8A5A00",
+	Danger:      "#D64545",
+	DangerText:  "#A62B2B",
 }
 
 // DarkColors defines the Dark theme color palette.
 var DarkColors = PaletteSpec{
-	BgWindow:        "#18181B",
-	BgSurface:       "#22252C",
-	BgSurfaceSubtle: "#262931",
-	BgSurfaceStrong: "#323742",
-	BgResultField:   "#1B1E24",
-	BgBannerWarn:    "#2B2312",
+	BgWindow:        "#1B1B1D",
+	BgSurface:       "#242427",
+	BgSurfaceSubtle: "#2B2B2F",
+	BgSurfaceStrong: "#34343A",
+	BgResultField:   "#1F1F22",
+	BgFooter:        "#1F1F22",
+	BgBannerWarn:    "#2A2413",
 
-	BgHover:       "#282C35",
-	BgHoverStrong: "#3E4451",
-	BgSelected:    "#2E3440",
-	BgPressed:     "#343A47",
-	BgDangerHover: "#3A1D21",
+	BgHover:       "#2E2E33",
+	BgHoverStrong: "#3C3C43",
+	BgSelected:    "#35353B",
+	BgPressed:     "#3A3A41",
+	BgDangerHover: "#3A1F22",
 
-	BorderDivider:     "#2F333D",
-	BorderSubtle:      "#343844",
-	BorderControl:     "#434957",
-	BorderSelected:    "#3B414E",
-	BorderDangerHover: "#7F1D1D",
+	BorderDivider:     "#2E2E33",
+	BorderSubtle:      "#333338",
+	BorderControl:     "#44444C",
+	BorderSelected:    "#3E3E45",
+	BorderDangerHover: "#7A2B2B",
 
-	TextPrimary:   "#F4F4F5",
-	TextSecondary: "#A8B0C0",
-	TextMuted:     "#8E96A4",
-	TextDisabled:  "#6E7685",
+	TextPrimary:   "#F3F3F4",
+	TextSecondary: "#B4B4BC",
+	TextMuted:     "#9A9AA3",
+	TextDisabled:  "#7A7A83",
 	TextOnAccent:  "#FFFFFF",
 
-	Accent:        "#2563EB",
-	AccentHover:   "#3B82F6",
-	AccentPressed: "#1D4ED8",
+	Accent:        "#5A60E0",
+	AccentHover:   "#6B70EA",
+	AccentPressed: "#4E54CF",
 
-	Success:     "#22C55E",
-	SuccessBg:   "#132D21",
-	SuccessText: "#34D399",
-	Warning:     "#F59E0B",
-	WarningText: "#FBBF24",
-	Danger:      "#EF4444",
-	DangerText:  "#FCA5A5",
+	Success:     "#3FBF74",
+	SuccessBg:   "#16301F",
+	SuccessText: "#5FD28F",
+	Warning:     "#E0A021",
+	WarningText: "#E8B84A",
+	Danger:      "#E5484D",
+	DangerText:  "#F5A3A3",
 }
 
 func ld(lightHex, darkHex string) s.Color {
@@ -139,7 +146,7 @@ var (
 	BgSurfaceSubtle = ld(LightColors.BgSurfaceSubtle, DarkColors.BgSurfaceSubtle)
 	BgSurfaceStrong = ld(LightColors.BgSurfaceStrong, DarkColors.BgSurfaceStrong)
 	BgResultField   = ld(LightColors.BgResultField, DarkColors.BgResultField)
-	BgFooter        = s.LightDark(s.RGBA(0, 0, 0, 0.022), s.RGBA(255, 255, 255, 0.025))
+	BgFooter        = ld(LightColors.BgFooter, DarkColors.BgFooter)
 	BgBannerWarn    = ld(LightColors.BgBannerWarn, DarkColors.BgBannerWarn)
 
 	BgHover       = ld(LightColors.BgHover, DarkColors.BgHover)
@@ -380,12 +387,12 @@ var (
 		s.FontWeight(s.Medium),
 		s.BorderWidth(1),
 		s.BorderColor(BorderControl),
-		s.Background(BgWindow),
+		s.Background(BgSurface),
 		s.TextColor(TextPrimary),
 		s.Hover(s.Background(BgHover), s.BorderColor(BorderControl)),
 		s.Pressed(s.Background(BgPressed)),
 		s.Disabled(
-			s.Background(BgSurface),
+			s.Background(BgSurfaceSubtle),
 			s.TextColor(TextDisabled),
 			s.BorderColor(BorderSubtle),
 			s.Opacity(1),
@@ -401,12 +408,12 @@ var (
 		s.FontWeight(s.Medium),
 		s.BorderWidth(1),
 		s.BorderColor(BorderControl),
-		s.Background(BgWindow),
+		s.Background(BgSurface),
 		s.TextColor(TextPrimary),
 		s.Hover(s.Background(BgHover), s.BorderColor(BorderControl)),
 		s.Pressed(s.Background(BgPressed)),
 		s.Disabled(
-			s.Background(BgSurface),
+			s.Background(BgSurfaceSubtle),
 			s.TextColor(TextDisabled),
 			s.BorderColor(BorderSubtle),
 			s.Opacity(1),
@@ -422,12 +429,12 @@ var (
 		s.FontWeight(s.Medium),
 		s.BorderWidth(1),
 		s.BorderColor(BorderControl),
-		s.Background(BgWindow),
+		s.Background(BgSurface),
 		s.TextColor(TextPrimary),
 		s.Hover(s.Background(BgHover), s.BorderColor(BorderControl)),
 		s.Pressed(s.Background(BgPressed)),
 		s.Disabled(
-			s.Background(BgSurface),
+			s.Background(BgSurfaceSubtle),
 			s.TextColor(TextDisabled),
 			s.BorderColor(BorderSubtle),
 			s.Opacity(1),
@@ -443,12 +450,12 @@ var (
 		s.FontWeight(s.Medium),
 		s.BorderWidth(1),
 		s.BorderColor(BorderControl),
-		s.Background(BgWindow),
+		s.Background(BgSurface),
 		s.TextColor(TextSecondary),
 		s.Hover(s.Background(BgDangerHover), s.TextColor(DangerText), s.BorderColor(BorderDangerHover)),
 		s.Pressed(s.Background(BgDangerHover), s.TextColor(Danger)),
 		s.Disabled(
-			s.Background(BgSurface),
+			s.Background(BgSurfaceSubtle),
 			s.TextColor(TextDisabled),
 			s.BorderColor(BorderSubtle),
 			s.Opacity(1),

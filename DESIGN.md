@@ -7,6 +7,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 ## 1. 设计原则
 
 - **轻盈克制**：延续 uTools / macOS 原生启动器的清爽层次，用浅灰/柔和中性色区分结构，不用高饱和大色块压迫视觉。
+- **不透明、安静的中性画布**：主窗口是不透明面板（`mygo.WindowOptions` 不设置 `Transparent` / `Vibrancy`，不使用毛玻璃材质）。所有层次都由令牌绘制：浅灰画布 + 白色卡片 + 墨色文字 + 克制的靛蓝强调色 + 暖色提示，任何桌面背景上观感一致。
 - **对比度优先**：所有文字与背景（含选中态、悬停态、禁用态）必须保证可读性，禁止依赖 UI 框架的默认反白配色（例如浅底白字）。
 - **单一数据源**：颜色、字体层级、圆角、间距、组件尺寸和按钮样式全部收口于 [`internal/theme/theme.go`](internal/theme/theme.go)。
 - **焦点可预期**：通用搜索列表与插件市场列表通过 `.KeepFocus()` 保留顶栏输入焦点，不抢占键盘，不绘制突兀的蓝色焦点外框。
@@ -15,39 +16,39 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 
 ## 2. 颜色语义体系（浅色 + 深色）
 
-代码通过 `theme.*` 语义色（底层由 `style.LightDark(light, dark)` 驱动）自动跟随系统外观。
+代码通过 `theme.*` 语义色（底层由 `style.LightDark(light, dark)` 驱动）自动跟随系统外观。**所有令牌都是不透明色值**，不依赖窗口材质或半透明叠加。
 
 ### 2.1 画布与表面层级
 
 | Token | 浅色模式 | 深色模式 | 用途 |
 | --- | --- | --- | --- |
-| `BgWindow` | `#FFFFFF` | `#18181B` | 面板基准底色 / 次按钮背景 |
-| `BgSurface` | `#F7F8FA` | `#22252C` | 工具卡片背景、空态图标底色、禁用按钮底色 |
-| `BgSurfaceSubtle` | `#F3F4F6` | `#262931` | 顶栏分段容器、禁用主按钮底色 |
-| `BgSurfaceStrong` | `#E7EAEF` | `#323742` | 顶栏左侧工具分段标签底色 |
-| `BgResultField` | `#FFFFFF` | `#1B1E24` | 卡片内只读结果展示框 |
-| `BgFooter` | `rgba(0,0,0,0.022)` | `rgba(255,255,255,0.025)` | 页脚提示条微弱背景（保留毛玻璃透感） |
-| `BgBannerWarn` | `#FFFBEB` | `#2B2312` | 权限引导横幅背景 |
+| `BgWindow` | `#F2F2F3` | `#1B1B1D` | 面板画布底色（窗口背景） |
+| `BgSurface` | `#FFFFFF` | `#242427` | 工具卡片、次按钮与危险按钮常态底色、缩略图底框 |
+| `BgSurfaceSubtle` | `#E8E8EB` | `#2B2B2F` | 顶栏分段容器、禁用按钮底色 |
+| `BgSurfaceStrong` | `#DCDCE0` | `#34343A` | 顶栏左侧工具分段标签底色、粘贴图片芯片底色 |
+| `BgResultField` | `#F4F4F6` | `#1F1F22` | 卡片内只读结果展示框（相对卡片略微内凹） |
+| `BgFooter` | `#EDEDF0` | `#1F1F22` | 页脚提示条底色（不透明，仅比画布略深/略浅） |
+| `BgBannerWarn` | `#FDF6E3` | `#2A2413` | 权限引导横幅背景（暖色提示） |
 
 ### 2.2 交互状态色（悬停 / 选中 / 按下 / 危险悬停）
 
 | Token | 浅色模式 | 深色模式 | 用途 |
 | --- | --- | --- | --- |
-| `BgHover` | `#F3F4F7` | `#282C35` | 磁贴、列表行、次按钮悬停底色 |
-| `BgHoverStrong` | `#DCE0E8` | `#3E4451` | 顶栏关闭按钮 `×` 悬停底色 |
-| `BgSelected` | `#EAEFF6` | `#2E3440` | 列表选中行、首页选中磁贴底色 |
-| `BgPressed` | `#E2E7F0` | `#343A47` | 次按钮按下底色 |
-| `BgDangerHover` | `#FEF2F2` | `#3A1D21` | 移除/危险次按钮悬停与按下底色 |
+| `BgHover` | `#E9E9EC` | `#2E2E33` | 磁贴、列表行、次按钮悬停底色 |
+| `BgHoverStrong` | `#D9D9DE` | `#3C3C43` | 顶栏关闭按钮 `×` 悬停底色 |
+| `BgSelected` | `#E4E4E8` | `#35353B` | 列表选中行、首页选中磁贴底色（中性灰，不带强调色偏色） |
+| `BgPressed` | `#DCDCE1` | `#3A3A41` | 次按钮按下底色 |
+| `BgDangerHover` | `#FCEDED` | `#3A1F22` | 移除/危险次按钮悬停与按下底色、错误提示条底色 |
 
 ### 2.3 边框与分割线
 
 | Token | 浅色模式 | 深色模式 | 用途 |
 | --- | --- | --- | --- |
-| `BorderDivider` | `#EAECF0` | `#2F333D` | 顶栏/内容区/页脚 1px 分割线 |
-| `BorderSubtle` | `#E5E8EE` | `#343844` | 卡片、顶栏胶囊、结果框 1px 细边框 |
-| `BorderControl` | `#D5D9E2` | `#434957` | 次按钮与输入控件边框 |
-| `BorderSelected` | `#DCE2EC` | `#3B414E` | 首页选中磁贴 1px 边框 |
-| `BorderDangerHover` | `#FCA5A5` | `#7F1D1D` | 移除/危险按钮悬停边框 |
+| `BorderDivider` | `#E2E2E6` | `#2E2E33` | 顶栏/内容区/页脚 1px 分割线 |
+| `BorderSubtle` | `#E4E4E8` | `#333338` | 卡片、顶栏胶囊、结果框 1px 细边框 |
+| `BorderControl` | `#D2D2D8` | `#44444C` | 次按钮与输入控件边框 |
+| `BorderSelected` | `#D8D8DE` | `#3E3E45` | 首页选中磁贴 1px 边框 |
+| `BorderDangerHover` | `#F2B8B8` | `#7A2B2B` | 移除/危险按钮悬停边框 |
 
 ### 2.4 文字与语义状态色（对比度约束）
 
@@ -55,21 +56,21 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 
 | Token | 浅色模式 | 深色模式 | 用途 |
 | --- | --- | --- | --- |
-| `TextPrimary` | `#18181B` | `#F4F4F5` | 主标题、选中行标题、按钮主文字（严禁在浅底上变白） |
-| `TextSecondary` | `#525866` | `#A8B0C0` | 插件简介、次级按钮辅助文字 |
-| `TextMuted` | `#6B7280` | `#8E96A4` | 副标题、版本号、表单标签、页脚提示、占位提示 |
-| `TextDisabled` | `#9CA3AF` | `#6E7685` | 禁用按钮与不可操作态文字 |
+| `TextPrimary` | `#1C1C1E` | `#F3F3F4` | 主标题、选中行标题、按钮主文字（严禁在浅底上变白） |
+| `TextSecondary` | `#55555C` | `#B4B4BC` | 插件简介、次级按钮辅助文字 |
+| `TextMuted` | `#66666E` | `#9A9AA3` | 副标题、版本号、表单标签、页脚提示、占位提示 |
+| `TextDisabled` | `#85858D` | `#7A7A83` | 禁用按钮与不可操作态文字 |
 | `TextOnAccent` | `#FFFFFF` | `#FFFFFF` | 仅用于实心 `Accent` 主按钮及彩色图标内白色 SVG |
-| `Accent` | `#2563EB` | `#2563EB` | 主按钮底色、列表选中左侧细条、密码最高强度 |
-| `AccentHover` | `#1D4ED8` | `#3B82F6` | 主按钮悬停底色 |
-| `AccentPressed` | `#1E40AF` | `#1D4ED8` | 主按钮按下底色 |
-| `Success` | `#16A34A` | `#22C55E` | 密码「强」指示条 |
-| `SuccessBg` | `#ECFDF3` | `#132D21` | 「已添加」状态徽章底色 |
-| `SuccessText` | `#047857` | `#34D399` | 「已添加」状态徽章文字、体积减小反馈 |
-| `Warning` | `#D97706` | `#F59E0B` | 密码「中」强度指示条 |
-| `WarningText` | `#B45309` | `#FBBF24` | 体积增大警告文字（满足 AA 对比度） |
-| `Danger` | `#DC2626` | `#EF4444` | 密码「弱」强度指示条 |
-| `DangerText` | `#B91C1C` | `#FCA5A5` | 移除/危险按钮悬停文字 |
+| `Accent` | `#4C51D9` | `#5A60E0` | 主按钮底色、列表选中左侧细条、密码最高强度（靛蓝，仅用于少量焦点） |
+| `AccentHover` | `#4348C4` | `#6B70EA` | 主按钮悬停底色 |
+| `AccentPressed` | `#3A3FAE` | `#4E54CF` | 主按钮按下底色 |
+| `Success` | `#2F9E5E` | `#3FBF74` | 密码「强」指示条 |
+| `SuccessBg` | `#E9F7EF` | `#16301F` | 「已添加」状态徽章底色 |
+| `SuccessText` | `#0F6B3C` | `#5FD28F` | 「已添加」状态徽章文字、体积减小反馈 |
+| `Warning` | `#D08700` | `#E0A021` | 密码「中」强度指示条 |
+| `WarningText` | `#8A5A00` | `#E8B84A` | 体积增大警告文字（满足 AA 对比度） |
+| `Danger` | `#D64545` | `#E5484D` | 密码「弱」强度指示条 |
+| `DangerText` | `#A62B2B` | `#F5A3A3` | 移除/危险按钮悬停文字 |
 
 ---
 
@@ -111,7 +112,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 
 ### 4.3 图标与标准尺寸
 
-工具图标是 `internal/icons` 内嵌的 **256×256 透明底 PNG 图片**：图像模型生成的哑光 3D 插画，经 `design/brand/prep_icons` 归一化（按透明内容裁切、居中、内容长边占 86%、盒式降采样）后复制进来。图标是图片资源，不受主题令牌约束，但**必须是透明背景、无底板、无文字**，主体颜色在浅色（`#FFFFFF`）与深色（`#18181B`）背景上都要看得清。图标只有图片一种形式，没有 PNG 的条目不显示图标。
+工具图标是 `internal/icons` 内嵌的 **256×256 透明底 PNG 图片**：图像模型生成的哑光 3D 插画，经 `design/brand/prep_icons` 归一化（按透明内容裁切、居中、内容长边占 86%、盒式降采样）后复制进来。图标是图片资源，不受主题令牌约束，但**必须是透明背景、无底板、无文字**，主体颜色在浅色画布（`#F2F2F3` / 卡片 `#FFFFFF`）与深色画布（`#1B1B1D` / 卡片 `#242427`）上都要看得清。图标只有图片一种形式，没有 PNG 的条目不显示图标。
 
 - 顶栏工具图标：`20×20`
 - 列表行图标：`32×32`
@@ -127,9 +128,9 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | 层级 | Style Token | 适用场景 | 样式要点 |
 | --- | --- | --- | --- |
 | **Primary（主操作）** | `ButtonPrimaryCompactStyle` / `ButtonPrimaryActionStyle` | 添加插件、复制主结果、前往授权 | `Accent` 实心底 + `TextOnAccent` 白字 + 无边框；禁用时切换 `BgSurfaceSubtle` + `TextDisabled` |
-| **Secondary（次操作）** | `ButtonSecondaryCompactStyle` / `ButtonSecondaryActionStyle` | 暂停/继续、重新生成、填入当前、重新检查 | `BgWindow` 底 + `TextPrimary` + `1px BorderControl`；悬停 `BgHover` |
+| **Secondary（次操作）** | `ButtonSecondaryCompactStyle` / `ButtonSecondaryActionStyle` | 暂停/继续、重新生成、填入当前、重新检查 | `BgSurface` 底 + `TextPrimary` + `1px BorderControl`；悬停 `BgHover` |
 | **Danger（移除/破坏性）** | `ButtonDangerCompactStyle` | 插件市场「移除」等撤销操作 | 常态同弱化次按钮（`TextSecondary`），悬停时切换 `BgDangerHover` + `DangerText` + `BorderDangerHover` |
-| **Disabled（禁用态）** | 内置 `s.Disabled(...)` | 结果无效时禁用「复制」 | 保持 `Opacity(1)`，使用 `BgSurface` 底色 + `TextDisabled` 文字 + `BorderSubtle` 边框，清晰传达不可点击 |
+| **Disabled（禁用态）** | 内置 `s.Disabled(...)` | 结果无效时禁用「复制」 | 保持 `Opacity(1)`，使用 `BgSurfaceSubtle` 底色 + `TextDisabled` 文字 + `BorderSubtle` 边框，清晰传达不可点击 |
 
 插件市场同一行内的「添加」与「移除」按钮必须保持完全一致的高度（`26pt`）、最小宽度（`60pt`）、字号（`12pt`）与圆角（`6pt`）。
 

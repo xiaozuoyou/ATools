@@ -321,13 +321,13 @@ func (a *atoolsApp) ensureWindow() *mygo.Window {
 		return a.win
 	}
 
+	// 面板使用不透明主题画布（internal/theme），不再叠加毛玻璃材质：
+	// 颜色层次完全由设计令牌绘制，任何背景上都保持一致。
 	w := mygo.NewWindow(mygo.WindowOptions{
 		Title:        appName,
 		Panel:        true,
 		Hidden:       true,
 		Frameless:    true,
-		Transparent:  true,
-		Vibrancy:     mygo.VibrancyGlass,
 		CornerRadius: theme.RadiusWindow,
 		Width:        appview.PanelWidth,
 		Height:       appview.PanelHeight,
