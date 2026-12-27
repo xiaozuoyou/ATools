@@ -66,6 +66,7 @@ type atoolsApp struct {
 	launcher    *launcherfeature.Feature
 	fileSearch  *filesearchfeature.Feature
 	compressor  *imgcompressfeature.Feature
+	translate   *translatefeature.Feature
 	panel       *appview.Panel
 	win         *mygo.Window
 	tray        *mygo.Tray
@@ -251,10 +252,11 @@ func (a *atoolsApp) ready() {
 			a.saveImage("保存二维码 PNG", name, data, done)
 		},
 	}))
-	a.registry.Register(translatefeature.NewWithOptions(translatefeature.Options{
+	a.translate = translatefeature.NewWithOptions(translatefeature.Options{
 		CopyText:         a.copyToolText,
 		GetProxySettings: a.getProxySettings,
-	}))
+	})
+	a.registry.Register(a.translate)
 	a.registry.Register(settingsfeature.New(settingsfeature.Options{
 		Updates:              a.updates,
 		GetState:             a.settingsState,
@@ -379,6 +381,9 @@ func (a *atoolsApp) shutdown() {
 	}
 	if a.fileSearch != nil {
 		a.fileSearch.Close()
+	}
+	if a.translate != nil {
+		a.translate.StopSpeech()
 	}
 	if a.tray != nil {
 		a.tray.Destroy()
@@ -827,6 +832,9 @@ func (a *atoolsApp) centerWindowOn(w *mygo.Window, d mygo.Display, ww, wh int) {
 func (a *atoolsApp) hide() {
 	if a.compressor != nil {
 		a.compressor.CancelBatch()
+	}
+	if a.translate != nil {
+		a.translate.StopSpeech()
 	}
 	if a.win != nil && !a.win.IsDestroyed() {
 		a.win.Hide()

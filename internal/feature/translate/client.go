@@ -38,8 +38,9 @@ type Response struct {
 
 // Client calls the public Google Translate endpoint using Go's net/http and system proxy defaults.
 type Client struct {
-	endpoint   string
-	httpClient *http.Client
+	endpoint    string
+	ttsEndpoint string
+	httpClient  *http.Client
 }
 
 func newDefaultHTTPClient() *http.Client {
@@ -68,9 +69,19 @@ func NewClient(endpoint string, httpClient *http.Client) *Client {
 		httpClient = newDefaultHTTPClient()
 	}
 	return &Client{
-		endpoint:   endpoint,
-		httpClient: httpClient,
+		endpoint:    endpoint,
+		ttsEndpoint: defaultTTSEndpoint,
+		httpClient:  httpClient,
 	}
+}
+
+// SetTTSEndpoint overrides the Google Translate TTS endpoint (primarily for tests).
+func (c *Client) SetTTSEndpoint(endpoint string) {
+	if strings.TrimSpace(endpoint) == "" {
+		c.ttsEndpoint = defaultTTSEndpoint
+		return
+	}
+	c.ttsEndpoint = endpoint
 }
 
 // ResolveLanguages decides (sourceLang, targetLang) for mode and input text.

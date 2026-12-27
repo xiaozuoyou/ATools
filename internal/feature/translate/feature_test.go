@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -337,5 +338,327 @@ started:
 	waitForCondition(t, tt, func() bool { return tt.HasText("最新译文") }, "superseding translation")
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestTranslateTTSViewInteractionsAndStop(t *testing.T) {
+	var ttsMu sync.Mutex
+	type ttsCall struct {
+		lang string
+		text string
+	}
+	var ttsCalls []ttsCall
+	var failTTS atomic.Bool
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tts" {
+			if failTTS.Load() {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			q := r.URL.Query()
+			ttsMu.Lock()
+			ttsCalls = append(ttsCalls, ttsCall{lang: q.Get("tl"), text: q.Get("q")})
+			ttsMu.Unlock()
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write([]byte("ID3-audio:" + q.Get("tl")))
+			return
+		}
+		q := r.URL.Query()
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(q.Get("q"), "bonjour") {
+			_, _ = w.Write([]byte(`[[["你好","bonjour"]],null,"fr"]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[[["你好世界","hello world"]],null,"en"]`))
+	})
+
+	type playEvent struct {
+		started  chan struct{}
+		canceled chan struct{}
+		release  chan struct{}
+	}
+	var playMu sync.Mutex
+	var activePlay *playEvent
+	newPlay := func() *playEvent {
+		ev := &playEvent{
+			started:  make(chan struct{}),
+			canceled: make(chan struct{}),
+			release:  make(chan struct{}),
+		}
+		playMu.Lock()
+		activePlay = ev
+		playMu.Unlock()
+		return ev
+	}
+
+	var playCount atomic.Int32
+	f := NewWithEndpoint(nil, "https://translate.test/single", newTestHTTPClient(handler, 2*time.Second))
+	f.client.SetTTSEndpoint("https://translate.test/tts")
+	f.debounceDelay = 0
+	f.playAudio = func(ctx context.Context, _ []byte) error {
+		playCount.Add(1)
+		ev := newPlay()
+		close(ev.started)
+		select {
+		case <-ctx.Done():
+			close(ev.canceled)
+			return ctx.Err()
+		case <-ev.release:
+			return nil
+		}
+	}
+
+	tt := ui.NewTester(func() { f.RenderView(feature.ViewHost{}) }, 680, 360)
+	defer tt.Close()
+
+	// Empty state: speech buttons are disabled and clicking must not invoke TTS.
+	_ = tt.Click("朗读原文")
+	_ = tt.Click("朗读译文")
+	tt.Frame()
+	if playCount.Load() != 0 {
+		t.Fatalf("empty text must not start TTS, playCount=%d", playCount.Load())
+	}
+
+	// Type English text and wait for translation.
+	if err := tt.Focus("原文输入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("hello world")
+	waitForCondition(t, tt, func() bool { return tt.HasText("你好世界") }, "translated text 你好世界")
+
+	// Click 朗读原文 -> starts playback with detectedLang "en" and displays "停止".
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatalf("click 朗读原文: %v", err)
+	}
+	waitForCondition(t, tt, func() bool { return tt.HasText("停止") }, "source playback active")
+	playMu.Lock()
+	firstPlay := activePlay
+	playMu.Unlock()
+	if firstPlay == nil {
+		t.Fatal("firstPlay not started")
+	}
+	<-firstPlay.started
+
+	// Switch to 朗读译文 -> cancels first playback and starts target playback ("zh-CN").
+	if err := tt.Click("朗读译文"); err != nil {
+		t.Fatalf("click 朗读译文: %v", err)
+	}
+	select {
+	case <-firstPlay.canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("switching to target did not cancel source playback")
+	}
+	waitForCondition(t, tt, func() bool { return playCount.Load() == 2 && tt.HasText("停止") }, "target playback active")
+	playMu.Lock()
+	secondPlay := activePlay
+	playMu.Unlock()
+	<-secondPlay.started
+
+	// Clicking 朗读译文 again stops playback.
+	if err := tt.Click("朗读译文"); err != nil {
+		t.Fatalf("click 朗读译文 to stop: %v", err)
+	}
+	select {
+	case <-secondPlay.canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("clicking active 朗读译文 did not stop playback")
+	}
+	waitForCondition(t, tt, func() bool { return !tt.HasText("停止") && !tt.HasText("加载中…") }, "playback stopped state")
+
+	// Start source playback then clear text -> must cancel playback immediately.
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatalf("click 朗读原文 again: %v", err)
+	}
+	waitForCondition(t, tt, func() bool { return playCount.Load() == 3 && tt.HasText("停止") }, "third playback active")
+	playMu.Lock()
+	thirdPlay := activePlay
+	playMu.Unlock()
+	<-thirdPlay.started
+
+	if err := tt.Click("清空原文"); err != nil {
+		t.Fatalf("click 清空原文: %v", err)
+	}
+	select {
+	case <-thirdPlay.canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("clearing text did not cancel playback")
+	}
+	waitForCondition(t, tt, func() bool { return !tt.HasText("停止") }, "playback reset after clear")
+
+	// Type French text -> detectedLang "fr" used for source TTS, and StopSpeech() cancels on window hide.
+	if err := tt.Focus("原文输入"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("bonjour")
+	waitForCondition(t, tt, func() bool { return tt.HasText("检测：法文") }, "french detected")
+
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatalf("click 朗读原文 for French: %v", err)
+	}
+	waitForCondition(t, tt, func() bool { return playCount.Load() == 4 && tt.HasText("停止") }, "fourth playback active")
+	playMu.Lock()
+	fourthPlay := activePlay
+	playMu.Unlock()
+	<-fourthPlay.started
+
+	f.StopSpeech()
+	select {
+	case <-fourthPlay.canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("StopSpeech did not cancel playback")
+	}
+	waitForCondition(t, tt, func() bool { return !tt.HasText("停止") }, "playback reset after StopSpeech")
+
+	// TTS HTTP failure displays speech error banner without triggering translation retry button.
+	failTTS.Store(true)
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatalf("click 朗读原文 on TTS error: %v", err)
+	}
+	waitForCondition(t, tt, func() bool { return tt.HasText("HTTP 502") }, "TTS HTTP 502 error")
+	if tt.HasText("重试翻译") {
+		t.Fatalf("TTS failure must not show translate retry button; texts=%q", tt.Texts())
+	}
+
+	ttsMu.Lock()
+	gotCalls := append([]ttsCall(nil), ttsCalls...)
+	ttsMu.Unlock()
+	wantCalls := []ttsCall{
+		{lang: "en", text: "hello world"},
+		{lang: "zh-CN", text: "你好世界"},
+		{lang: "en", text: "hello world"},
+		{lang: "fr", text: "bonjour"},
+	}
+	if len(gotCalls) != len(wantCalls) {
+		t.Fatalf("ttsCalls = %+v, want %+v", gotCalls, wantCalls)
+	}
+	for i := range wantCalls {
+		if gotCalls[i] != wantCalls[i] {
+			t.Fatalf("ttsCalls[%d] = %+v, want %+v", i, gotCalls[i], wantCalls[i])
+		}
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
+	}
+}
+
+func TestTranslateTTSLoadingCancelAndManualDirection(t *testing.T) {
+	fetchStarted := make(chan struct{}, 1)
+	fetchCanceled := make(chan struct{}, 1)
+	var ttsMu sync.Mutex
+	var gotLangs []string
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tts" {
+			lang := r.URL.Query().Get("tl")
+			ttsMu.Lock()
+			gotLangs = append(gotLangs, lang)
+			count := len(gotLangs)
+			ttsMu.Unlock()
+			if count == 1 {
+				fetchStarted <- struct{}{}
+				<-r.Context().Done()
+				fetchCanceled <- struct{}{}
+				return
+			}
+			w.Header().Set("Content-Type", "audio/mpeg")
+			_, _ = w.Write([]byte("ID3-ok"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("tl") == "en" {
+			_, _ = w.Write([]byte(`[[["Good morning","早上好"]],null,"zh-CN"]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[[["早上好","Good morning"]],null,"en"]`))
+	})
+
+	playEntered := make(chan struct{}, 1)
+	playCanceled := make(chan struct{}, 1)
+	f := NewWithEndpoint(nil, "https://translate.test/single", newTestHTTPClient(handler, 2*time.Second))
+	f.client.SetTTSEndpoint("https://translate.test/tts")
+	f.debounceDelay = 0
+	f.playAudio = func(ctx context.Context, _ []byte) error {
+		playEntered <- struct{}{}
+		<-ctx.Done()
+		playCanceled <- struct{}{}
+		return ctx.Err()
+	}
+
+	tt := ui.NewTester(func() {
+		f.RenderView(feature.ViewHost{
+			InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: "早上好"},
+		})
+	}, 680, 340)
+	closed := false
+	defer func() {
+		if !closed {
+			tt.Close()
+		}
+	}()
+
+	waitForCondition(t, tt, func() bool { return tt.HasText("Good morning") }, "initial translation")
+
+	// Click 朗读原文 while fetch hangs -> shows 加载中…, clicking again cancels in-flight HTTP fetch.
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatalf("click 朗读原文: %v", err)
+	}
+	select {
+	case <-fetchStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("TTS fetch did not start")
+	}
+	waitForCondition(t, tt, func() bool { return tt.HasText("加载中…") }, "loading feedback")
+
+	if err := tt.Click("朗读原文"); err != nil {
+		t.Fatalf("cancel loading 朗读原文: %v", err)
+	}
+	select {
+	case <-fetchCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("clicking during loading did not cancel TTS HTTP request")
+	}
+	waitForCondition(t, tt, func() bool { return !tt.HasText("加载中…") }, "loading cleared after cancel")
+
+	// Switch to manual 英 → 中 and speak target ("zh-CN"), then close tester (ui.OnCleanup) -> cancels playback.
+	if err := tt.Click("英 → 中"); err != nil {
+		t.Fatalf("switch to 英 → 中: %v", err)
+	}
+	waitForCondition(t, tt, func() bool { return tt.HasText("早上好") && tt.HasText("英文 → 中文") }, "manual 英 → 中 translation")
+
+	if err := tt.Click("朗读译文"); err != nil {
+		t.Fatalf("click 朗读译文: %v", err)
+	}
+	select {
+	case <-playEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("target TTS playback did not start")
+	}
+	waitForCondition(t, tt, func() bool { return tt.HasText("停止") }, "playing feedback")
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("static effects: %v", st)
+	}
+
+	tt.Close()
+	closed = true
+	select {
+	case <-playCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("closing view did not cancel active TTS playback")
+	}
+
+	ttsMu.Lock()
+	langs := append([]string(nil), gotLangs...)
+	ttsMu.Unlock()
+	if len(langs) != 2 || langs[0] != "zh-CN" || langs[1] != "zh-CN" {
+		t.Fatalf("gotLangs = %v, want [zh-CN zh-CN]", langs)
 	}
 }

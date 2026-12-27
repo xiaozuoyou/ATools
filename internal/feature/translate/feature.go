@@ -1,11 +1,14 @@
 package translatefeature
 
 import (
+	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"atools/internal/async"
 	"atools/internal/feature"
 	"atools/internal/icons"
 	"atools/internal/version"
@@ -18,12 +21,19 @@ const (
 type Options struct {
 	CopyText         func(string) error
 	GetProxySettings func() ProxySettings
+	PlayAudio        func(context.Context, []byte) error
+	TTSEndpoint      string
 }
 
 type Feature struct {
 	copyText      func(string) error
 	client        *Client
+	playAudio     func(context.Context, []byte) error
 	debounceDelay time.Duration
+
+	speechMu     sync.Mutex
+	speechRunner *async.Runner
+	speechReset  func()
 }
 
 var (
@@ -37,11 +47,74 @@ func New(copyText func(string) error) *Feature {
 }
 
 func NewWithOptions(opts Options) *Feature {
-	return NewWithEndpoint(opts.CopyText, "", newHTTPClientWithProxy(opts.GetProxySettings))
+	f := NewWithEndpoint(opts.CopyText, "", newHTTPClientWithProxy(opts.GetProxySettings))
+	if opts.PlayAudio != nil {
+		f.playAudio = opts.PlayAudio
+	}
+	if strings.TrimSpace(opts.TTSEndpoint) != "" {
+		f.client.SetTTSEndpoint(opts.TTSEndpoint)
+	}
+	return f
 }
 
 func NewWithEndpoint(copyText func(string) error, endpoint string, httpClient *http.Client) *Feature {
-	return &Feature{copyText: copyText, client: NewClient(endpoint, httpClient), debounceDelay: 450 * time.Millisecond}
+	return &Feature{
+		copyText:      copyText,
+		client:        NewClient(endpoint, httpClient),
+		playAudio:     playMP3Audio,
+		debounceDelay: 450 * time.Millisecond,
+	}
+}
+
+// StopSpeech cancels any active TTS request or audio playback immediately.
+func (f *Feature) StopSpeech() {
+	if f == nil {
+		return
+	}
+	f.speechMu.Lock()
+	runner := f.speechRunner
+	reset := f.speechReset
+	f.speechMu.Unlock()
+
+	if runner != nil {
+		runner.Cancel()
+	}
+	if reset != nil {
+		reset()
+	}
+}
+
+func (f *Feature) setSpeechController(runner *async.Runner, reset func()) {
+	f.speechMu.Lock()
+	prevRunner := f.speechRunner
+	prevReset := f.speechReset
+	f.speechRunner = runner
+	f.speechReset = reset
+	f.speechMu.Unlock()
+
+	if prevRunner != nil && prevRunner != runner {
+		prevRunner.Cancel()
+	}
+	if prevReset != nil {
+		prevReset()
+	}
+}
+
+func (f *Feature) clearSpeechController(runner *async.Runner) {
+	f.speechMu.Lock()
+	if f.speechRunner == runner {
+		f.speechRunner = nil
+		f.speechReset = nil
+	}
+	f.speechMu.Unlock()
+}
+
+func (f *Feature) speakText(ctx context.Context, text, lang string, onPlaying func()) error {
+	play := f.playAudio
+	if play == nil {
+		play = playMP3Audio
+	}
+	return speakChunks(ctx, f.client.FetchTTS, play, text, lang, onPlaying)
 }
 
 // Meta describes the translate plugin for the home grid and Plugin Market.

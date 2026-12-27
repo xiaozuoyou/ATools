@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -48,6 +49,12 @@ var (
 		s.Gap(theme.SpaceMD),
 		s.NoShrink(true),
 	)
+	trCardActionsStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(theme.SpaceSM),
+		s.NoShrink(true),
+	)
 	trCardHeaderStyle = s.Of(
 		s.Height(theme.BtnHeightCompact),
 		s.Direction(s.Horizontal),
@@ -60,11 +67,13 @@ var (
 		s.FontSize(theme.FontSizeSub),
 		s.FontWeight(s.Semibold),
 		s.TextColor(theme.TextMuted),
+		s.NoShrink(true),
 	)
 	trMetaHintStyle = s.Of(
 		s.FontSize(theme.FontSizeMicro),
 		s.FontFeatures("tnum"),
 		s.TextColor(theme.TextMuted),
+		s.SingleLine(true),
 	)
 	trSourceAreaStyle = s.Of(
 		s.Width(s.Fill),
@@ -100,6 +109,22 @@ var (
 	)
 )
 
+type speechSide int
+
+const (
+	speechSideNone speechSide = iota
+	speechSideSource
+	speechSideTarget
+)
+
+type speechPhase int
+
+const (
+	speechIdle speechPhase = iota
+	speechLoading
+	speechPlaying
+)
+
 // RenderView renders the interactive Google translation panel following DESIGN.md tokens.
 func (f *Feature) RenderView(host feature.ViewHost) {
 	c := ui.Current()
@@ -113,18 +138,38 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	sourceText := ui.NewSignal(initialText)
 	translatedText := ui.NewSignal("")
 	detectedLang := ui.NewSignal("")
+	targetLang := ui.NewSignal("")
 	loading := ui.NewSignal(false)
 	errMsg := ui.NewSignal("")
 	copied := ui.NewSignal(false)
 
+	speechSideSig := ui.NewSignal(speechSideNone)
+	speechPhaseSig := ui.NewSignal(speechIdle)
+	speechErr := ui.NewSignal("")
+	var speechGen atomic.Uint64
+
 	runner := async.NewRunner(nil)
+	speechRunner := async.NewRunner(nil)
 	var (
 		cancelDebounce  func()
 		cancelCopyTimer func()
 		cancelInitTimer func()
 	)
 
+	f.setSpeechController(speechRunner, func() {
+		speechGen.Add(1)
+		c.Post(func() {
+			if !speechRunner.Closed() {
+				speechSideSig.Set(speechSideNone)
+				speechPhaseSig.Set(speechIdle)
+			}
+		})
+	})
+
 	ui.OnCleanup(func() {
+		speechGen.Add(1)
+		f.clearSpeechController(speechRunner)
+		speechRunner.Close()
 		runner.Close()
 		if cancelDebounce != nil {
 			cancelDebounce()
@@ -136,6 +181,78 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			cancelInitTimer()
 		}
 	})
+
+	stopSpeech := func() {
+		speechGen.Add(1)
+		speechRunner.Cancel()
+		speechSideSig.Set(speechSideNone)
+		speechPhaseSig.Set(speechIdle)
+		speechErr.Set("")
+	}
+
+	toggleSpeech := func(side speechSide) {
+		if speechRunner.Closed() {
+			return
+		}
+		if speechSideSig.Peek() == side && speechPhaseSig.Peek() != speechIdle {
+			stopSpeech()
+			return
+		}
+
+		mode := DirectionMode(modeIdx.Peek())
+		var text, lang string
+		switch side {
+		case speechSideSource:
+			text = strings.TrimSpace(sourceText.Peek())
+			lang = ResolveSourceSpeechLang(mode, text, detectedLang.Peek())
+		case speechSideTarget:
+			text = strings.TrimSpace(translatedText.Peek())
+			lang = ResolveTargetSpeechLang(mode, sourceText.Peek(), targetLang.Peek())
+		}
+		if text == "" {
+			stopSpeech()
+			return
+		}
+
+		gen := speechGen.Add(1)
+		speechErr.Set("")
+		speechSideSig.Set(side)
+		speechPhaseSig.Set(speechLoading)
+
+		async.Run(speechRunner, func(ctx context.Context) error {
+			return f.speakText(ctx, text, lang, func() {
+				c.Post(func() {
+					if !speechRunner.Closed() && speechGen.Load() == gen {
+						speechPhaseSig.Set(speechPlaying)
+					}
+				})
+			})
+		}, c.Post, func(err error) {
+			if speechGen.Load() != gen {
+				return
+			}
+			speechSideSig.Set(speechSideNone)
+			speechPhaseSig.Set(speechIdle)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				speechErr.Set(err.Error())
+			}
+		})
+	}
+
+	speechButtonText := func(side speechSide) func() string {
+		return func() string {
+			curSide, curPhase := speechSideSig.Get(), speechPhaseSig.Get()
+			if curSide == side {
+				switch curPhase {
+				case speechLoading:
+					return "加载中…"
+				case speechPlaying:
+					return "停止"
+				}
+			}
+			return "朗读"
+		}
+	}
 
 	runTranslate := func() {
 		if runner.Closed() {
@@ -151,12 +268,18 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			loading.Set(false)
 			translatedText.Set("")
 			detectedLang.Set("")
+			targetLang.Set("")
 			errMsg.Set("")
+			stopSpeech()
 			return
 		}
 
 		mode := DirectionMode(modeIdx.Peek())
 		translatedText.Set("")
+		targetLang.Set("")
+		if speechSideSig.Peek() == speechSideTarget {
+			stopSpeech()
+		}
 		copied.Set(false)
 		loading.Set(true)
 		errMsg.Set("")
@@ -180,6 +303,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			errMsg.Set("")
 			translatedText.Set(res.resp.Translated)
 			detectedLang.Set(res.resp.DetectedLang)
+			targetLang.Set(res.resp.TargetLang)
 		})
 	}
 
@@ -223,6 +347,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	clearAll := func() {
+		stopSpeech()
 		sourceText.Set("")
 		copied.Set(false)
 		runTranslate()
@@ -235,6 +360,10 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 		lastSource = next
+		detectedLang.Set("")
+		if strings.TrimSpace(next) == "" || speechSideSig.Peek() == speechSideSource {
+			stopSpeech()
+		}
 		scheduleTranslate()
 	})
 
@@ -245,6 +374,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			return
 		}
 		lastMode = next
+		stopSpeech()
 		if strings.TrimSpace(sourceText.Peek()) != "" {
 			runTranslate()
 		}
@@ -296,17 +426,24 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			ui.Column().Style(trCardStyle).Children(func() {
 				ui.Row().Style(trCardHeaderStyle).Children(func() {
 					ui.Text("原文").Style(trCardTitleStyle)
-					ui.Text(func() string {
-						txt := strings.TrimSpace(sourceText.Get())
-						if txt == "" {
-							return "⌘ + Enter 立即翻译"
-						}
-						chars := fmt.Sprintf("%d 字", utf8.RuneCountInString(txt))
-						if det := LangDisplayName(detectedLang.Get()); det != "" && modeIdx.Get() == int(ModeAuto) {
-							return fmt.Sprintf("检测：%s · %s", det, chars)
-						}
-						return DirectionLabel(DirectionMode(modeIdx.Get()), txt) + " · " + chars
-					}).Label("原文状态").Style(trMetaHintStyle)
+					ui.Row().Style(trCardActionsStyle).Children(func() {
+						ui.Text(func() string {
+							txt := strings.TrimSpace(sourceText.Get())
+							if txt == "" {
+								return "⌘ + Enter 立即翻译"
+							}
+							chars := fmt.Sprintf("%d 字", utf8.RuneCountInString(txt))
+							if det := LangDisplayName(detectedLang.Get()); det != "" && modeIdx.Get() == int(ModeAuto) {
+								return fmt.Sprintf("检测：%s · %s", det, chars)
+							}
+							return DirectionLabel(DirectionMode(modeIdx.Get()), txt) + " · " + chars
+						}).Label("原文状态").Style(trMetaHintStyle)
+						ui.Button(speechButtonText(speechSideSource)).
+							Label("朗读原文").
+							Disabled(func() bool { return strings.TrimSpace(sourceText.Get()) == "" }).
+							Style(theme.ButtonSecondaryCompactStyle).
+							OnClick(func() { toggleSpeech(speechSideSource) })
+					})
 				})
 				ui.TextArea(sourceText).
 					Placeholder("输入或粘贴原文…").
@@ -318,13 +455,18 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			ui.Column().Style(trCardStyle).Children(func() {
 				ui.Row().Style(trCardHeaderStyle).Children(func() {
 					ui.Text("译文 · Google").Label("译文标题").Style(trCardTitleStyle)
-					ui.Row().Style(trTopActionsStyle).Children(func() {
+					ui.Row().Style(trCardActionsStyle).Children(func() {
 						ui.Show(func() bool { return errMsg.Get() != "" }, func() {
 							ui.Button("重试").
 								Label("重试翻译").
 								Style(theme.ButtonSecondaryCompactStyle).
 								OnClick(runTranslate)
 						})
+						ui.Button(speechButtonText(speechSideTarget)).
+							Label("朗读译文").
+							Disabled(func() bool { return strings.TrimSpace(translatedText.Get()) == "" }).
+							Style(theme.ButtonSecondaryCompactStyle).
+							OnClick(func() { toggleSpeech(speechSideTarget) })
 						ui.Button(func() string {
 							if copied.Get() {
 								return "已复制"
@@ -351,6 +493,12 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						ui.Text(translatedText).Label("译文结果").Style(trResultTextStyle).Selectable()
 					})
 				})
+			})
+		})
+
+		ui.Show(func() bool { return speechErr.Get() != "" }, func() {
+			ui.Box().Style(trErrorBoxStyle).Children(func() {
+				ui.Text(speechErr).Label("朗读错误提示").Style(trErrorTextStyle)
 			})
 		})
 	})
