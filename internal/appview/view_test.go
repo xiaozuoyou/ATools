@@ -61,6 +61,9 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Fixture: start from a single enabled plugin so the enable/disable flow
+	// below stays deterministic whatever the shipped defaults are.
+	cfg.SetEnabledList([]string{clipboardfeature.FeatureID})
 
 	var wroteItems []history.Item
 	var copiedTexts []string
@@ -111,7 +114,7 @@ func TestHomeGridPluginMarketEnableDisableAndTools(t *testing.T) {
 
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 
-	// Default home shows Plugin Market + default-enabled Clipboard ONLY (not disabled tools or raw history).
+	// Home shows Plugin Market + the enabled Clipboard ONLY (not disabled tools or raw history).
 	if !tt.HasText("最近使用") || !tt.HasText("插件市场") || !tt.HasText("剪贴板") {
 		t.Fatalf("missing default home tiles: %q", tt.Texts())
 	}

@@ -11,7 +11,7 @@ Logo、App 图标与 22 个工具图标的源文件与处理工具。
 | `prep_icons/` | 图标归一化工具：按透明内容裁切 → 居中 → 缩放 |
 | `icons-png/` | 22 个图标的 256×256 透明底 PNG（最终产物，复制到 `internal/icons/`） |
 | `render/` | 真实 UI 离屏渲染截图（首页 / 插件市场 / 搜索结果，浅色与深色） |
-| `tray-32.png` | 托盘图标（模板图标）放大图 |
+| `tray-32.png` | 菜单栏图标（模板图标，32×32） |
 
 ## 图标怎么来的
 
@@ -46,4 +46,4 @@ cp design/brand/icons-png/*.png internal/icons/
 - 图标内不要出现文字（20~42px 下必然糊掉）。
 - 质感统一用**哑光 3D**，不要玻璃/水晶质感；生成提示词只写「主体 + 配色 + 哑光 3D 风格 + 透明背景生成」。
 - 主体语义要一眼可懂，宁可用通用符号（链条链接、购物袋）也不要自造符号。
-- App 图标：`resources/icon.png`（1024×1024），由 `logo/logo-v3.svg` 渲染；托盘图标在 `main.go` 的 `trayIconPNG()`。
+- App 图标：`resources/icon.png`（1024×1024），由 `logo/logo-v3.svg` 渲染；菜单栏图标由 `internal/trayicon` 按同一套 Logo 几何生成（模板图标，32×32，右腿半调呼应 Logo 蓝腿）。

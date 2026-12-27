@@ -34,7 +34,7 @@ ATools/
     ├── clipboard/                # 剪贴板防自写循环协调器（Coordinator）
     ├── config/                   # config.json 原子读写、旧配置兼容、快捷键与代理 URL 校验
     ├── feature/                  # 统一功能注册表（Registry）与扩展接口定义
-    │   ├── clipboard/            # 剪贴板历史插件（默认启用）
+    │   ├── clipboard/            # 剪贴板历史插件
     │   ├── timestamp/            # 时间戳转换插件（自定义视图 + 上下文识别）
     │   ├── urlencode/            # URL 编解码插件（列表交互 + 上下文识别）
     │   ├── random/               # 随机数/密码/UUID 生成插件（自定义视图）
@@ -59,7 +59,7 @@ ATools/
 
 | 接口 | 适用场景 | 关键约定 |
 | :--- | :--- | :--- |
-| `feature.Feature` | 所有内置工具的基础接口（`Meta()`、`Match()`、`MatchScoped()`） | `Metadata` 需填全 `ID`、`Name`、`Description`、`Version`、`Keywords`、`IconPNG`；图标用 `icons.PNG("<name>")`（`internal/icons`，256×256 透明底 PNG，没有图片就不显示图标）；非默认插件不放进 `config.DefaultEnabledPlugins` |
+| `feature.Feature` | 所有内置工具的基础接口（`Meta()`、`Match()`、`MatchScoped()`） | `Metadata` 需填全 `ID`、`Name`、`Description`、`Version`、`Keywords`、`IconPNG`；图标用 `icons.PNG("<name>")`（`internal/icons`，256×256 透明底 PNG，没有图片就不显示图标）；官方插件默认全部启用，新增官方插件需把 ID 加进 `config.DefaultEnabledPlugins` |
 | `feature.ContextMatcher` | 需要根据首页输入或唤醒剪贴板内容主动推荐入口的插件（`MatchInput(InputPayload)`） | 仅在插件已启用时由 `Registry.SearchInput` / `SearchContext` 调用；禁用插件绝不出建议 |
 | `feature.CustomViewFeature` | 进入后展示独立原生交互界面的工具（`RenderView(ViewHost)`） | 通过 `ViewHost.InitialInput` 接收带入内容；必须遵守 `DESIGN.md` 与 `internal/theme`；使用 `ui.OnCleanup` 清理副作用 |
 | `feature.ContextActionProvider` | 不依赖插件开关、不显示在首页磁贴或插件市场的系统级快捷动作 | 通过 `Registry.AddContextActionProvider(...)` 注册（如 `internal/quickaction`），需保持高信噪比、避免误报 |

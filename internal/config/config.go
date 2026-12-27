@@ -42,8 +42,23 @@ const (
 	fileName = "config.json"
 )
 
-// DefaultEnabledPlugins lists built-in plugins enabled on first launch.
-var DefaultEnabledPlugins = []string{"clipboard"}
+// DefaultEnabledPlugins lists built-in plugins enabled on first launch: every
+// official plugin ships enabled and users remove the ones they do not need in
+// the Plugin Market. Keep in sync with the plugins main.go registers.
+var DefaultEnabledPlugins = []string{
+	"clipboard",
+	"timestamp",
+	"calculator",
+	"urlencode",
+	"random",
+	"launcher",
+	"imgcompress",
+	"imgconvert",
+	"crop",
+	"imgresize",
+	"removebg",
+	"translate",
+}
 
 // Config holds persisted user settings for ATools.
 type Config struct {

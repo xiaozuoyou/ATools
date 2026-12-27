@@ -165,6 +165,13 @@ func (p *Panel) Refresh() {
 	p.revision.Update(func(v uint64) uint64 { return v + 1 })
 }
 
+// OpenFeature enters a feature from outside the panel (the tray menu), the
+// same way clicking its home tile does. System features such as settings are
+// always reachable; plugins still have to be enabled.
+func (p *Panel) OpenFeature(id string) {
+	p.enterFeature(id)
+}
+
 // SetRecentOrder updates the MRU feature order displayed on the home screen.
 func (p *Panel) SetRecentOrder(ids []string) {
 	p.recentIDs.Set(slices.Clone(ids))

@@ -1,16 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"log"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,6 +41,7 @@ import (
 	"atools/internal/quickaction"
 	"atools/internal/recent"
 	"atools/internal/theme"
+	"atools/internal/trayicon"
 	"atools/internal/updates"
 	"atools/internal/version"
 )
@@ -929,7 +925,7 @@ func (a *atoolsApp) toggle() {
 func (a *atoolsApp) setupTray() {
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:             "atools-tray",
-		Icon:           trayIconPNG(),
+		Icon:           trayicon.PNG(32),
 		IconIsTemplate: true,
 		ToolTip:        fmt.Sprintf("%s（%s）", appName, a.currentTriggerLabel()),
 	})
@@ -958,6 +954,10 @@ func (a *atoolsApp) refreshTrayMenu() {
 			Label: openLabel,
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.show() },
 		},
+		{
+			Label: "设置",
+			Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() },
+		},
 	}
 
 	if permNeeded {
@@ -970,37 +970,6 @@ func (a *atoolsApp) refreshTrayMenu() {
 	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{
-			Label: "清空剪贴板历史",
-			Click: func(*mygo.MenuItem, *mygo.Window) {
-				if err := a.store.Clear(); err != nil {
-					log.Printf("clear history: %v", err)
-					return
-				}
-				a.panel.Refresh()
-			},
-		},
-		&mygo.MenuItem{
-			Label: "打开数据目录",
-			Click: func(*mygo.MenuItem, *mygo.Window) {
-				if err := mygo.Shell.OpenPath(a.dataDir); err != nil {
-					log.Printf("open data directory: %v", err)
-				}
-			},
-		},
-		mygo.Separator(),
-		&mygo.MenuItem{
-			Label:   "登录时启动",
-			Type:    mygo.MenuItemCheckbox,
-			ID:      "open-at-login",
-			Checked: a.openAtLoginGet != nil && a.openAtLoginGet(),
-			Click: func(it *mygo.MenuItem, _ *mygo.Window) {
-				if err := a.setOpenAtLogin(it.Checked); err != nil {
-					log.Printf("set open at login: %v", err)
-				}
-			},
-		},
-		mygo.Separator(),
-		&mygo.MenuItem{
 			Label:    fmt.Sprintf("%s %s", appName, version.Current),
 			Disabled: true,
 		},
@@ -1009,62 +978,23 @@ func (a *atoolsApp) refreshTrayMenu() {
 				a.updates.Check()
 			}
 		}},
-		&mygo.MenuItem{Label: "退出 ATools", Role: mygo.RoleQuit},
+		mygo.Separator(),
+		&mygo.MenuItem{Label: "重启", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Relaunch() }},
+		// 不用 RoleQuit：系统角色会在标签前画一个退出图标，这里只需要纯文字。
+		&mygo.MenuItem{
+			Label:       "退出",
+			Accelerator: "Cmd+Q",
+			Click:       func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() },
+		},
 	)
 
 	a.tray.SetMenu(mygo.NewMenu(items))
 }
 
-// trayIconPNG draws an anti-aliased 32x32 "A" glyph matching the app icon (black template for macOS).
-func trayIconPNG() []byte {
-	const size = 32
-	const ss = 4 // 每像素 4×4 超采样做抗锯齿
-
-	img := image.NewNRGBA(image.Rect(0, 0, size, size))
-	ink := color.NRGBA{R: 79, G: 124, B: 255, A: 255}
-	if runtime.GOOS == "darwin" {
-		ink = color.NRGBA{A: 255}
+// openSettings shows the panel and enters the built-in settings page.
+func (a *atoolsApp) openSettings() {
+	a.show()
+	if a.panel != nil {
+		a.panel.OpenFeature(settingsfeature.FeatureID)
 	}
-
-	// 与 App 图标一致的 A：两条斜边 + 横杠（圆头线段，坐标与线宽单位为像素）
-	segs := [][5]float64{
-		{16, 6, 8.55, 26, 3.9},
-		{16, 6, 23.45, 26, 3.9},
-		{12.3, 20, 19.7, 20, 3.5},
-	}
-	hit := func(px, py float64) bool {
-		for _, s := range segs {
-			dx, dy := s[2]-s[0], s[3]-s[1]
-			t := ((px-s[0])*dx + (py-s[1])*dy) / (dx*dx + dy*dy)
-			t = math.Max(0, math.Min(1, t))
-			if math.Hypot(px-(s[0]+t*dx), py-(s[1]+t*dy)) <= s[4]/2 {
-				return true
-			}
-		}
-		return false
-	}
-
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			covered := 0
-			for sy := 0; sy < ss; sy++ {
-				for sx := 0; sx < ss; sx++ {
-					if hit(float64(x)+(float64(sx)+0.5)/ss, float64(y)+(float64(sy)+0.5)/ss) {
-						covered++
-					}
-				}
-			}
-			if covered == 0 {
-				continue
-			}
-			img.SetNRGBA(x, y, color.NRGBA{
-				R: ink.R, G: ink.G, B: ink.B,
-				A: uint8(covered * 255 / (ss * ss)),
-			})
-		}
-	}
-
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
 }
