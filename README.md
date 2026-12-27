@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/xiaozuoyou/ATools/actions/workflows/ci.yml/badge.svg)](https://github.com/xiaozuoyou/ATools/actions/workflows/ci.yml)
 ![Go](https://img.shields.io/badge/Go-1.27.3-00ADD8?logo=go&logoColor=white)
-![Platform](https://img.shields.io/badge/Platform-macOS-000000?logo=apple&logoColor=white)
+![Platform](https://img.shields.io/badge/macOS-Platform-183656?logo=apple&logoColor=white)
 ![Version](https://img.shields.io/badge/CalVer-v26.1227.1-6366F1)
 
 [核心特性](#核心特性) · [内置工具](#内置工具) · [技术栈](#技术栈与开源技术) · [安装与使用](#安装与快速使用) · [源码构建](#从源码构建) · [开发文档](AGENTS.md)
@@ -60,7 +60,7 @@ ATools 是一款面向 macOS 的轻量桌面效率工具箱，采用纯 Go 原�
 | **[purego](https://github.com/ebitengine/purego)** | ![purego](https://img.shields.io/badge/purego-No%20cgo-2563EB?style=flat-square) | 无 cgo 调用 macOS CoreGraphics `CGEventTap` 实现低开销双击修饰键监听 |
 | **[pngquant](https://pngquant.org/)** | ![pngquant](https://img.shields.io/badge/pngquant-3.0.3-10B981?style=flat-square) | 基于 `libimagequant` 的视觉无损 PNG 颜色量化与元数据剥离（内置 macOS arm64） |
 | **[Mozilla mozjpeg](https://github.com/mozilla/mozjpeg)** | ![mozjpeg](https://img.shields.io/badge/mozjpeg-4.1.5-F59E0B?style=flat-square) | `cjpeg` 视觉无损渐进式 JPEG 压缩优化（内置 macOS arm64） |
-| **翻译接口** | ![Google Translate](https://img.shields.io/badge/Google-Translate-4285F4?style=flat-square&logo=googletranslate&logoColor=white) ![Youdao](https://img.shields.io/badge/Youdao-Translate-E11D48?style=flat-square) | 可插拔免 Key 双翻译源，支持手动代理与 macOS 系统代理自动跟随 |
+| **翻译接口** | ![Google Translate](https://img.shields.io/badge/Google%20Translate-4285F4?style=flat-square&logo=googletranslate&logoColor=white) ![Youdao](https://img.shields.io/badge/Youdao%20Translate-FF6A00?style=flat-square) | 可插拔双翻译源，支持手动代理与 macOS 系统代理自动跟随 |
 | **macOS 原生能力** | ![macOS](https://img.shields.io/badge/macOS-Native-000000?style=flat-square&logo=apple&logoColor=white) | `CGEventTap`、`scutil --proxy`、Finder 定位打开、登录项自启与明暗主题自适应 |
 | **[GitHub Actions](https://github.com/xiaozuoyou/ATools/actions)** | ![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI-2088FF?style=flat-square&logo=githubactions&logoColor=white) | 自动化静态检查、竞态测试、跨平台编译与 macOS `.app` 打包校验 |
 
