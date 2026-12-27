@@ -424,7 +424,7 @@ var (
 	gridRowStyle     = s.Of(s.Direction(s.Horizontal), s.Wrap(true), s.Gap(theme.Space2XL), s.Width(s.Fill))
 	tileBaseStyle    = s.Of(
 		s.Width(tileWidth),
-		s.Padding(9, theme.SpaceXS),
+		s.Padding(9, theme.Space2XS),
 		s.Gap(7),
 		s.Align(s.Center),
 		s.Radius(theme.RadiusXL),
@@ -435,7 +435,7 @@ var (
 	)
 	tileSelectedStyle = s.Of(
 		s.Width(tileWidth),
-		s.Padding(9, theme.SpaceXS),
+		s.Padding(9, theme.Space2XS),
 		s.Gap(7),
 		s.Align(s.Center),
 		s.Radius(theme.RadiusXL),
@@ -450,7 +450,15 @@ var (
 		s.Justify(s.Center),
 		s.NoShrink(true),
 	)
-	tileNameStyle  = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextPrimary), s.SingleLine(true), s.TextAlign(s.Center), s.Width(s.Fill))
+	tileNameStyle = s.Of(
+		s.FontSize(theme.FontSizeMeta),
+		s.TextColor(theme.TextPrimary),
+		s.MaxLines(theme.TileNameMaxLines),
+		s.FixedLineHeight(theme.TileNameLineHeight),
+		s.Height(theme.TileNameHeight),
+		s.TextAlign(s.Center),
+		s.Width(s.Fill),
+	)
 
 	// Plugin Market styles (unified 42pt icon sizing, restrained selection, uniform action buttons)
 	marketRowBase = s.Of(

@@ -233,6 +233,14 @@ const (
 	BtnMinWidthAct   float32 = 112
 )
 
+// Home tile name tokens: names wrap to at most two lines, and the name area always
+// reserves two lines so tiles in the same row keep the same height.
+const (
+	TileNameMaxLines   int     = 2
+	TileNameLineHeight float32 = 15
+	TileNameHeight     float32 = TileNameLineHeight * float32(TileNameMaxLines)
+)
+
 // LightTheme builds the MyGo Light *ui.Theme aligned with ATools' palette.
 func LightTheme() *ui.Theme {
 	t := ui.LightTheme()
