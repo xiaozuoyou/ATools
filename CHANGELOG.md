@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [v26.1228.3] - 2026-12-28（正式版）
+
 ### 新增
 
 - **系统级图片文字识别（OCR）**：首页粘贴、拖入单张图片或唤醒读取剪贴板图片时，在图片上下文建议中直接提供「识别图片中的文字」系统级动作（不依赖插件开关、无需进入新页面）；后台通过 macOS Vision 框架离线识别简体中文与英文，提取成功后自动写入剪贴板并弹出 Toast 轻提示，支持 `Esc` 取消与防过期回调，非 macOS 平台返回友好提示。
@@ -131,7 +133,8 @@
 - 修复关闭窗口时意外退出的问题，加固后台常驻与双击重唤醒体验。
 - 稳定不同字体环境下的首页磁贴布局与建议行展示。
 
-[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1228.2...HEAD
+[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1228.3...HEAD
+[v26.1228.3]: https://github.com/xiaozuoyou/ATools/compare/v26.1228.2...v26.1228.3
 [v26.1228.2]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.6...v26.1228.2
 [v26.1227.6]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.5...v26.1227.6
 [v26.1227.5]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.4...v26.1227.5
