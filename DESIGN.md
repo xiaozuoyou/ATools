@@ -40,6 +40,8 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | `BgSelected` | `#E4E4E8` | `#35353B` | 列表选中行、首页选中磁贴底色（中性灰，不带强调色偏色） |
 | `BgPressed` | `#DCDCE1` | `#3A3A41` | 次按钮按下底色 |
 | `BgDangerHover` | `#FCEDED` | `#3A1F22` | 移除/危险次按钮悬停与按下底色、错误提示条底色 |
+| `BgSearchMatch` | `#FCF3D6` | `#2C2616` | 树形搜索命中行浅暖色底色（非当前定位项） |
+| `BgSearchMatchCurrent` | `#FBE7AC` | `#3C3218` | 树形搜索当前定位命中行强调底色 |
 
 ### 2.3 边框与分割线
 
@@ -50,6 +52,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 | `BorderControl` | `#D2D2D8` | `#44444C` | 次按钮与输入控件边框 |
 | `BorderSelected` | `#D8D8DE` | `#3E3E45` | 首页选中磁贴 1px 边框 |
 | `BorderDangerHover` | `#F2B8B8` | `#7A2B2B` | 移除/危险按钮悬停边框 |
+| `BorderSearchMatchCurrent` | `#D49B1A` | `#C99220` | 树形搜索当前定位命中行 1px 强调边框 |
 | `BorderToast` | `#2E2E34` | `#4B4B55` | Toast 轻提示胶囊 1px 轮廓边 |
 
 ### 2.4 文字与语义状态色（对比度约束）

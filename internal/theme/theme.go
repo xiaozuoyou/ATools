@@ -24,11 +24,14 @@ type PaletteSpec struct {
 	BgFooter        string
 	BgBannerWarn    string
 
-	BgHover       string
-	BgHoverStrong string
-	BgSelected    string
-	BgPressed     string
-	BgDangerHover string
+	BgHover                  string
+	BgHoverStrong            string
+	BgSelected               string
+	BgPressed                string
+	BgDangerHover            string
+	BgSearchMatch            string
+	BgSearchMatchCurrent     string
+	BorderSearchMatchCurrent string
 
 	BorderDivider     string
 	BorderSubtle      string
@@ -77,11 +80,14 @@ var LightColors = PaletteSpec{
 	BgFooter:        "#EDEDF0",
 	BgBannerWarn:    "#FDF6E3",
 
-	BgHover:       "#E9E9EC",
-	BgHoverStrong: "#D9D9DE",
-	BgSelected:    "#E4E4E8",
-	BgPressed:     "#DCDCE1",
-	BgDangerHover: "#FCEDED",
+	BgHover:                  "#E9E9EC",
+	BgHoverStrong:            "#D9D9DE",
+	BgSelected:               "#E4E4E8",
+	BgPressed:                "#DCDCE1",
+	BgDangerHover:            "#FCEDED",
+	BgSearchMatch:            "#FCF3D6",
+	BgSearchMatchCurrent:     "#FBE7AC",
+	BorderSearchMatchCurrent: "#D49B1A",
 
 	BorderDivider:     "#E2E2E6",
 	BorderSubtle:      "#E4E4E8",
@@ -130,11 +136,14 @@ var DarkColors = PaletteSpec{
 	BgFooter:        "#1F1F22",
 	BgBannerWarn:    "#2A2413",
 
-	BgHover:       "#2E2E33",
-	BgHoverStrong: "#3C3C43",
-	BgSelected:    "#35353B",
-	BgPressed:     "#3A3A41",
-	BgDangerHover: "#3A1F22",
+	BgHover:                  "#2E2E33",
+	BgHoverStrong:            "#3C3C43",
+	BgSelected:               "#35353B",
+	BgPressed:                "#3A3A41",
+	BgDangerHover:            "#3A1F22",
+	BgSearchMatch:            "#2C2616",
+	BgSearchMatchCurrent:     "#3C3218",
+	BorderSearchMatchCurrent: "#C99220",
 
 	BorderDivider:     "#2E2E33",
 	BorderSubtle:      "#333338",
@@ -187,11 +196,14 @@ var (
 	BgFooter        = ld(LightColors.BgFooter, DarkColors.BgFooter)
 	BgBannerWarn    = ld(LightColors.BgBannerWarn, DarkColors.BgBannerWarn)
 
-	BgHover       = ld(LightColors.BgHover, DarkColors.BgHover)
-	BgHoverStrong = ld(LightColors.BgHoverStrong, DarkColors.BgHoverStrong)
-	BgSelected    = ld(LightColors.BgSelected, DarkColors.BgSelected)
-	BgPressed     = ld(LightColors.BgPressed, DarkColors.BgPressed)
-	BgDangerHover = ld(LightColors.BgDangerHover, DarkColors.BgDangerHover)
+	BgHover                  = ld(LightColors.BgHover, DarkColors.BgHover)
+	BgHoverStrong            = ld(LightColors.BgHoverStrong, DarkColors.BgHoverStrong)
+	BgSelected               = ld(LightColors.BgSelected, DarkColors.BgSelected)
+	BgPressed                = ld(LightColors.BgPressed, DarkColors.BgPressed)
+	BgDangerHover            = ld(LightColors.BgDangerHover, DarkColors.BgDangerHover)
+	BgSearchMatch            = ld(LightColors.BgSearchMatch, DarkColors.BgSearchMatch)
+	BgSearchMatchCurrent     = ld(LightColors.BgSearchMatchCurrent, DarkColors.BgSearchMatchCurrent)
+	BorderSearchMatchCurrent = ld(LightColors.BorderSearchMatchCurrent, DarkColors.BorderSearchMatchCurrent)
 
 	BorderDivider     = ld(LightColors.BorderDivider, DarkColors.BorderDivider)
 	BorderSubtle      = ld(LightColors.BorderSubtle, DarkColors.BorderSubtle)

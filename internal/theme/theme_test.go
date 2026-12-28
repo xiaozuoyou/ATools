@@ -80,6 +80,24 @@ func TestPaletteContrastWCAG(t *testing.T) {
 				{"SyntaxNull on BgResultField", p.SyntaxNull, p.BgResultField, 4.5},
 				{"SyntaxNull on BgSelected", p.SyntaxNull, p.BgSelected, 4.5},
 
+				// Search highlight backgrounds must keep all text and syntax tokens AA readable.
+				{"TextPrimary on BgSearchMatch", p.TextPrimary, p.BgSearchMatch, 7.0},
+				{"TextPrimary on BgSearchMatchCurrent", p.TextPrimary, p.BgSearchMatchCurrent, 7.0},
+				{"TextSecondary on BgSearchMatch", p.TextSecondary, p.BgSearchMatch, 4.5},
+				{"TextSecondary on BgSearchMatchCurrent", p.TextSecondary, p.BgSearchMatchCurrent, 4.5},
+				{"TextMuted on BgSearchMatch", p.TextMuted, p.BgSearchMatch, 4.5},
+				{"TextMuted on BgSearchMatchCurrent", p.TextMuted, p.BgSearchMatchCurrent, 4.5},
+				{"SyntaxKey on BgSearchMatch", p.SyntaxKey, p.BgSearchMatch, 4.5},
+				{"SyntaxKey on BgSearchMatchCurrent", p.SyntaxKey, p.BgSearchMatchCurrent, 4.5},
+				{"SyntaxString on BgSearchMatch", p.SyntaxString, p.BgSearchMatch, 4.5},
+				{"SyntaxString on BgSearchMatchCurrent", p.SyntaxString, p.BgSearchMatchCurrent, 4.5},
+				{"SyntaxNumber on BgSearchMatch", p.SyntaxNumber, p.BgSearchMatch, 4.5},
+				{"SyntaxNumber on BgSearchMatchCurrent", p.SyntaxNumber, p.BgSearchMatchCurrent, 4.5},
+				{"SyntaxBool on BgSearchMatch", p.SyntaxBool, p.BgSearchMatch, 4.5},
+				{"SyntaxBool on BgSearchMatchCurrent", p.SyntaxBool, p.BgSearchMatchCurrent, 4.5},
+				{"SyntaxNull on BgSearchMatch", p.SyntaxNull, p.BgSearchMatch, 4.5},
+				{"SyntaxNull on BgSearchMatchCurrent", p.SyntaxNull, p.BgSearchMatchCurrent, 4.5},
+
 				// Toast pill text and status icons must stay crisp on BgToast in both appearances.
 				{"TextToast on BgToast", p.TextToast, p.BgToast, 7.0},
 				{"ToastIconSuccess on BgToast", p.ToastIconSuccess, p.BgToast, 4.5},
