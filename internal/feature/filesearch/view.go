@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -403,14 +402,12 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			runSearch("")
 			return
 		}
-		timer := time.AfterFunc(f.debounce, func() {
-			c.Post(func() {
-				if !cleaned {
-					runSearch(raw)
-				}
-			})
+		cancelDebounce = c.After(f.debounce, func() {
+			cancelDebounce = nil
+			if !cleaned {
+				runSearch(raw)
+			}
 		})
-		cancelDebounce = func() { timer.Stop() }
 	}
 
 	lastQuery := initialQuery

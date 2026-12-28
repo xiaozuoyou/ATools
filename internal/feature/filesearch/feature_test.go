@@ -32,16 +32,17 @@ func waitNotify(t *testing.T, ch <-chan struct{}) {
 	}
 }
 
-func waitUntil(t *testing.T, cond func() bool) {
+func waitForView(t *testing.T, tt *ui.Tester, cond func() bool, desc string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
+		tt.Frame()
 		if cond() {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatal("condition not met before timeout")
+	t.Fatalf("timed out waiting for %s; texts=%q", desc, tt.Texts())
 }
 
 func TestBuildSpotlightQueryAndEscaping(t *testing.T) {
@@ -374,11 +375,9 @@ func TestCustomViewSearchNavigationActionsAndReactivity(t *testing.T) {
 
 	// Typing immediately into the auto-focused internal search input runs live search.
 	tt.Type("alpha")
-	tt.Frame()
-	waitUntil(t, func() bool {
-		tt.Frame()
+	waitForView(t, tt, func() bool {
 		return tt.HasText("alpha.md") && tt.HasText("alpha-dir")
-	})
+	}, "alpha search results")
 
 	// Move down to select alpha-dir, then copy its path.
 	tt.Key(0, ui.KeyDown)
@@ -430,10 +429,9 @@ func TestCustomViewSearchNavigationActionsAndReactivity(t *testing.T) {
 
 	// First Esc clears non-empty input; second Esc returns to home and refocuses home search box.
 	tt.Type("alpha")
-	waitUntil(t, func() bool {
-		tt.Frame()
+	waitForView(t, tt, func() bool {
 		return tt.HasText("alpha.md")
-	})
+	}, "alpha search results before Esc")
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if !tt.HasText("输入文件名关键词开始搜索") || tt.HasText("最近使用") {
@@ -505,10 +503,9 @@ func TestCustomViewDetachedWindowAndInitialInput(t *testing.T) {
 	tt := ui.NewTester(dv.View, appview.DetachedWidth, appview.DetachedHeight)
 	defer tt.Close()
 
-	waitUntil(t, func() bool {
-		tt.Frame()
+	waitForView(t, tt, func() bool {
 		return tt.HasText("report-2026.md") && tt.HasText("report-draft.txt")
-	})
+	}, "detached initial report results")
 	if !tt.Focused("文件搜索输入框") {
 		t.Fatal("expected detached filesearch input to be auto-focused")
 	}
@@ -529,10 +526,9 @@ func TestCustomViewDetachedWindowAndInitialInput(t *testing.T) {
 		t.Fatalf("expected empty prompt after clear: %v", tt.Texts())
 	}
 	tt.Type("draft")
-	waitUntil(t, func() bool {
-		tt.Frame()
+	waitForView(t, tt, func() bool {
 		return tt.HasText("report-draft.txt") && !tt.HasText("report-2026.md")
-	})
+	}, "detached draft results")
 
 	// Esc clears query without closing detached window.
 	tt.Key(0, ui.KeyEscape)
@@ -623,10 +619,18 @@ func TestHomeMoreResultsPrefillsFileSearchInput(t *testing.T) {
 	if err := tt.Click("在「文件搜索」中查看更多结果"); err != nil {
 		t.Fatalf("click more results: %v (%v)", err, tt.Texts())
 	}
-	waitUntil(t, func() bool {
-		tt.Frame()
-		return tt.HasText("invoice-07.pdf") && tt.HasText("找到 8 项")
-	})
+	waitForView(t, tt, func() bool {
+		return tt.HasText("找到 8 项") && tt.HasText("invoice-00.pdf")
+	}, "prefilled invoice search results")
+	// ui.List is virtualized: navigate down to scroll the 8th item (beyond homeResultLimit)
+	// into the viewport rather than assuming all 8 rows fit under every platform's font metrics.
+	for range len(files) - 1 {
+		tt.Key(0, ui.KeyDown)
+	}
+	tt.Frame()
+	if !tt.HasText("invoice-07.pdf") {
+		t.Fatalf("expected 8th result invoice-07.pdf after scrolling list; texts=%q", tt.Texts())
+	}
 	if !tt.Focused("文件搜索输入框") {
 		t.Fatal("expected internal file search input to be focused after entering via more results")
 	}
@@ -731,10 +735,9 @@ func TestFileSearchInput2xOffscreenLightDarkPanelAndDetached(t *testing.T) {
 	panel.OpenFeature(FeatureID)
 	pt.Frame()
 	pt.Type("design")
-	waitUntil(t, func() bool {
-		pt.Frame()
+	waitForView(t, pt, func() bool {
 		return pt.HasText("design-spec.md")
-	})
+	}, "panel design search results")
 	checkFrame(t, pt, "panel-light", appview.PanelWidth, appview.PanelHeight, "顶部输入栏", theme.LightColors.BgSurface, theme.LightColors.BgWindow)
 	panel.SetAppearance(config.AppearanceDark)
 	checkFrame(t, pt, "panel-dark", appview.PanelWidth, appview.PanelHeight, "顶部输入栏", theme.DarkColors.BgSurface, theme.DarkColors.BgWindow)
@@ -752,10 +755,9 @@ func TestFileSearchInput2xOffscreenLightDarkPanelAndDetached(t *testing.T) {
 	defer dt.Close()
 	dt.SetScale(2)
 	dt.SetTitleBar(ui.TitleBar{Height: theme.DetachedTitleBarHeight, Left: 68, Bottom: 26, ControlsLeft: 14})
-	waitUntil(t, func() bool {
-		dt.Frame()
+	waitForView(t, dt, func() bool {
 		return dt.HasText("design-spec.md")
-	})
+	}, "detached design search results")
 	checkFrame(t, dt, "detached-light", appview.DetachedWidth, appview.DetachedHeight, "独立窗口标题栏", theme.LightColors.BgSurface, theme.LightColors.BgWindow)
 	dv.SetAppearance(config.AppearanceDark)
 	checkFrame(t, dt, "detached-dark", appview.DetachedWidth, appview.DetachedHeight, "独立窗口标题栏", theme.DarkColors.BgSurface, theme.DarkColors.BgWindow)
