@@ -1,9 +1,7 @@
 package quickaction
 
 import (
-	"bytes"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -38,7 +36,7 @@ type Options struct {
 }
 
 // Provider recognizes high-confidence system actions from typed or clipboard text
-// (local paths, HTTP/HTTPS URLs, emails, hex colors, Base64, JSON, math expressions).
+// (local paths, HTTP/HTTPS URLs, emails, hex colors, Base64, math expressions).
 type Provider struct {
 	revealPath  func(string) error
 	openPath    func(string) error
@@ -97,10 +95,6 @@ func (p *Provider) MatchInput(input feature.InputPayload) []feature.Result {
 		return out
 	}
 	if res := p.matchHexColor(trimmed); len(res) > 0 {
-		out = append(out, res...)
-		return out
-	}
-	if res := p.matchJSON(trimmed); len(res) > 0 {
 		out = append(out, res...)
 		return out
 	}
@@ -577,40 +571,6 @@ func (p *Provider) matchHexColor(trimmed string) []feature.Result {
 
 func isHexDigit(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
-func (p *Provider) matchJSON(trimmed string) []feature.Result {
-	if len(trimmed) < 2 {
-		return nil
-	}
-	first, last := trimmed[0], trimmed[len(trimmed)-1]
-	if !((first == '{' && last == '}') || (first == '[' && last == ']')) {
-		return nil
-	}
-	raw := []byte(trimmed)
-	if !json.Valid(raw) {
-		return nil
-	}
-	var formatted bytes.Buffer
-	if err := json.Indent(&formatted, raw, "", "  "); err != nil {
-		return nil
-	}
-	pretty := formatted.String()
-	lines := strings.Count(pretty, "\n") + 1
-	subtitle := fmt.Sprintf("有效 JSON · 格式化后 %d 行", lines)
-
-	return []feature.Result{{
-		ID:       "quick:json:format",
-		Kind:     feature.ResultAction,
-		Title:    "格式化 JSON",
-		Subtitle: subtitle,
-		Meta:     "复制格式化",
-		IconPNG:  icons.PNG("json"),
-		Score:    156,
-		Execute: func() error {
-			return p.copy(pretty)
-		},
-	}}
 }
 
 func (p *Provider) matchBase64(trimmed string) []feature.Result {

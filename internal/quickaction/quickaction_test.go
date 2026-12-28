@@ -328,7 +328,7 @@ func TestBareDomainCoexistsWithTranslateAndURLDecode(t *testing.T) {
 	}
 }
 
-func TestColorJSONBase64AndMathQuickActions(t *testing.T) {
+func TestColorBase64AndMathQuickActions(t *testing.T) {
 	var copied string
 	p := New(Options{
 		CopyText: func(s string) error {
@@ -344,15 +344,6 @@ func TestColorJSONBase64AndMathQuickActions(t *testing.T) {
 	}
 	if err := colorRes[0].Execute(); err != nil || copied != "rgb(59, 130, 246)" {
 		t.Fatalf("copied color = (%q, %v)", copied, err)
-	}
-
-	// JSON formatting.
-	jsonRes := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: `{"name":"ATools","ok":true}`})
-	if len(jsonRes) != 1 || jsonRes[0].Title != "格式化 JSON" {
-		t.Fatalf("json results = %+v", jsonRes)
-	}
-	if err := jsonRes[0].Execute(); err != nil || !strings.Contains(copied, "\n  \"name\": \"ATools\"") {
-		t.Fatalf("copied json = (%q, %v)", copied, err)
 	}
 
 	// Base64 decode.
@@ -373,10 +364,18 @@ func TestColorJSONBase64AndMathQuickActions(t *testing.T) {
 		t.Fatalf("copied math = (%q, %v)", copied, err)
 	}
 
-	// Plain text, plain numbers, and dates must not false-trigger quick actions.
-	for _, plain := range []string{"hello world", "今天天气不错", "1735286400", "2026-12-27", "my-slug-name"} {
-		if got := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: plain}); len(got) != 0 {
-			t.Fatalf("unexpected quickaction match for %q: %+v", plain, got)
+	// Plain text, plain numbers, dates, and JSON (handled solely by jsonformat plugin) must not trigger quick actions.
+	for _, nonMatch := range []string{
+		"hello world",
+		"今天天气不错",
+		"1735286400",
+		"2026-12-27",
+		"my-slug-name",
+		`{"name":"ATools","ok":true}`,
+		`[1,2,3]`,
+	} {
+		if got := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: nonMatch}); len(got) != 0 {
+			t.Fatalf("unexpected quickaction match for %q: %+v", nonMatch, got)
 		}
 	}
 }

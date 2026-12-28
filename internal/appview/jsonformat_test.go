@@ -9,18 +9,25 @@ import (
 
 	"atools/internal/feature"
 	jsonformatfeature "atools/internal/feature/jsonformat"
+	"atools/internal/quickaction"
 )
 
 func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 	var copied []string
 	reg := feature.NewRegistry()
 	reg.SetMarketVersion("v26.1227.6")
+	reg.AddContextActionProvider(quickaction.New(quickaction.Options{
+		CopyText: func(s string) error {
+			copied = append(copied, s)
+			return nil
+		},
+	}))
 	reg.Register(jsonformatfeature.New(func(s string) error {
 		copied = append(copied, s)
 		return nil
 	}))
 
-	// 1. Disabled plugin must not propose JSON 格式化 on home screen.
+	// 1. Disabled plugin must not propose JSON 格式化 (nor any quickaction JSON entry) on home screen.
 	panel := NewPanel(Options{Registry: reg, InitialEnabled: []string{}})
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 	defer tt.Close()
@@ -31,8 +38,8 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 	}
 	tt.Type(sampleJSON)
 	tt.Frame()
-	if tt.HasText("JSON 格式化") {
-		t.Fatalf("disabled jsonformat plugin must not suggest on home screen: %q", tt.Texts())
+	if tt.HasText("JSON 格式化") || tt.HasText("格式化 JSON") {
+		t.Fatalf("disabled jsonformat plugin must not suggest JSON entries on home screen: %q", tt.Texts())
 	}
 
 	// 2. Enable via Plugin Market, return home, enter with JSON payload -> renders tree immediately.
@@ -58,6 +65,9 @@ func TestJSONFormatContextTreeFoldPathAndActions(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("JSON 格式化") {
 		t.Fatalf("expected JSON 格式化 contextual suggestion: %q", tt.Texts())
+	}
+	if tt.HasText("格式化 JSON") {
+		t.Fatalf("unexpected duplicate quickaction 格式化 JSON suggestion: %q", tt.Texts())
 	}
 
 	tt.Key(0, ui.KeyEnter)
