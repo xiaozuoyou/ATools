@@ -1,6 +1,7 @@
 package quickaction
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"atools/internal/feature"
 	translatefeature "atools/internal/feature/translate"
 	urlencodefeature "atools/internal/feature/urlencode"
+	"atools/internal/ocr"
 )
 
 func TestLocalPathRecognitionExpansionAndErrors(t *testing.T) {
@@ -377,5 +379,96 @@ func TestColorBase64AndMathQuickActions(t *testing.T) {
 		if got := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: nonMatch}); len(got) != 0 {
 			t.Fatalf("unexpected quickaction match for %q: %+v", nonMatch, got)
 		}
+	}
+}
+
+func TestImageOCRActionMatchExecuteErrorsAndCancel(t *testing.T) {
+	var copied string
+	var recogText string
+	var recogErr error
+	p := New(Options{
+		CopyText: func(s string) error {
+			copied = s
+			return nil
+		},
+		RecognizeText: func(raw []byte) (string, error) {
+			if recogErr != nil {
+				return "", recogErr
+			}
+			return recogText, nil
+		},
+	})
+
+	imgPayload := feature.InputPayload{
+		Kind:      feature.InputImage,
+		ImageData: []byte("fake-png-bytes"),
+		ImageName: "shot.png",
+		ImageW:    800,
+		ImageH:    600,
+	}
+
+	// Single image matches system-level OCR action regardless of plugin enablement.
+	reg := feature.NewRegistry()
+	reg.AddContextActionProvider(p)
+	res := reg.SearchInput("", imgPayload, "", nil)
+	if len(res) != 1 || res[0].ID != "quick:image:ocr" || res[0].Title != "识别图片中的文字" {
+		t.Fatalf("SearchInput(image, disabled plugins) = %+v", res)
+	}
+	if res[0].Kind != feature.ResultAction || res[0].Async == nil || res[0].Subtitle != "shot.png · 800×600" {
+		t.Fatalf("unexpected OCR result: %+v", res[0])
+	}
+
+	// Filtering by "ocr" or "文字" keeps the action; unrelated text filters it out.
+	if got := reg.SearchInput("", imgPayload, "ocr", nil); len(got) != 1 {
+		t.Fatalf("filter 'ocr' = %+v", got)
+	}
+	if got := reg.SearchInput("", imgPayload, "文字", nil); len(got) != 1 {
+		t.Fatalf("filter '文字' = %+v", got)
+	}
+	if got := reg.SearchInput("", imgPayload, "无关词", nil); len(got) != 0 {
+		t.Fatalf("filter '无关词' = %+v, want empty", got)
+	}
+
+	// Multi-image batch does not offer single-image OCR.
+	multi := imgPayload
+	multi.Images = []feature.ImageAttachment{
+		{Data: []byte("a")},
+		{Data: []byte("b")},
+	}
+	if got := p.MatchInput(multi); len(got) != 0 {
+		t.Fatalf("expected no OCR suggestion for multi-image batch, got %+v", got)
+	}
+
+	// Successful recognition writes text to clipboard on main callback and returns toast message.
+	recogText = "第一行\nHello ATools"
+	onMain, err := res[0].Async.Run(context.Background())
+	if err != nil || onMain == nil {
+		t.Fatalf("Async.Run success = (hasOnMain=%v, err=%v)", onMain != nil, err)
+	}
+	toastMsg, err := onMain()
+	if err != nil || toastMsg != "已复制文字" || copied != recogText {
+		t.Fatalf("onMain = (%q, %v), copied = %q", toastMsg, err, copied)
+	}
+
+	// Empty text surfaces ErrNoText without overwriting clipboard.
+	copied = ""
+	recogText = "   "
+	if _, err := res[0].Async.Run(context.Background()); !errors.Is(err, ocr.ErrNoText) || copied != "" {
+		t.Fatalf("empty text = (%v, copied=%q), want ErrNoText", err, copied)
+	}
+
+	// Non-darwin unsupported error propagates cleanly.
+	recogErr = ocr.ErrUnsupportedPlatform
+	if _, err := res[0].Async.Run(context.Background()); !errors.Is(err, ocr.ErrUnsupportedPlatform) || copied != "" {
+		t.Fatalf("unsupported err = (%v, copied=%q)", err, copied)
+	}
+
+	// Pre-canceled context exits immediately without calling recognizer.
+	recogErr = nil
+	recogText = "should-not-copy"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := res[0].Async.Run(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled ctx err = %v, want context.Canceled", err)
 	}
 }

@@ -2,8 +2,10 @@ package appview
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -19,6 +21,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"atools/internal/async"
 	"atools/internal/clipboard"
 	"atools/internal/config"
 	"atools/internal/feature"
@@ -77,6 +80,8 @@ type Panel struct {
 	attachedImage  *ui.Signal[*feature.InputPayload]
 	clipContext    *ui.Signal[*feature.InputPayload]
 	actionError    *ui.Signal[string]
+	busyActionID   *ui.Signal[string]
+	actionRunner   *async.Runner
 	enteredPayload *feature.InputPayload
 	revision       *ui.Signal[uint64]
 	recentIDs      *ui.Signal[[]string]
@@ -140,6 +145,8 @@ func NewPanel(opts Options) *Panel {
 		attachedImage:      ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
 		clipContext:        ui.NewSignalFunc[*feature.InputPayload](nil, func(a, b *feature.InputPayload) bool { return a.Equal(b) }),
 		actionError:        ui.NewSignal(""),
+		busyActionID:       ui.NewSignal(""),
+		actionRunner:       async.NewRunner(nil),
 		revision:           ui.NewSignal[uint64](0),
 		recentIDs:          ui.NewSignalFunc(slices.Clone(opts.InitialRecent), slices.Equal),
 		enabledIDs:         ui.NewSignalFunc(slices.Clone(opts.InitialEnabled), slices.Equal),
@@ -269,6 +276,7 @@ func applyAppearanceMode(c *ui.Context, mode string) {
 // PrepareShow resets the panel, inspects the latest system clipboard snapshot for
 // smart suggestions (image or recognized text), and focuses the search box.
 func (p *Panel) PrepareShow() {
+	p.cancelPendingAction()
 	p.activeFeature.Set("")
 	p.activeTab.Set("")
 	p.query.Set("")
@@ -647,6 +655,16 @@ var (
 		s.TextColor(theme.TextPrimary),
 		s.Background(theme.BgSelected),
 	)
+	rowStatus = s.Of(
+		s.Direction(s.Horizontal),
+		s.Padding(theme.SpaceMD, theme.SpaceXL, theme.SpaceMD, theme.SpaceMD),
+		s.Gap(theme.SpaceLG),
+		s.Align(s.Center),
+		s.Radius(theme.RadiusMD),
+		s.Width(s.Fill),
+		s.TextColor(theme.TextMuted),
+		s.Background(s.Transparent),
+	)
 
 	coloredRowIconBox = s.Of(
 		s.Width(theme.IconSizeRow),
@@ -666,17 +684,25 @@ var (
 		s.Background(theme.BgSurface),
 	)
 	thumbFill     = s.Of(s.Width(s.Fill), s.Height(s.Fill))
-	bodyColStyle  = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
-	titleStyle    = s.Of(s.FontSize(theme.FontSizeBody), s.FontWeight(s.Medium), s.TextColor(theme.TextPrimary), s.SingleLine(true))
-	subtitleStyle = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextSecondary), s.SingleLine(true))
-	metaStyle     = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted), s.NoShrink(true))
+	bodyColStyle     = s.Of(s.Grow(1), s.MinWidth(0), s.Gap(2))
+	titleStyle       = s.Of(s.FontSize(theme.FontSizeBody), s.FontWeight(s.Medium), s.TextColor(theme.TextPrimary), s.SingleLine(true))
+	statusTitleStyle = s.Of(s.FontSize(theme.FontSizeBody), s.FontWeight(s.Regular), s.TextColor(theme.TextMuted), s.SingleLine(true))
+	subtitleStyle    = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextSecondary), s.SingleLine(true))
+	statusSubStyle   = s.Of(s.FontSize(theme.FontSizeMeta), s.TextColor(theme.TextMuted), s.SingleLine(true))
+	metaStyle        = s.Of(s.FontSize(theme.FontSizeMicro), s.TextColor(theme.TextMuted), s.NoShrink(true))
 )
 
 // View constructs the MyGo native UI tree for the uTools-style launcher.
 func (p *Panel) View() {
 	c := ui.Current()
 	p.ctx = c
+	if p.actionRunner == nil || p.actionRunner.Closed() {
+		p.actionRunner = async.NewRunner(nil)
+	}
+	runner := p.actionRunner
 	ui.OnCleanup(func() {
+		runner.Close()
+		p.busyActionID.Set("")
 		if p.ctx == c {
 			p.ctx = nil
 		}
@@ -745,15 +771,19 @@ func (p *Panel) View() {
 
 	ui.WatchFunc(p.results.Get, func(res, _ []feature.Result) {
 		p.pruneThumbnails(res)
-		if len(res) == 0 {
-			p.chosen.Set("")
-			return
-		}
 		cur := p.chosen.Peek()
-		if cur != "" && slices.ContainsFunc(res, func(it feature.Result) bool { return it.ID == cur }) {
+		if cur != "" && slices.ContainsFunc(res, func(it feature.Result) bool {
+			return it.ID == cur && it.Kind != feature.ResultStatus
+		}) {
 			return
 		}
-		p.chosen.Set(res[0].ID)
+		if idx := slices.IndexFunc(res, func(it feature.Result) bool {
+			return it.Kind != feature.ResultStatus
+		}); idx >= 0 {
+			p.chosen.Set(res[idx].ID)
+			return
+		}
+		p.chosen.Set("")
 	}, resultsEqual)
 
 	vibrant := c.Vibrancy()
@@ -1397,6 +1427,29 @@ func (p *Panel) renderMarketRow(entry feature.CatalogEntry, r ui.ListRow) {
 }
 
 func (p *Panel) renderRow(res feature.Result, r ui.ListRow) {
+	if res.Kind == feature.ResultStatus {
+		ui.Row().
+			Style(rowStatus, p.previewStyle(s.Padding(theme.SpaceSM, theme.SpaceMD), s.Gap(theme.SpaceMD))).
+			Children(func() {
+				ui.Box().Style(theme.RowIndicatorIdle)
+				if bm := p.iconBitmapOf(res.IconPNG); bm != nil {
+					ui.Box().Style(coloredRowIconBox).Children(func() {
+						ui.Image(bm).Fit(ui.Cover).Style(s.Of(s.Width(s.Fill), s.Height(s.Fill)))
+					})
+				}
+				ui.Column().Style(bodyColStyle).Children(func() {
+					ui.Text(res.Title).Style(statusTitleStyle)
+					if res.Subtitle != "" {
+						ui.Text(res.Subtitle).Style(statusSubStyle)
+					}
+				})
+				if res.Meta != "" {
+					ui.Text(res.Meta).Style(metaStyle)
+				}
+			})
+		return
+	}
+
 	ui.Row().
 		Style(s.Dynamic(func() s.Attr {
 			if r.Selected() {
@@ -1435,7 +1488,18 @@ func (p *Panel) renderRow(res feature.Result, r ui.ListRow) {
 				}
 			})
 
-			if res.Meta != "" {
+			if res.Async != nil {
+				busyMeta := res.Async.BusyMeta
+				if busyMeta == "" {
+					busyMeta = "处理中…"
+				}
+				ui.Text(func() string {
+					if p.busyActionID.Get() == res.ID {
+						return busyMeta
+					}
+					return res.Meta
+				}).Style(metaStyle)
+			} else if res.Meta != "" {
 				ui.Text(res.Meta).Style(metaStyle)
 			}
 		})
@@ -1483,15 +1547,29 @@ func (p *Panel) moveList(delta int) {
 	if len(res) == 0 {
 		return
 	}
-	idx := slices.IndexFunc(res, func(it feature.Result) bool { return it.ID == p.chosen.Peek() })
-	if idx < 0 {
-		idx = 0
-	} else {
-		idx = max(0, min(idx+delta, len(res)-1))
+	step := 1
+	if delta < 0 {
+		step = -1
 	}
-	p.chosen.Set(res[idx].ID)
-	if p.list != nil && p.list.Valid() {
-		p.list.ScrollTo(idx, 0)
+	idx := slices.IndexFunc(res, func(it feature.Result) bool { return it.ID == p.chosen.Peek() && it.Kind != feature.ResultStatus })
+	if idx < 0 {
+		if first := slices.IndexFunc(res, func(it feature.Result) bool { return it.Kind != feature.ResultStatus }); first >= 0 {
+			p.chosen.Set(res[first].ID)
+			if p.list != nil && p.list.Valid() {
+				p.list.ScrollTo(first, 0)
+			}
+		}
+		return
+	}
+	for next := idx + step; next >= 0 && next < len(res); next += step {
+		if res[next].Kind == feature.ResultStatus {
+			continue
+		}
+		p.chosen.Set(res[next].ID)
+		if p.list != nil && p.list.Valid() {
+			p.list.ScrollTo(next, 0)
+		}
+		return
 	}
 }
 
@@ -1526,9 +1604,16 @@ func (p *Panel) confirmSelected() {
 	if len(res) == 0 {
 		return
 	}
-	idx := slices.IndexFunc(res, func(it feature.Result) bool { return it.ID == p.chosen.Peek() })
+	idx := slices.IndexFunc(res, func(it feature.Result) bool {
+		return it.ID == p.chosen.Peek() && it.Kind != feature.ResultStatus
+	})
 	if idx < 0 {
-		idx = 0
+		idx = slices.IndexFunc(res, func(it feature.Result) bool {
+			return it.Kind != feature.ResultStatus
+		})
+	}
+	if idx < 0 {
+		return
 	}
 	p.activate(res[idx])
 }
@@ -1538,6 +1623,7 @@ func (p *Panel) enterFeature(featureID string) {
 }
 
 func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.InputPayload) {
+	p.cancelPendingAction()
 	p.consumeWake = nil
 	p.attachedImage.Set(nil)
 	p.clipContext.Set(nil)
@@ -1616,7 +1702,15 @@ func (p *Panel) consumeClipboard() {
 	}
 }
 
+func (p *Panel) cancelPendingAction() {
+	if p.actionRunner != nil {
+		p.actionRunner.Cancel()
+	}
+	p.busyActionID.Set("")
+}
+
 func (p *Panel) dismissClipboard() {
+	p.cancelPendingAction()
 	p.consumeClipboard()
 	p.attachedImage.Set(nil)
 	p.clipContext.Set(nil)
@@ -1624,6 +1718,9 @@ func (p *Panel) dismissClipboard() {
 }
 
 func (p *Panel) activate(res feature.Result) {
+	if res.Kind == feature.ResultStatus {
+		return
+	}
 	p.actionError.Set("")
 	fromClipboard := p.attachedImage.Peek() != nil || (p.clipContext.Peek() != nil && strings.TrimSpace(p.query.Peek()) == "")
 	switch res.Kind {
@@ -1636,6 +1733,10 @@ func (p *Panel) activate(res feature.Result) {
 		if res.FeatureID != "" && res.FeatureID != feature.MarketID {
 			p.recordRecent(res.FeatureID)
 		}
+		if res.Async != nil && res.Async.Run != nil {
+			p.runAsyncAction(res, fromClipboard)
+			return
+		}
 		if res.Execute != nil {
 			if err := res.Execute(); err != nil {
 				p.actionError.Set(err.Error())
@@ -1647,6 +1748,56 @@ func (p *Panel) activate(res feature.Result) {
 		}
 		p.hide()
 	}
+}
+
+func (p *Panel) runAsyncAction(res feature.Result, fromClipboard bool) {
+	if p.busyActionID.Peek() == res.ID {
+		return
+	}
+	if p.actionRunner == nil || p.actionRunner.Closed() {
+		p.actionRunner = async.NewRunner(nil)
+	}
+	p.busyActionID.Set(res.ID)
+
+	c := p.ctx
+	var post func(func())
+	if c != nil {
+		post = c.Post
+	}
+
+	type asyncOutcome struct {
+		onMain func() (string, error)
+		err    error
+	}
+	runFn := res.Async.Run
+	async.Run(p.actionRunner, func(ctx context.Context) asyncOutcome {
+		onMain, err := runFn(ctx)
+		return asyncOutcome{onMain: onMain, err: err}
+	}, post, func(out asyncOutcome) {
+		p.busyActionID.Set("")
+		if out.err != nil {
+			if errors.Is(out.err, context.Canceled) {
+				return
+			}
+			p.actionError.Set(out.err.Error())
+			return
+		}
+		var toastMsg string
+		if out.onMain != nil {
+			msg, err := out.onMain()
+			if err != nil {
+				p.actionError.Set(err.Error())
+				return
+			}
+			toastMsg = msg
+		}
+		if fromClipboard {
+			p.consumeClipboard()
+		}
+		if toastMsg != "" && c != nil {
+			toast.Show(c, toastMsg)
+		}
+	})
 }
 
 func (p *Panel) tryPasteImage(c *ui.Context, text string) bool {
@@ -1698,6 +1849,7 @@ func (p *Panel) attachImageFromFiles(files []string) bool {
 	if len(attachments) > 1 {
 		key = fmt.Sprintf("%s+%d", first.Key, len(attachments))
 	}
+	p.cancelPendingAction()
 	p.consumeWake = nil
 	p.clipContext.Set(nil)
 	p.attachedImage.Set(&feature.InputPayload{
@@ -1728,6 +1880,7 @@ func (p *Panel) attachImageBytes(raw []byte, name string) bool {
 		Height: cfg.Height,
 		Key:    key,
 	}
+	p.cancelPendingAction()
 	p.consumeWake = nil
 	p.clipContext.Set(nil)
 	p.attachedImage.Set(&feature.InputPayload{
@@ -1769,6 +1922,8 @@ func (p *Panel) recordRecent(featureID string) {
 
 func (p *Panel) goBack() {
 	switch {
+	case p.busyActionID.Peek() != "":
+		p.cancelPendingAction()
 	case p.actionError.Peek() != "":
 		p.actionError.Set("")
 	case p.query.Peek() != "":
@@ -1781,6 +1936,7 @@ func (p *Panel) goBack() {
 }
 
 func (p *Panel) exitFeature() {
+	p.cancelPendingAction()
 	// 后退退出等同于点 × 关闭：用户退回说明这次读取的剪贴板内容用不上，
 	// 消费掉避免下次唤醒重复识别；真要用可重新复制或用粘贴键粘进来。
 	p.consumeClipboard()

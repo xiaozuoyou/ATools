@@ -1,6 +1,7 @@
 package quickaction
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -19,6 +21,7 @@ import (
 
 	"atools/internal/feature"
 	"atools/internal/icons"
+	"atools/internal/ocr"
 )
 
 const (
@@ -27,23 +30,26 @@ const (
 
 // Options injects OS and clipboard callbacks so quick actions remain testable offline.
 type Options struct {
-	RevealPath  func(path string) error
-	OpenPath    func(path string) error
-	OpenURL     func(rawURL string) error
-	CopyText    func(text string) error
-	Stat        func(path string) (os.FileInfo, error)
-	UserHomeDir func() (string, error)
+	RevealPath    func(path string) error
+	OpenPath      func(path string) error
+	OpenURL       func(rawURL string) error
+	CopyText      func(text string) error
+	RecognizeText func(raw []byte) (string, error)
+	Stat          func(path string) (os.FileInfo, error)
+	UserHomeDir   func() (string, error)
 }
 
-// Provider recognizes high-confidence system actions from typed or clipboard text
-// (local paths, HTTP/HTTPS URLs, emails, hex colors, Base64, math expressions).
+// Provider recognizes high-confidence system actions from typed/clipboard text
+// (local paths, HTTP/HTTPS URLs, emails, hex colors, Base64, math expressions)
+// and contextual images (offline OCR text extraction).
 type Provider struct {
-	revealPath  func(string) error
-	openPath    func(string) error
-	openURL     func(string) error
-	copyText    func(string) error
-	stat        func(string) (os.FileInfo, error)
-	userHomeDir func() (string, error)
+	revealPath    func(string) error
+	openPath      func(string) error
+	openURL       func(string) error
+	copyText      func(string) error
+	recognizeText func([]byte) (string, error)
+	stat          func(string) (os.FileInfo, error)
+	userHomeDir   func() (string, error)
 }
 
 var _ feature.ContextActionProvider = (*Provider)(nil)
@@ -58,18 +64,26 @@ func New(opts Options) *Provider {
 	if homeFn == nil {
 		homeFn = os.UserHomeDir
 	}
+	recognizeFn := opts.RecognizeText
+	if recognizeFn == nil {
+		recognizeFn = ocr.Recognize
+	}
 	return &Provider{
-		revealPath:  opts.RevealPath,
-		openPath:    opts.OpenPath,
-		openURL:     opts.OpenURL,
-		copyText:    opts.CopyText,
-		stat:        statFn,
-		userHomeDir: homeFn,
+		revealPath:    opts.RevealPath,
+		openPath:      opts.OpenPath,
+		openURL:       opts.OpenURL,
+		copyText:      opts.CopyText,
+		recognizeText: recognizeFn,
+		stat:          statFn,
+		userHomeDir:   homeFn,
 	}
 }
 
 // MatchInput inspects input and returns system-level quick action suggestions.
 func (p *Provider) MatchInput(input feature.InputPayload) []feature.Result {
+	if input.Kind == feature.InputImage {
+		return p.matchImageOCR(input)
+	}
 	if input.Kind != feature.InputText {
 		return nil
 	}
@@ -106,6 +120,75 @@ func (p *Provider) MatchInput(input feature.InputPayload) []feature.Result {
 		out = append(out, res...)
 	}
 	return out
+}
+
+func (p *Provider) matchImageOCR(input feature.InputPayload) []feature.Result {
+	atts := input.Attachments()
+	if len(atts) != 1 {
+		return nil
+	}
+	att := atts[0]
+	att.Data = slices.Clone(att.Data)
+
+	sub := formatImageSubtitle(att)
+	return []feature.Result{{
+		ID:       "quick:image:ocr",
+		Kind:     feature.ResultAction,
+		Title:    "识别图片中的文字",
+		Subtitle: sub,
+		Meta:     "OCR · 提取并复制",
+		IconPNG:  icons.PNG("file"),
+		Score:    158,
+		Async: &feature.AsyncAction{
+			BusyMeta: "正在识别…",
+			Run: func(ctx context.Context) (func() (string, error), error) {
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				raw := att.Data
+				if len(raw) == 0 && att.SourcePath != "" {
+					data, err := os.ReadFile(att.SourcePath)
+					if err != nil {
+						return nil, ocr.ErrInvalidImage
+					}
+					raw = data
+				}
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				text, err := p.recognizeText(raw)
+				if err != nil {
+					return nil, err
+				}
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+				if strings.TrimSpace(text) == "" {
+					return nil, ocr.ErrNoText
+				}
+				return func() (string, error) {
+					if err := p.copy(text); err != nil {
+						return "", err
+					}
+					return "已复制文字", nil
+				}, nil
+			},
+		},
+	}}
+}
+
+func formatImageSubtitle(att feature.ImageAttachment) string {
+	name := strings.TrimSpace(att.Name)
+	switch {
+	case name != "" && att.Width > 0 && att.Height > 0:
+		return fmt.Sprintf("%s · %d×%d", name, att.Width, att.Height)
+	case att.Width > 0 && att.Height > 0:
+		return fmt.Sprintf("%d×%d", att.Width, att.Height)
+	case name != "":
+		return name
+	default:
+		return "离线提取中英文文字"
+	}
 }
 
 func (p *Provider) matchLocalPath(trimmed string) []feature.Result {

@@ -2,6 +2,7 @@ package feature
 
 import (
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 
@@ -33,7 +34,17 @@ const (
 	ResultEnter ResultKind = "enter"
 	// ResultAction runs the result's Execute callback and hides the launcher.
 	ResultAction ResultKind = "action"
+	// ResultStatus displays a passive, non-selectable status row (such as background loading).
+	ResultStatus ResultKind = "status"
 )
+
+// AsyncAction runs work off the UI thread (managed by internal/async.Runner) and
+// optionally applies its result on the main thread (such as writing to clipboard),
+// returning a transient toast message on success.
+type AsyncAction struct {
+	BusyMeta string
+	Run      func(ctx context.Context) (onMain func() (toastMsg string, err error), err error)
+}
 
 // Metadata describes a registered ATools plugin / mini-tool.
 // Structured with ID, Name, Description, Icon, Version, and enablement flags so
@@ -175,6 +186,7 @@ type Result struct {
 	Score     int
 	Payload   *InputPayload
 	Execute   func() error
+	Async     *AsyncAction
 }
 
 // Equal compares two results by their rendered identity and content.
@@ -527,9 +539,12 @@ func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query
 
 	if input.Kind == InputImage {
 		var all []Result
+		lowerQuery := strings.ToLower(trimmed)
 		for _, provider := range r.contextActions {
 			for _, res := range provider.MatchInput(input) {
-				if trimmed != "" && !strings.Contains(strings.ToLower(res.Title), strings.ToLower(trimmed)) {
+				if trimmed != "" &&
+					!strings.Contains(strings.ToLower(res.Title), lowerQuery) &&
+					!strings.Contains(strings.ToLower(res.Meta), lowerQuery) {
 					continue
 				}
 				all = append(all, res)
