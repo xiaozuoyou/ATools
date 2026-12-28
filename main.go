@@ -41,6 +41,7 @@ import (
 	"atools/internal/hotkey"
 	"atools/internal/quickaction"
 	"atools/internal/recent"
+	"atools/internal/suggestusage"
 	"atools/internal/theme"
 	"atools/internal/trayicon"
 	"atools/internal/updates"
@@ -68,6 +69,7 @@ type atoolsApp struct {
 	cfg         config.Config
 	store       *history.Store
 	recentStore *recent.Store
+	usageStore  *suggestusage.Store
 	coord       *clipboard.Coordinator
 	registry    *feature.Registry
 	launcher    *launcherfeature.Feature
@@ -187,8 +189,17 @@ func (a *atoolsApp) ready() {
 	}
 	a.recentStore = recentStore
 
+	usageStore, err := suggestusage.Open(dataDir)
+	if err != nil {
+		log.Printf("open suggestion usage store: %v", err)
+	}
+	a.usageStore = usageStore
+
 	a.registry = feature.NewRegistry()
 	a.registry.SetMarketVersion(version.Current)
+	if a.usageStore != nil {
+		a.registry.SetSuggestionUsage(a.usageStore.Count)
+	}
 	a.registry.AddContextActionProvider(quickaction.New(quickaction.Options{
 		RevealPath: a.revealPath,
 		OpenPath:   a.openPath,
@@ -291,6 +302,7 @@ func (a *atoolsApp) ready() {
 		InitialAppearance:  cfg.Appearance,
 		OnReadClipboard:    func() *appview.ClipboardSnapshot { return wake.Read(a.readClipboard) },
 		OnRecordRecent:     a.recordRecentFeature,
+		OnRecordSuggestion: a.recordSuggestionUsage,
 		OnSetPluginEnabled: a.setPluginEnabled,
 		OnMoveWindowBy: func(dx, dy int) {
 			if w := a.win; w != nil {
@@ -1006,6 +1018,15 @@ func (a *atoolsApp) recordRecentFeature(featureID string) []string {
 		log.Printf("record recent feature %s: %v", featureID, err)
 	}
 	return a.recentStore.Order()
+}
+
+func (a *atoolsApp) recordSuggestionUsage(key string) {
+	if a.usageStore == nil {
+		return
+	}
+	if err := a.usageStore.Record(key); err != nil {
+		log.Printf("record suggestion usage %s: %v", key, err)
+	}
 }
 
 func (a *atoolsApp) setPluginEnabled(featureID string, enabled bool) []string {

@@ -59,6 +59,7 @@ type Options struct {
 	InitialAppearance  string
 	OnReadClipboard    func() *ClipboardSnapshot
 	OnRecordRecent     func(featureID string) []string
+	OnRecordSuggestion func(key string)
 	OnSetPluginEnabled func(featureID string, enabled bool) []string
 	OnMoveWindowBy     func(dx, dy int)
 	OnDetach           func(DetachRequest)
@@ -105,6 +106,7 @@ type Panel struct {
 	consumeWake        func()
 	onReadClipboard    func() *ClipboardSnapshot
 	onRecordRecent     func(featureID string) []string
+	onRecordSuggestion func(key string)
 	onSetPluginEnabled func(featureID string, enabled bool) []string
 	onMoveWindowBy     func(dx, dy int)
 	onDetach           func(DetachRequest)
@@ -157,6 +159,7 @@ func NewPanel(opts Options) *Panel {
 		iconBitmaps:        map[string]*ui.Bitmap{},
 		onReadClipboard:    opts.OnReadClipboard,
 		onRecordRecent:     opts.OnRecordRecent,
+		onRecordSuggestion: opts.OnRecordSuggestion,
 		onSetPluginEnabled: opts.OnSetPluginEnabled,
 		onMoveWindowBy:     opts.OnMoveWindowBy,
 		onDetach:           opts.OnDetach,
@@ -1622,7 +1625,7 @@ func (p *Panel) enterFeature(featureID string) {
 	p.enterFeatureWithPayload(featureID, nil)
 }
 
-func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.InputPayload) {
+func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.InputPayload) bool {
 	p.cancelPendingAction()
 	p.consumeWake = nil
 	p.attachedImage.Set(nil)
@@ -1639,16 +1642,16 @@ func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.Input
 		if p.input.Valid() {
 			p.input.Focus()
 		}
-		return
+		return true
 	}
 
 	feat, ok := p.registry.Get(featureID)
 	if !ok {
-		return
+		return false
 	}
 	isSystem := feat.Meta().BuiltInSystem
 	if !isSystem && !slices.Contains(p.enabledIDs.Peek(), featureID) {
-		return
+		return false
 	}
 	if !isSystem {
 		p.recordRecent(featureID)
@@ -1675,6 +1678,7 @@ func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.Input
 	if !isCustom && p.input.Valid() {
 		p.input.Focus()
 	}
+	return true
 }
 
 func (p *Panel) togglePlugin(featureID string, enabled bool) {
@@ -1723,18 +1727,21 @@ func (p *Panel) activate(res feature.Result) {
 	}
 	p.actionError.Set("")
 	fromClipboard := p.attachedImage.Peek() != nil || (p.clipContext.Peek() != nil && strings.TrimSpace(p.query.Peek()) == "")
+	isContextSuggestion := p.activeFeature.Peek() == "" && fromClipboard
 	switch res.Kind {
 	case feature.ResultEnter:
 		if res.Payload != nil && fromClipboard {
 			p.consumeClipboard()
 		}
-		p.enterFeatureWithPayload(res.FeatureID, res.Payload)
+		if p.enterFeatureWithPayload(res.FeatureID, res.Payload) && isContextSuggestion {
+			p.recordSuggestion(res)
+		}
 	case feature.ResultAction:
 		if res.FeatureID != "" && res.FeatureID != feature.MarketID {
 			p.recordRecent(res.FeatureID)
 		}
 		if res.Async != nil && res.Async.Run != nil {
-			p.runAsyncAction(res, fromClipboard)
+			p.runAsyncAction(res, fromClipboard, isContextSuggestion)
 			return
 		}
 		if res.Execute != nil {
@@ -1743,6 +1750,9 @@ func (p *Panel) activate(res feature.Result) {
 				return
 			}
 		}
+		if isContextSuggestion {
+			p.recordSuggestion(res)
+		}
 		if fromClipboard {
 			p.consumeClipboard()
 		}
@@ -1750,9 +1760,12 @@ func (p *Panel) activate(res feature.Result) {
 	}
 }
 
-func (p *Panel) runAsyncAction(res feature.Result, fromClipboard bool) {
+func (p *Panel) runAsyncAction(res feature.Result, fromClipboard, recordSuggestion bool) {
 	if p.busyActionID.Peek() == res.ID {
 		return
+	}
+	if recordSuggestion {
+		p.recordSuggestion(res)
 	}
 	if p.actionRunner == nil || p.actionRunner.Closed() {
 		p.actionRunner = async.NewRunner(nil)
@@ -1917,6 +1930,15 @@ func (p *Panel) recordRecent(featureID string) {
 	}
 	if updated := p.onRecordRecent(featureID); updated != nil {
 		p.recentIDs.Set(slices.Clone(updated))
+	}
+}
+
+func (p *Panel) recordSuggestion(res feature.Result) {
+	if p.onRecordSuggestion == nil {
+		return
+	}
+	if key := feature.SuggestionKey(res); key != "" && key != feature.MarketID {
+		p.onRecordSuggestion(key)
 	}
 }
 

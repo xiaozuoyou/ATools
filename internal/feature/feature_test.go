@@ -108,3 +108,117 @@ func TestRegistrySearchExcludesDisabledFeaturesAndIncludesMarket(t *testing.T) {
 		t.Fatalf("filtered Catalog = %+v", catFiltered)
 	}
 }
+
+type stubContextFeature struct {
+	stubFeature
+	matchInputFn func(InputPayload) []Result
+}
+
+func (s stubContextFeature) MatchInput(in InputPayload) []Result {
+	if s.matchInputFn == nil {
+		return nil
+	}
+	return s.matchInputFn(in)
+}
+
+type stubActionProvider func(InputPayload) []Result
+
+func (fn stubActionProvider) MatchInput(in InputPayload) []Result { return fn(in) }
+
+func TestSuggestionKeyAndContextFrequencyOrdering(t *testing.T) {
+	if got := SuggestionKey(Result{ID: "imgcompress:ctx:compress", FeatureID: "imgcompress"}); got != "imgcompress" {
+		t.Fatalf("plugin SuggestionKey = %q, want imgcompress", got)
+	}
+	if got := SuggestionKey(Result{ID: "quick:image:ocr"}); got != "quick:image:ocr" {
+		t.Fatalf("quickaction SuggestionKey = %q, want quick:image:ocr", got)
+	}
+
+	reg := NewRegistry()
+	reg.AddContextActionProvider(stubActionProvider(func(in InputPayload) []Result {
+		if in.Kind != InputImage {
+			return nil
+		}
+		return []Result{{ID: "quick:image:ocr", Kind: ResultAction, Title: "OCR", Score: 158}}
+	}))
+	reg.Register(stubContextFeature{
+		stubFeature: stubFeature{
+			meta: Metadata{ID: "imgcompress", Name: "图片压缩", Keywords: []string{"img"}},
+			matchFn: func(string) []Result {
+				return []Result{{ID: "imgcompress:hit", FeatureID: "imgcompress", Kind: ResultEnter, Title: "压缩", Score: 120}}
+			},
+		},
+		matchInputFn: func(in InputPayload) []Result {
+			if in.Kind == InputImage {
+				return []Result{{ID: "imgcompress:ctx", FeatureID: "imgcompress", Kind: ResultEnter, Title: "图片压缩", Score: 160}}
+			}
+			return nil
+		},
+	})
+	reg.Register(stubContextFeature{
+		stubFeature: stubFeature{
+			meta: Metadata{ID: "imgconvert", Name: "图片格式转换", Keywords: []string{"img"}},
+		},
+		matchInputFn: func(in InputPayload) []Result {
+			if in.Kind == InputImage {
+				return []Result{{ID: "imgconvert:ctx", FeatureID: "imgconvert", Kind: ResultEnter, Title: "图片格式转换", Score: 159}}
+			}
+			return nil
+		},
+	})
+	reg.Register(stubContextFeature{
+		stubFeature: stubFeature{
+			meta: Metadata{ID: "removebg", Name: "去除背景", Keywords: []string{"img"}},
+			matchScoped: func(q string) []Result {
+				return []Result{{ID: "scoped:1", FeatureID: "removebg", Score: 50, Title: q}}
+			},
+		},
+		matchInputFn: func(in InputPayload) []Result {
+			if in.Kind == InputImage {
+				return []Result{{ID: "removebg:ctx", FeatureID: "removebg", Kind: ResultEnter, Title: "去除背景", Score: 155}}
+			}
+			return nil
+		},
+	})
+
+	enabled := []string{"imgcompress", "imgconvert", "removebg"}
+	imgInput := InputPayload{Kind: InputImage, ImageData: []byte{1, 2, 3}}
+
+	keysOf := func(res []Result) []string {
+		out := make([]string, len(res))
+		for i, r := range res {
+			out[i] = SuggestionKey(r)
+		}
+		return out
+	}
+
+	// Default order (zero counts): pure Score descending.
+	counts := map[string]int{}
+	reg.SetSuggestionUsage(func(k string) int { return counts[k] })
+
+	wantDefault := []string{"imgcompress", "imgconvert", "quick:image:ocr", "removebg"}
+	if got := keysOf(reg.SearchInput("", imgInput, "", enabled)); !slices.Equal(got, wantDefault) {
+		t.Fatalf("default SearchInput order = %v, want %v", got, wantDefault)
+	}
+	if got := keysOf(reg.SearchContext(imgInput, enabled)); !slices.Equal(got, wantDefault) {
+		t.Fatalf("default SearchContext order = %v, want %v", got, wantDefault)
+	}
+
+	// Higher usage count moves suggestions ahead; equal counts preserve Score descending.
+	counts["quick:image:ocr"] = 3
+	counts["removebg"] = 1
+	counts["imgconvert"] = 1
+	wantRanked := []string{"quick:image:ocr", "imgconvert", "removebg", "imgcompress"}
+	if got := keysOf(reg.SearchInput("", imgInput, "", enabled)); !slices.Equal(got, wantRanked) {
+		t.Fatalf("ranked SearchInput order = %v, want %v", got, wantRanked)
+	}
+	if got := keysOf(reg.SearchContext(imgInput, enabled)); !slices.Equal(got, wantRanked) {
+		t.Fatalf("ranked SearchContext order = %v, want %v", got, wantRanked)
+	}
+
+	// Plain text search is unaffected by contextual suggestion usage counts:
+	// exact keyword match "img" gives all three Score 150, preserving registration order.
+	textRes := reg.Search("", "img", enabled)
+	if len(textRes) != 3 || textRes[0].FeatureID != "imgcompress" || textRes[1].FeatureID != "imgconvert" || textRes[2].FeatureID != "removebg" {
+		t.Fatalf("plain text search order should ignore suggestion usage, got %+v", textRes)
+	}
+}

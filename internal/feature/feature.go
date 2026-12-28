@@ -299,12 +299,22 @@ func EnterResult(meta Metadata, metaText string, score int) Result {
 	}
 }
 
+// SuggestionKey returns the stable usage-counting key for a contextual suggestion:
+// plugin suggestions use FeatureID, while system-level quick actions use ID.
+func SuggestionKey(res Result) string {
+	if id := strings.TrimSpace(res.FeatureID); id != "" {
+		return id
+	}
+	return strings.TrimSpace(res.ID)
+}
+
 // Registry manages registered features, MRU ordering, plugin enablement, and search.
 type Registry struct {
-	features       []Feature
-	byID           map[string]Feature
-	contextActions []ContextActionProvider
-	market         Metadata
+	features        []Feature
+	byID            map[string]Feature
+	contextActions  []ContextActionProvider
+	market          Metadata
+	suggestionUsage func(key string) int
 }
 
 // NewRegistry creates an empty feature registry with the built-in Plugin Market metadata.
@@ -321,6 +331,38 @@ func (r *Registry) AddContextActionProvider(p ContextActionProvider) {
 		return
 	}
 	r.contextActions = append(r.contextActions, p)
+}
+
+// SetSuggestionUsage configures a lookup function returning historical execution counts
+// for contextual suggestion keys (see SuggestionKey). Contextual suggestions are ordered
+// by count descending, falling back to Score descending when counts tie (including zero).
+// Passing nil disables frequency-based ordering.
+func (r *Registry) SetSuggestionUsage(countFn func(key string) int) {
+	r.suggestionUsage = countFn
+}
+
+func (r *Registry) sortContextResults(all []Result) {
+	countFn := r.suggestionUsage
+	if countFn == nil {
+		slices.SortStableFunc(all, func(a, b Result) int {
+			return cmp.Compare(b.Score, a.Score)
+		})
+		return
+	}
+	counts := make(map[string]int, len(all))
+	for _, res := range all {
+		if key := SuggestionKey(res); key != "" {
+			if _, ok := counts[key]; !ok {
+				counts[key] = countFn(key)
+			}
+		}
+	}
+	slices.SortStableFunc(all, func(a, b Result) int {
+		if c := cmp.Compare(counts[SuggestionKey(b)], counts[SuggestionKey(a)]); c != 0 {
+			return c
+		}
+		return cmp.Compare(b.Score, a.Score)
+	})
 }
 
 // SetMarketVersion updates the displayed version on the Plugin Market entry.
@@ -484,9 +526,7 @@ func (r *Registry) SearchContext(input InputPayload, enabledIDs []string) []Resu
 		all = append(all, cm.MatchInput(input)...)
 	}
 
-	slices.SortStableFunc(all, func(a, b Result) int {
-		return cmp.Compare(b.Score, a.Score)
-	})
+	r.sortContextResults(all)
 	return all
 }
 
@@ -570,9 +610,7 @@ func (r *Registry) SearchInput(activeFeatureID string, input InputPayload, query
 				all = append(all, res)
 			}
 		}
-		slices.SortStableFunc(all, func(a, b Result) int {
-			return cmp.Compare(b.Score, a.Score)
-		})
+		r.sortContextResults(all)
 		return all
 	}
 
