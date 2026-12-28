@@ -51,16 +51,25 @@ func TestClipboardFeatureRootEmptyAndKeywordAndScoped(t *testing.T) {
 		t.Fatalf("keyword Match = %+v", kwRes)
 	}
 
-	// Content query finds text directly from root.
+	// Content query finds text directly from root and carries the clipboard icon.
 	contentRes := feat.Match("golang")
 	if len(contentRes) != 1 || contentRes[0].Kind != feature.ResultAction || contentRes[0].Title != "hello golang" {
 		t.Fatalf("content Match = %+v", contentRes)
+	}
+	if !bytes.Equal(contentRes[0].IconPNG, feat.Meta().IconPNG) || len(contentRes[0].IconPNG) == 0 {
+		t.Fatalf("root text row should carry clipboard IconPNG, got %d bytes", len(contentRes[0].IconPNG))
 	}
 	if err := contentRes[0].Execute(); err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
 	if len(wrote) != 1 || wrote[0].Text != "hello golang" {
 		t.Fatalf("wrote = %+v", wrote)
+	}
+
+	// Root image match keeps thumbnail loading without IconPNG.
+	imgRoot := feat.Match("图片")
+	if len(imgRoot) != 1 || imgRoot[0].LoadImage == nil || len(imgRoot[0].IconPNG) != 0 {
+		t.Fatalf("root image Match = %+v", imgRoot)
 	}
 
 	// Scoped search returns all matching clipboard items (text + image) and text rows omit leading icon.
@@ -76,9 +85,16 @@ func TestClipboardFeatureRootEmptyAndKeywordAndScoped(t *testing.T) {
 		t.Fatalf("image scoped = %+v", imgScoped)
 	}
 
-	// Add files and verify category tabs + clean file row formatting (no redundant icon).
+	// Add files and verify root file match has clipboard icon, while scoped category tabs omit it.
 	if _, _, err := store.AddFiles([]string{"/tmp/demo/report.pdf", "/tmp/demo/cover.png"}); err != nil {
 		t.Fatal(err)
+	}
+	fileRoot := feat.Match("report")
+	if len(fileRoot) != 1 || fileRoot[0].Title != "report.pdf 等 2 个文件" {
+		t.Fatalf("root file Match = %+v", fileRoot)
+	}
+	if !bytes.Equal(fileRoot[0].IconPNG, feat.Meta().IconPNG) || len(fileRoot[0].IconPNG) == 0 {
+		t.Fatalf("root file row should carry clipboard IconPNG, got %d bytes", len(fileRoot[0].IconPNG))
 	}
 	tabs := feat.ScopedTabs()
 	if len(tabs) != 4 || tabs[0].Label != "全部" || tabs[1].Label != "文本" || tabs[2].Label != "图片" || tabs[3].Label != "文件" {

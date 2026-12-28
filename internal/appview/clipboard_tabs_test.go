@@ -114,3 +114,73 @@ func TestClipboardCategoryTabsKeyboardAndFileWriteBack(t *testing.T) {
 		t.Fatalf("static effects: %v", se)
 	}
 }
+
+func TestClipboardRootSearchShowsIconAndScopedOmitsIcon(t *testing.T) {
+	store, err := history.Open(t.TempDir(), 200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AddText("alpha root query"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.AddFiles([]string{"/Users/demo/Downloads/brief.pdf"}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := feature.NewRegistry()
+	clipFeat := clipboardfeature.New(store, nil)
+	reg.Register(clipFeat)
+
+	panel := NewPanel(Options{
+		Registry:       reg,
+		TriggerHint:    "双击 Ctrl",
+		InitialEnabled: []string{clipboardfeature.FeatureID},
+	})
+
+	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
+	defer tt.Close()
+
+	// Root text search: clipboard text item has clipboard IconPNG.
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("alpha")
+	tt.Frame()
+	res := panel.results.Peek()
+	if len(res) != 1 || res[0].Title != "alpha root query" || len(res[0].IconPNG) == 0 {
+		t.Fatalf("root text clipboard result should carry IconPNG, got %+v", res)
+	}
+
+	// Root file search: clipboard file item has clipboard IconPNG.
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("brief")
+	tt.Frame()
+	res = panel.results.Peek()
+	if len(res) != 1 || res[0].Title != "brief.pdf" || len(res[0].IconPNG) == 0 {
+		t.Fatalf("root file clipboard result should carry IconPNG, got %+v", res)
+	}
+
+	// Return home and enter clipboard tool: text and file items omit IconPNG.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if err := tt.Click("剪贴板"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	scoped := panel.results.Peek()
+	if len(scoped) != 2 {
+		t.Fatalf("scoped clipboard results len = %d, want 2", len(scoped))
+	}
+	for _, r := range scoped {
+		if len(r.IconPNG) != 0 {
+			t.Fatalf("scoped clipboard row %q should omit IconPNG, got %d bytes", r.Title, len(r.IconPNG))
+		}
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked reactive reads: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects: %v", se)
+	}
+}

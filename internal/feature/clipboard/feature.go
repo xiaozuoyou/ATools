@@ -167,12 +167,17 @@ func (f *Feature) itemResult(item history.Item, inRoot bool, score int) feature.
 			res.Subtitle = sub
 		}
 		res.Meta = joinMeta(filesTag(item.Files), timeLabel)
+		if inRoot {
+			res.IconPNG = icons.PNG("clipboard")
+		}
 
 	default:
-		// Text items render clean copy directly without a redundant leading type icon.
+		// In root search, show the clipboard tool icon so rows align with other search results;
+		// inside the clipboard tool view, keep text items clean without a redundant leading icon.
 		res.Title = textPreview(item.Text)
 		if inRoot {
 			res.Subtitle = "剪贴板"
+			res.IconPNG = icons.PNG("clipboard")
 		}
 	}
 	return res
