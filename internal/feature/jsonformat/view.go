@@ -173,7 +173,7 @@ var (
 		s.Width(s.Fill),
 		s.Padding(0, theme.Space2XS),
 	)
-	jfTreeRowBaseStyle = s.Of(
+	jfTreeRowCommonStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(theme.BtnHeightCompact),
 		s.Direction(s.Horizontal),
@@ -181,18 +181,27 @@ var (
 		s.Gap(theme.SpaceXS),
 		s.Padding(0, theme.SpaceSM),
 		s.Radius(theme.RadiusSM),
+		s.BorderWidth(1),
+		s.BorderColor(s.Transparent),
+	)
+	jfTreeRowBaseStyle = s.Of(
+		jfTreeRowCommonStyle,
 		s.Background(s.Transparent),
 		s.Hover(s.Background(theme.BgHover)),
 	)
 	jfTreeRowSelectedStyle = s.Of(
-		s.Width(s.Fill),
-		s.Height(theme.BtnHeightCompact),
-		s.Direction(s.Horizontal),
-		s.Align(s.Center),
-		s.Gap(theme.SpaceXS),
-		s.Padding(0, theme.SpaceSM),
-		s.Radius(theme.RadiusSM),
+		jfTreeRowCommonStyle,
 		s.Background(theme.BgSelected),
+	)
+	jfTreeRowMatchStyle = s.Of(
+		jfTreeRowCommonStyle,
+		s.Background(theme.BgSearchMatch),
+		s.Hover(s.BorderColor(theme.BorderControl)),
+	)
+	jfTreeRowMatchCurrentStyle = s.Of(
+		jfTreeRowCommonStyle,
+		s.Background(theme.BgSearchMatchCurrent),
+		s.BorderColor(theme.BorderSearchMatchCurrent),
 	)
 	jfToggleBoxStyle = s.Of(
 		s.Width(theme.Space4XL),
@@ -611,7 +620,33 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	searchOpen := ui.NewSignal(false)
 	searchQuery := ui.NewSignal("")
 	searchMatches := ui.NewSignalFunc([]int(nil), slices.Equal)
+	searchMatchSet := ui.NewSignalFunc(map[int]bool(nil), nil)
 	searchIdx := ui.NewSignal(-1)
+	currentMatchID := ui.NewMemo(func() int {
+		active := searchOpen.Get()
+		matches := searchMatches.Get()
+		idx := searchIdx.Get()
+		if !active || idx < 0 || idx >= len(matches) {
+			return -1
+		}
+		return matches[idx]
+	})
+
+	setSearchMatches := func(matches []int) {
+		if slices.Equal(searchMatches.Peek(), matches) {
+			return
+		}
+		searchMatches.Set(matches)
+		if len(matches) == 0 {
+			searchMatchSet.Set(nil)
+			return
+		}
+		set := make(map[int]bool, len(matches))
+		for _, id := range matches {
+			set[id] = true
+		}
+		searchMatchSet.Set(set)
+	}
 
 	collapsed := initCollapsed
 	var activeTreeList *ui.ListElement[TreeRow, int]
@@ -757,12 +792,12 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	runSearch := func(q string, jump bool) {
 		doc := docSig.Peek()
 		if doc == nil || strings.TrimSpace(q) == "" {
-			searchMatches.Set(nil)
+			setSearchMatches(nil)
 			searchIdx.Set(-1)
 			return
 		}
 		matches := SearchNodes(doc, q, maxSearchMatches)
-		searchMatches.Set(matches)
+		setSearchMatches(matches)
 		if len(matches) == 0 {
 			searchIdx.Set(-1)
 			return
@@ -783,7 +818,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			selectedID.Set(-1)
 			syncSelectedNode(nil, -1)
 			syncTreeActions(nil)
-			searchMatches.Set(nil)
+			setSearchMatches(nil)
 			searchIdx.Set(-1)
 			parseErrMsg.Set(out.err.Error())
 			parseErrSnippet.Set(out.err.Snippet)
@@ -799,7 +834,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			selectedID.Set(-1)
 			syncSelectedNode(nil, -1)
 			syncTreeActions(nil)
-			searchMatches.Set(nil)
+			setSearchMatches(nil)
 			searchIdx.Set(-1)
 			parseErrMsg.Set(out.rawErr.Error())
 			parseErrSnippet.Set("")
@@ -814,7 +849,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 			selectedID.Set(-1)
 			syncSelectedNode(nil, -1)
 			syncTreeActions(nil)
-			searchMatches.Set(nil)
+			setSearchMatches(nil)
 			searchIdx.Set(-1)
 			return
 		}
@@ -827,7 +862,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		if searchOpen.Peek() && strings.TrimSpace(searchQuery.Peek()) != "" {
 			runSearch(searchQuery.Peek(), false)
 		} else {
-			searchMatches.Set(nil)
+			setSearchMatches(nil)
 			searchIdx.Set(-1)
 		}
 	}
@@ -923,7 +958,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		searchOpen.Set(next)
 		if !next {
 			searchQuery.Set("")
-			searchMatches.Set(nil)
+			setSearchMatches(nil)
 			searchIdx.Set(-1)
 		}
 	}
@@ -931,7 +966,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	closeSearch := func() {
 		searchOpen.Set(false)
 		searchQuery.Set("")
-		searchMatches.Set(nil)
+		setSearchMatches(nil)
 		searchIdx.Set(-1)
 	}
 
@@ -1214,7 +1249,17 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		ui.Row().
 			Label(row.Path).
 			Style(s.Dynamic(func() s.Attr {
-				if r.Selected() {
+				active := searchOpen.Get()
+				curID := currentMatchID.Get()
+				matchSet := searchMatchSet.Get()
+				selected := r.Selected()
+				if active && curID >= 0 && row.NodeID == curID {
+					return jfTreeRowMatchCurrentStyle
+				}
+				if active && matchSet[row.NodeID] {
+					return jfTreeRowMatchStyle
+				}
+				if selected {
 					return jfTreeRowSelectedStyle
 				}
 				return jfTreeRowBaseStyle

@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"strings"
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/feature"
+	"atools/internal/theme"
 )
 
 func TestParsePreservesKeyOrderAndNumberPrecision(t *testing.T) {
@@ -777,6 +780,188 @@ func TestViewIconButtonsSearchPureTreeAndKeyboardNav(t *testing.T) {
 	if len(copied) != 2 || copied[1] != "JSON.service" {
 		t.Fatalf("KeyLeft from leaf should select parent JSON.service; copied=%v", copied)
 	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("tt untracked reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("tt static effects: %v", st)
+	}
+}
+
+func TestViewSearchHighlightOffscreenLightAndDark(t *testing.T) {
+	f := New(nil)
+	sample := `{"alpha":"normal","targetA":"hit-1","beta":123,"targetB":"hit-2","gamma":true,"targetC":"hit-3"}`
+
+	var uiCtx *ui.Context
+	tt := ui.NewTester(func() {
+		uiCtx = ui.Current()
+		uiCtx.SetTheme(theme.LightTheme())
+		f.RenderView(feature.ViewHost{
+			InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: sample},
+		})
+	}, 720, 480)
+	defer tt.Close()
+	tt.SetScale(2)
+	tt.Frame()
+
+	rowRect := func(label string) ui.Rect {
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("row %q not found", label)
+		}
+		return r
+	}
+	sampleBG := func(label string) color.RGBA {
+		r := rowRect(label)
+		img := tt.Image()
+		// Sample right-side interior background where no text glyphs appear.
+		px := int((r.X + r.W - 8) * 2)
+		py := int((r.Y + r.H/2) * 2)
+		return img.RGBAAt(px, py)
+	}
+	sampleBorderTop := func(label string) color.RGBA {
+		r := rowRect(label)
+		img := tt.Image()
+		px := int((r.X + r.W - 12) * 2)
+		py := int(r.Y*2) + 1
+		return img.RGBAAt(px, py)
+	}
+	wantHex := func(got color.RGBA, hex string, desc string) {
+		t.Helper()
+		want := s.Hex(hex)
+		diff := func(a, b uint8) int {
+			if a > b {
+				return int(a - b)
+			}
+			return int(b - a)
+		}
+		if diff(got.R, want.R) > 3 || diff(got.G, want.G) > 3 || diff(got.B, want.B) > 3 {
+			t.Fatalf("%s: got RGBA(%d,%d,%d,%d), want ~%s (%d,%d,%d)",
+				desc, got.R, got.G, got.B, got.A, hex, want.R, want.G, want.B)
+		}
+	}
+
+	// Baseline before search: all target rows share normal result field background.
+	baseAlpha := sampleBG("JSON.alpha")
+	wantHex(baseAlpha, theme.LightColors.BgResultField, "light baseline alpha")
+	wantHex(sampleBG("JSON.targetA"), theme.LightColors.BgResultField, "light baseline targetA")
+
+	// Open search and match 3 rows ("target").
+	if err := tt.Click("搜索节点"); err != nil {
+		t.Fatalf("click 搜索节点: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Focus("搜索节点输入"); err != nil {
+		t.Fatalf("focus 搜索节点输入: %v", err)
+	}
+	tt.Type("target")
+	tt.Frame()
+	if !tt.HasText("1/3") {
+		t.Fatalf("expected 1/3 match counter; texts=%q", tt.Texts())
+	}
+
+	// Light mode: 1/3 (targetA) gets current match fill + border; 2/3 & 3/3 get soft match fill; alpha unchanged.
+	wantHex(sampleBG("JSON.alpha"), theme.LightColors.BgResultField, "light non-match alpha")
+	wantHex(sampleBG("JSON.targetA"), theme.LightColors.BgSearchMatchCurrent, "light current match targetA bg")
+	wantHex(sampleBorderTop("JSON.targetA"), theme.LightColors.BorderSearchMatchCurrent, "light current match targetA border")
+	wantHex(sampleBG("JSON.targetB"), theme.LightColors.BgSearchMatch, "light other match targetB bg")
+	wantHex(sampleBG("JSON.targetC"), theme.LightColors.BgSearchMatch, "light other match targetC bg")
+
+	// Jump to 2/3 (targetB): targetA degrades to other-match, targetB becomes current-match.
+	if err := tt.Click("下一处匹配"); err != nil {
+		t.Fatalf("click 下一处匹配: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("2/3") {
+		t.Fatalf("expected 2/3 match counter; texts=%q", tt.Texts())
+	}
+	wantHex(sampleBG("JSON.targetA"), theme.LightColors.BgSearchMatch, "light after jump targetA bg")
+	wantHex(sampleBG("JSON.targetB"), theme.LightColors.BgSearchMatchCurrent, "light after jump targetB bg")
+	wantHex(sampleBorderTop("JSON.targetB"), theme.LightColors.BorderSearchMatchCurrent, "light after jump targetB border")
+
+	// Switch to Dark mode at 2x scale: verify dark match & current-match tokens.
+	uiCtx.SetTheme(theme.DarkTheme())
+	tt.SetDark(true)
+	tt.Frame()
+	wantHex(sampleBG("JSON.alpha"), theme.DarkColors.BgResultField, "dark non-match alpha")
+	wantHex(sampleBG("JSON.targetA"), theme.DarkColors.BgSearchMatch, "dark other match targetA bg")
+	wantHex(sampleBG("JSON.targetB"), theme.DarkColors.BgSearchMatchCurrent, "dark current match targetB bg")
+	wantHex(sampleBorderTop("JSON.targetB"), theme.DarkColors.BorderSearchMatchCurrent, "dark current match targetB border")
+	wantHex(sampleBG("JSON.targetC"), theme.DarkColors.BgSearchMatch, "dark other match targetC bg")
+
+	// Close search bar: all match highlights disappear; targetB remains selected with BgSelected.
+	if err := tt.Click("关闭搜索"); err != nil {
+		t.Fatalf("click 关闭搜索: %v", err)
+	}
+	tt.Frame()
+	wantHex(sampleBG("JSON.alpha"), theme.DarkColors.BgResultField, "dark closed alpha")
+	wantHex(sampleBG("JSON.targetA"), theme.DarkColors.BgResultField, "dark closed targetA")
+	wantHex(sampleBG("JSON.targetB"), theme.DarkColors.BgSelected, "dark closed selected targetB")
+	wantHex(sampleBG("JSON.targetC"), theme.DarkColors.BgResultField, "dark closed targetC")
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("tt untracked reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) > 0 {
+		t.Errorf("tt static effects: %v", st)
+	}
+}
+
+func TestViewSearchHighlightLargeMatchCap500(t *testing.T) {
+	var b strings.Builder
+	b.WriteByte('{')
+	for i := 0; i < 600; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `"hit_%03d":%d`, i, i)
+	}
+	b.WriteByte('}')
+
+	f := New(nil)
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(theme.LightTheme())
+		f.RenderView(feature.ViewHost{
+			InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: b.String()},
+		})
+	}, 720, 480)
+	defer tt.Close()
+	tt.Frame()
+
+	if err := tt.Click("搜索节点"); err != nil {
+		t.Fatalf("click 搜索节点: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Focus("搜索节点输入"); err != nil {
+		t.Fatalf("focus 搜索节点输入: %v", err)
+	}
+	tt.Type("hit_")
+	tt.Frame()
+	if !tt.HasText("1/500") {
+		t.Fatalf("expected 500 capped matches (1/500); texts=%q", tt.Texts())
+	}
+
+	// Scroll down through the virtualized list with 500 active matches and verify jumping works.
+	treeRect, ok := tt.Find("JSON 树形区域")
+	if !ok {
+		t.Fatal("JSON 树形区域 not found")
+	}
+	tt.Wheel(ui.Point{X: treeRect.X + 40, Y: treeRect.Y + 40}, 0, -240, false, 0)
+	tt.Frame()
+
+	if err := tt.Click("上一处匹配"); err != nil {
+		t.Fatalf("click 上一处匹配: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("500/500") {
+		t.Fatalf("expected wrap to 500/500; texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("关闭搜索"); err != nil {
+		t.Fatalf("click 关闭搜索: %v", err)
+	}
+	tt.Frame()
 
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("tt untracked reads: %v", u)
