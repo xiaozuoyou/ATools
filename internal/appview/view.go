@@ -78,7 +78,6 @@ type Panel struct {
 	clipContext    *ui.Signal[*feature.InputPayload]
 	actionError    *ui.Signal[string]
 	enteredPayload *feature.InputPayload
-	pasteHandler   func()
 	revision       *ui.Signal[uint64]
 	recentIDs      *ui.Signal[[]string]
 	enabledIDs     *ui.Signal[[]string]
@@ -345,6 +344,36 @@ var (
 	pageStyle          = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	searchStyle        = s.Of(s.Direction(s.Horizontal), s.Padding(theme.SpaceLG+1, theme.Space4XL), s.Gap(theme.SpaceMD), s.Align(s.Center), s.Width(s.Fill))
 	headerBarHomeStyle = s.Of(s.Direction(s.Horizontal), s.Align(s.Center), s.Grow(1), s.MinWidth(0), s.Padding(theme.Space2XS))
+	headerCustomBarStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Grow(1),
+		s.MinWidth(0),
+		s.Height(theme.ToolInputHeight),
+		s.Gap(theme.SpaceSM),
+	)
+	headerCustomTagStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(theme.SpaceSM),
+		s.Padding(theme.SpaceXS, theme.SpaceLG, theme.SpaceXS, theme.SpaceSM),
+		s.Radius(theme.RadiusMD),
+		s.Background(theme.BgSurfaceSubtle),
+		s.BorderWidth(1),
+		s.BorderColor(theme.BorderSubtle),
+		s.NoShrink(true),
+	)
+	headerDragSpacerStyle = s.Of(
+		s.Grow(1),
+		s.MinWidth(0),
+		s.Height(s.Fill),
+	)
+	headerActionsStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Gap(theme.SpaceXS),
+		s.NoShrink(true),
+	)
 	headerPillFull     = s.Of(
 		s.Direction(s.Horizontal),
 		s.Align(s.Center),
@@ -787,10 +816,8 @@ func (p *Panel) View() {
 			p.cycleScopedTab(-1)
 		}
 	})
-	submit := ui.NewSignal(uint64(0))
 	submitInput := func() {
 		if p.isCustomViewPeek() {
-			submit.Update(func(seq uint64) uint64 { return seq + 1 })
 			return
 		}
 		p.confirmSelected()
@@ -824,58 +851,120 @@ func (p *Panel) View() {
 				ui.Row().
 					Label("顶部输入栏").
 					Style(s.Dynamic(func() s.Attr {
-						if p.activeFeature.Get() == "" {
+						switch {
+						case p.activeFeature.Get() == "":
 							return headerBarHomeStyle
+						case p.isCustomView():
+							return headerCustomBarStyle
+						default:
+							return headerPillFull
 						}
-						return headerPillFull
 					})).
 					Children(func() {
-						ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
+						ui.Show(p.isCustomView, func() {
 							ui.DynamicOn(p.activeFeature.Get, func(id string) {
 								meta, ok := p.registry.MetaByID(id)
 								if !ok {
 									return
 								}
-								ui.Row().Style(headerToolMetaStyle).Children(func() {
-									ui.Row().Style(headerToolBadgeStyle).Children(func() {
-										p.toolIcon("工具顶栏图标", meta.IconPNG, headerIconBoxStyle)
-										ui.Text(meta.Name).Style(headerNameStyle)
-									})
-									ui.Text("/").Style(headerSlashStyle)
+								ui.Row().Label("工具顶栏标签").Style(headerCustomTagStyle).Children(func() {
+									p.toolIcon("工具顶栏图标", meta.IconPNG, headerIconBoxStyle)
+									ui.Text(meta.Name).Style(headerNameStyle)
 								})
 							})
-						})
 
-						ui.Show(func() bool { return p.activeFeature.Get() == "" && p.attachedImage.Get() != nil }, func() {
-							ui.DynamicOn(func() string {
-								if img := p.attachedImage.Get(); img != nil {
-									return img.ImageKey
-								}
-								return ""
-							}, func(_ string) {
-								img := p.attachedImage.Peek()
-								if img == nil {
-									return
-								}
-								ui.Row().Label("已粘贴图片").Style(attachPillStyle).Children(func() {
-									if bm := p.bitmapFromBytes(img.ImageKey, img.ImageData); bm != nil {
-										ui.Box().Style(attachThumbStyle).Children(func() {
-											ui.Image(bm).Fit(ui.Cover).Style(thumbFill)
+							ui.Box().Label("顶栏拖拽区").Style(headerDragSpacerStyle)
+
+							ui.Row().Style(headerActionsStyle).Children(func() {
+								ui.Show(func() bool { return p.onDetach != nil }, func() {
+									ui.ButtonBase().
+										Label("分离到独立窗口").
+										Tooltip("分离到独立窗口").
+										KeepFocus().
+										FocusRing(false).
+										Style(headerActionBtnStyle).
+										OnClick(p.detachActive).
+										Children(func() {
+											ui.Icon(detachIcon).Style(headerActionIconStyle)
 										})
+								})
+
+								ui.Box().
+									Label("返回首页").
+									Style(headerCloseStyle).
+									OnClick(p.exitFeature).
+									Children(func() {
+										ui.Text("×").Style(headerCloseTextStyle)
+									})
+							})
+						}, func() {
+							ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
+								ui.DynamicOn(p.activeFeature.Get, func(id string) {
+									meta, ok := p.registry.MetaByID(id)
+									if !ok {
+										return
 									}
-									atts := img.Attachments()
-									label := img.ImageName
-									if label == "" {
-										label = "剪贴板图片.png"
+									ui.Row().Style(headerToolMetaStyle).Children(func() {
+										ui.Row().Style(headerToolBadgeStyle).Children(func() {
+											p.toolIcon("工具顶栏图标", meta.IconPNG, headerIconBoxStyle)
+											ui.Text(meta.Name).Style(headerNameStyle)
+										})
+										ui.Text("/").Style(headerSlashStyle)
+									})
+								})
+							})
+
+							ui.Show(func() bool { return p.activeFeature.Get() == "" && p.attachedImage.Get() != nil }, func() {
+								ui.DynamicOn(func() string {
+									if img := p.attachedImage.Get(); img != nil {
+										return img.ImageKey
 									}
-									if len(atts) > 1 {
-										label = fmt.Sprintf("%s 等 %d 张图片", label, len(atts))
-									} else if img.ImageW > 0 && img.ImageH > 0 {
-										label = fmt.Sprintf("%s · %d×%d", label, img.ImageW, img.ImageH)
+									return ""
+								}, func(_ string) {
+									img := p.attachedImage.Peek()
+									if img == nil {
+										return
 									}
-									ui.Text(label).Style(attachLabelStyle)
+									ui.Row().Label("已粘贴图片").Style(attachPillStyle).Children(func() {
+										if bm := p.bitmapFromBytes(img.ImageKey, img.ImageData); bm != nil {
+											ui.Box().Style(attachThumbStyle).Children(func() {
+												ui.Image(bm).Fit(ui.Cover).Style(thumbFill)
+											})
+										}
+										atts := img.Attachments()
+										label := img.ImageName
+										if label == "" {
+											label = "剪贴板图片.png"
+										}
+										if len(atts) > 1 {
+											label = fmt.Sprintf("%s 等 %d 张图片", label, len(atts))
+										} else if img.ImageW > 0 && img.ImageH > 0 {
+											label = fmt.Sprintf("%s · %d×%d", label, img.ImageW, img.ImageH)
+										}
+										ui.Text(label).Style(attachLabelStyle)
+										ui.Box().
+											Label("清除图片").
+											Style(headerCloseStyle).
+											OnClick(p.dismissClipboard).
+											Children(func() {
+												ui.Text("×").Style(headerCloseTextStyle)
+											})
+									})
+								})
+							})
+
+							ui.Show(func() bool {
+								return p.activeFeature.Get() == "" && p.attachedImage.Get() == nil && p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == ""
+							}, func() {
+								ui.Row().Label("剪贴板上下文").Style(attachPillStyle).Children(func() {
+									ui.Text(func() string {
+										if clip := p.clipContext.Get(); clip != nil {
+											return clipPreviewText(clip.Text, 24)
+										}
+										return ""
+									}).Style(attachLabelStyle)
 									ui.Box().
-										Label("清除图片").
+										Label("清除剪贴板建议").
 										Style(headerCloseStyle).
 										OnClick(p.dismissClipboard).
 										Children(func() {
@@ -883,122 +972,87 @@ func (p *Panel) View() {
 										})
 								})
 							})
-						})
 
-						ui.Show(func() bool {
-							return p.activeFeature.Get() == "" && p.attachedImage.Get() == nil && p.clipContext.Get() != nil && strings.TrimSpace(p.query.Get()) == ""
-						}, func() {
-							ui.Row().Label("剪贴板上下文").Style(attachPillStyle).Children(func() {
-								ui.Text(func() string {
-									if clip := p.clipContext.Get(); clip != nil {
-										return clipPreviewText(clip.Text, 24)
+							input := ui.TextInput(p.query)
+							p.bindSearchDrag(input)
+							p.input = input.
+								Placeholder(func() string {
+									if id := p.activeFeature.Get(); id != "" {
+										if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {
+											return m.Placeholder
+										}
+										return ""
 									}
-									return ""
-								}).Style(attachLabelStyle)
+									if p.attachedImage.Get() != nil {
+										return "筛选图片工具或按回车处理…"
+									}
+									if p.clipContext.Get() != nil {
+										return "回车执行建议，或输入搜索…"
+									}
+									return "搜索功能 / 粘贴文本或图片…"
+								}).
+								OnPaste(func(text string) bool {
+									if p.activeFeature.Peek() != "" {
+										return false
+									}
+									return p.tryPasteImage(c, text)
+								}).
+								OnSubmit(submitInput).
+								Label("万能搜索框").
+								OnKey(func(ev ui.KeyEvent) bool {
+									if ev.Key == ui.KeyTab && !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
+										if ev.Mods&ui.Shift != 0 {
+											p.cycleScopedTab(-1)
+										} else {
+											p.cycleScopedTab(1)
+										}
+										return true
+									}
+									if ev.Key == ui.KeyBackspace && p.query.Peek() == "" {
+										if p.activeFeature.Peek() != "" {
+											p.exitFeature()
+											return true
+										}
+										if p.attachedImage.Peek() != nil || p.clipContext.Peek() != nil {
+											p.dismissClipboard()
+											return true
+										}
+									}
+									if !p.isHomeGridPeek() {
+										return false
+									}
+									switch ev.Key {
+									case ui.KeyLeft:
+										p.moveHome(-1)
+										return true
+									case ui.KeyRight:
+										p.moveHome(1)
+										return true
+									}
+									return false
+								}).
+								Style(s.Dynamic(func() s.Attr {
+									if p.activeFeature.Get() == "" {
+										if p.hasPreview() {
+											return inputScopedStyle
+										}
+										return inputHomeStyle
+									}
+									return inputScopedStyle
+								})).
+								FocusRing(false).
+								AutoFocus()
+							ui.OnCleanup(func() { p.input = ui.Element{} })
+
+							ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
 								ui.Box().
-									Label("清除剪贴板建议").
+									Label("返回首页").
 									Style(headerCloseStyle).
-									OnClick(p.dismissClipboard).
+									OnClick(p.exitFeature).
 									Children(func() {
 										ui.Text("×").Style(headerCloseTextStyle)
 									})
 							})
-						})
-
-						input := ui.TextInput(p.query)
-						p.bindSearchDrag(input)
-						p.input = input.
-							Placeholder(func() string {
-								if id := p.activeFeature.Get(); id != "" {
-									if m, ok := p.registry.MetaByID(id); ok && m.Placeholder != "" {
-										return m.Placeholder
-									}
-									return ""
-								}
-								if p.attachedImage.Get() != nil {
-									return "筛选图片工具或按回车处理…"
-								}
-								if p.clipContext.Get() != nil {
-									return "回车执行建议，或输入搜索…"
-								}
-								return "搜索功能 / 粘贴文本或图片…"
-							}).
-							OnPaste(func(text string) bool {
-								if p.activeFeature.Peek() != "" {
-									if p.pasteHandler != nil {
-										p.pasteHandler()
-										return true
-									}
-									return false
-								}
-								return p.tryPasteImage(c, text)
-							}).
-							OnSubmit(submitInput).
-							Label("万能搜索框").
-							OnKey(func(ev ui.KeyEvent) bool {
-								if ev.Key == ui.KeyTab && !p.isCustomViewPeek() && len(p.scopedTabsPeek()) > 0 {
-									if ev.Mods&ui.Shift != 0 {
-										p.cycleScopedTab(-1)
-									} else {
-										p.cycleScopedTab(1)
-									}
-									return true
-								}
-								if ev.Key == ui.KeyBackspace && p.query.Peek() == "" {
-									if p.activeFeature.Peek() != "" {
-										p.exitFeature()
-										return true
-									}
-									if p.attachedImage.Peek() != nil || p.clipContext.Peek() != nil {
-										p.dismissClipboard()
-										return true
-									}
-								}
-								if !p.isHomeGridPeek() {
-									return false
-								}
-								switch ev.Key {
-								case ui.KeyLeft:
-									p.moveHome(-1)
-									return true
-								case ui.KeyRight:
-									p.moveHome(1)
-									return true
-								}
-								return false
-							}).
-							Style(s.Dynamic(func() s.Attr {
-								if p.activeFeature.Get() == "" {
-									if p.hasPreview() {
-										return inputScopedStyle
-									}
-									return inputHomeStyle
-								}
-								return inputScopedStyle
-							})).
-							FocusRing(false)
-
-						ui.Show(func() bool { return p.onDetach != nil && p.isCustomView() }, func() {
-							ui.ButtonBase().
-								Label("分离到独立窗口").
-								Tooltip("分离到独立窗口").
-								KeepFocus().
-								FocusRing(false).
-								Style(headerActionBtnStyle).
-								OnClick(p.detachActive).
-								Children(func() {
-									ui.Icon(detachIcon).Style(headerActionIconStyle)
-								})
-						})
-
-						ui.Show(func() bool { return p.activeFeature.Get() != "" }, func() {
-							ui.Box().
-								Label("返回首页").
-								Style(headerCloseStyle).
-								OnClick(p.exitFeature).
-								Children(func() {
-									ui.Text("×").Style(headerCloseTextStyle)
-								})
 						})
 					})
 			})
@@ -1053,10 +1107,6 @@ func (p *Panel) View() {
 									return
 								}
 								cf.RenderView(feature.ViewHost{
-									SetPasteHandler: func(handler func()) { p.pasteHandler = handler },
-
-									Query:        p.query,
-									Submit:       submit,
 									InitialInput: p.enteredPayload,
 									Hide:         p.hide,
 								})
@@ -1536,7 +1586,7 @@ func (p *Panel) enterFeatureWithPayload(featureID string, payload *feature.Input
 	if p.list != nil && p.list.Valid() {
 		p.list.ScrollTo(0, s.Start)
 	}
-	if p.input.Valid() {
+	if !isCustom && p.input.Valid() {
 		p.input.Focus()
 	}
 }

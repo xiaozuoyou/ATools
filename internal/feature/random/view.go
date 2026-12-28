@@ -230,45 +230,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 	})
 
-	// Allow quick commands typed in the top launcher bar (e.g. "1-100", "uuid", "pwd 24", "hex 16").
-	if host.Query != nil {
-		ui.Watch(host.Query.Get, func(q, _ string) {
-			trimmed := strings.TrimSpace(q)
-			if trimmed == "" {
-				return
-			}
-			fields := strings.Fields(strings.ToLower(trimmed))
-			switch fields[0] {
-			case "uuid":
-				mode.Set(2)
-				regenerate()
-			case "pwd", "password", "密码":
-				if len(fields) > 1 {
-					if n, err := strconv.Atoi(fields[1]); err == nil && n >= 6 && n <= 64 {
-						pwdLen.Set(float64(n))
-					}
-				}
-				mode.Set(0)
-				regenerate()
-			case "hex":
-				if len(fields) > 1 {
-					if n, err := strconv.Atoi(fields[1]); err == nil && n >= 8 && n <= 64 {
-						hexLen.Set(float64(n))
-					}
-				}
-				mode.Set(3)
-				regenerate()
-			default:
-				if lo, hi, ok := parseRange(trimmed); ok {
-					minText.Set(strconv.FormatInt(lo, 10))
-					maxText.Set(strconv.FormatInt(hi, 10))
-					mode.Set(1)
-					regenerate()
-				}
-			}
-		})
-	}
-
 	ui.Shortcut(ui.Cmd, ui.KeyR, regenerate)
 	ui.Shortcut(ui.Cmd, ui.KeyEnter, copyCurrent)
 

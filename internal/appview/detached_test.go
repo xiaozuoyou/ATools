@@ -23,36 +23,14 @@ type spyCustomFeature struct {
 	renderCount atomic.Int32
 	cleanupCnt  atomic.Int32
 	lastHost    feature.ViewHost
-	lastQuery   string
-	submits     atomic.Int32
-	pasted      atomic.Int32
 }
 
-func (s *spyCustomFeature) Meta() feature.Metadata       { return s.meta }
+func (s *spyCustomFeature) Meta() feature.Metadata             { return s.meta }
 func (s *spyCustomFeature) Match(string) []feature.Result       { return nil }
 func (s *spyCustomFeature) MatchScoped(string) []feature.Result { return nil }
 func (s *spyCustomFeature) RenderView(host feature.ViewHost) {
 	s.renderCount.Add(1)
 	s.lastHost = host
-	if host.SetPasteHandler != nil {
-		host.SetPasteHandler(func() { s.pasted.Add(1) })
-		ui.OnCleanup(func() { host.SetPasteHandler(nil) })
-	}
-	if host.Query != nil {
-		s.lastQuery = host.Query.Peek()
-		ui.Watch(host.Query.Get, func(q, _ string) {
-			s.lastQuery = q
-		})
-	}
-	if host.Submit != nil {
-		lastSeq := host.Submit.Peek()
-		ui.Watch(host.Submit.Get, func(seq, _ uint64) {
-			if seq != lastSeq {
-				lastSeq = seq
-				s.submits.Add(1)
-			}
-		})
-	}
 	ui.OnCleanup(func() {
 		s.cleanupCnt.Add(1)
 	})
@@ -60,9 +38,6 @@ func (s *spyCustomFeature) RenderView(host feature.ViewHost) {
 		ui.Text("spy-body:" + s.meta.Name)
 		if host.InitialInput != nil && host.InitialInput.Text != "" {
 			ui.Text("spy-init:" + host.InitialInput.Text)
-		}
-		if host.Query != nil {
-			ui.Text(func() string { return "spy-query:" + host.Query.Get() })
 		}
 	})
 }
@@ -117,10 +92,9 @@ func TestPanelDetachEntryShownOnlyForCustomViewsAndKeepsPanelState(t *testing.T)
 		t.Fatal("detach button must not be visible for non-CustomViewFeature")
 	}
 
-	// CustomViewFeature (时间戳转换) with initial input + typed query.
+	// CustomViewFeature (时间戳转换) with initial input.
 	payload := &feature.InputPayload{Kind: feature.InputText, Text: "1700000000"}
 	panel.enterFeatureWithPayload(timestampfeature.FeatureID, payload)
-	panel.query.Set("1700000001")
 	tt.Frame()
 
 	if _, ok := tt.Find("分离到独立窗口"); !ok {
@@ -146,9 +120,9 @@ func TestPanelDetachEntryShownOnlyForCustomViewsAndKeepsPanelState(t *testing.T)
 	if panel.enteredPayload == nil || panel.enteredPayload.Text != "1700000000" {
 		t.Fatalf("panel enteredPayload was mutated: %+v", panel.enteredPayload)
 	}
-	// Main panel keeps its active feature and query untouched.
-	if panel.activeFeature.Peek() != timestampfeature.FeatureID || panel.query.Peek() != "1700000001" {
-		t.Fatalf("main panel state unexpectedly changed: active=%q query=%q", panel.activeFeature.Peek(), panel.query.Peek())
+	// Main panel keeps its active feature untouched.
+	if panel.activeFeature.Peek() != timestampfeature.FeatureID {
+		t.Fatalf("main panel state unexpectedly changed: active=%q", panel.activeFeature.Peek())
 	}
 
 	if u := tt.Untracked(); len(u) != 0 {
@@ -208,8 +182,8 @@ func TestDetachedViewCustomTitleBarPinDragDoubleClickAndShortcuts(t *testing.T) 
 	if !spy.lastHost.Detached {
 		t.Fatal("expected host.Detached == true")
 	}
-	if spy.lastHost.Hide != nil || spy.lastHost.Query != nil || spy.lastHost.Submit != nil || spy.lastHost.SetPasteHandler != nil {
-		t.Fatalf("expected detached host to disconnect panel input signals (Hide/Query/Submit/SetPasteHandler), got %+v", spy.lastHost)
+	if spy.lastHost.Hide != nil {
+		t.Fatalf("expected detached host Hide == nil, got %+v", spy.lastHost)
 	}
 	if !tt.HasText("测试工具") || !tt.HasText("spy-body:测试工具") || !tt.HasText(`spy-init:{"a":1}`) {
 		t.Fatalf("missing expected detached title or content: %q", tt.Texts())

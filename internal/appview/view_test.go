@@ -524,26 +524,35 @@ func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
 		t.Fatalf("expected clean home input near left edge without magnifying glass, got x=%.1f", homeInput.X)
 	}
 
-	// Enter 随机密码 / 随机数生成 custom panel.
+	// Enter 随机密码 / 随机数生成 custom panel: pure label header (no "/" or host search input).
 	if err := tt.Click("随机数生成"); err != nil {
 		t.Fatalf("click 随机数生成: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("随机密码") || !tt.HasText("小写 abc") || !tt.HasText("/") || !tt.HasText("×") {
-		t.Fatalf("expected random custom view & segmented header: %q", tt.Texts())
+	if !tt.HasText("随机密码") || !tt.HasText("小写 abc") || !tt.HasText("×") {
+		t.Fatalf("expected random custom view & header: %q", tt.Texts())
+	}
+	if tt.HasText("/") {
+		t.Fatalf("custom view header must not render '/': %q", tt.Texts())
+	}
+	if _, ok := tt.Find("万能搜索框"); ok {
+		t.Fatal("custom view header must not render 万能搜索框")
 	}
 	headerIcon, ok := tt.Find("工具顶栏图标")
 	if !ok || headerIcon.W != headerIconSize || headerIcon.H != headerIconSize {
 		t.Fatalf("header tool icon = %+v (ok=%v), want %.0fx%.0f", headerIcon, ok, headerIconSize, headerIconSize)
 	}
-	// Custom view headers use the same full-width pill as standard tools.
 	pillBox, ok := tt.Find("顶部输入栏")
 	if !ok {
-		t.Fatal("missing header pill")
+		t.Fatal("missing header bar")
 	}
-	inputBox, ok := tt.Find("万能搜索框")
+	tagBox, ok := tt.Find("工具顶栏标签")
 	if !ok {
-		t.Fatal("missing header search input")
+		t.Fatal("missing custom tool tag")
+	}
+	spacerBox, ok := tt.Find("顶栏拖拽区")
+	if !ok || spacerBox.W < 100 {
+		t.Fatalf("expected draggable header spacer, got %+v (ok=%v)", spacerBox, ok)
 	}
 	closeBox, ok := tt.Find("返回首页")
 	if !ok {
@@ -551,10 +560,13 @@ func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
 	}
 	wantRight := float32(PanelWidth - theme.Space4XL)
 	if pillBox.X+pillBox.W < wantRight-2 || pillBox.W < 500 {
-		t.Fatalf("expected full-width header pill, got %+v, want right ~%.1f", pillBox, wantRight)
+		t.Fatalf("expected full-width header bar, got %+v, want right ~%.1f", pillBox, wantRight)
 	}
-	if inputBox.X+inputBox.W < closeBox.X-20 || inputBox.W < 300 {
-		t.Fatalf("expected search input to fill row before close button, got %+v (close %+v)", inputBox, closeBox)
+	if tagBox.X+tagBox.W > spacerBox.X+1 || spacerBox.X+spacerBox.W > closeBox.X+1 {
+		t.Fatalf("unexpected custom header layout: tag=%+v spacer=%+v close=%+v", tagBox, spacerBox, closeBox)
+	}
+	if !tt.DragRegionAt(ui.Point{X: spacerBox.X + spacerBox.W/2, Y: spacerBox.Y + spacerBox.H/2}) {
+		t.Fatal("custom view header spacer must be a drag region")
 	}
 	if err := tt.Click("复制结果"); err != nil {
 		t.Fatalf("copy random password: %v", err)
@@ -564,13 +576,16 @@ func TestHeaderSegmentedPillAndCustomToolPanels(t *testing.T) {
 		t.Fatalf("copied from random panel = %v, want 16-char password", copied)
 	}
 
-	// Close back to home via × button.
+	// Close back to home via × button -> home search box regains focus automatically.
 	if err := tt.Click("返回首页"); err != nil {
 		t.Fatalf("click 返回首页: %v", err)
 	}
 	tt.Frame()
 	if !tt.HasText("最近使用") {
 		t.Fatalf("expected home grid after clicking ×: %q", tt.Texts())
+	}
+	if !tt.Focused("万能搜索框") {
+		t.Fatal("expected home search input to regain focus after closing custom view")
 	}
 
 	// Enter 时间戳转换 custom panel and verify interactive controls.
@@ -1027,6 +1042,7 @@ func TestToolHeaderPillAlwaysFullWidth(t *testing.T) {
 	reg.Register(urlencodefeature.New(nil))
 	reg.Register(imgresizefeature.New(imgcompressfeature.Options{}))
 	ids := []string{"random", "timestamp", "urlencode", "imgresize"}
+	customSet := map[string]bool{"random": true, "timestamp": true, "imgresize": true}
 	panel := NewPanel(Options{Registry: reg, InitialEnabled: ids})
 	tt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 	defer tt.Close()
@@ -1037,22 +1053,31 @@ func TestToolHeaderPillAlwaysFullWidth(t *testing.T) {
 		tt.Frame()
 		pill, ok := tt.Find("顶部输入栏")
 		if !ok {
-			t.Fatalf("%s: missing header pill", id)
-		}
-		input, ok := tt.Find("万能搜索框")
-		if !ok {
-			t.Fatalf("%s: missing header input", id)
+			t.Fatalf("%s: missing header bar", id)
 		}
 		if pill.W < float32(PanelWidth-theme.Space4XL*2)-1 {
-			t.Fatalf("%s: header pill not full width: %+v", id, pill)
+			t.Fatalf("%s: header bar not full width: %+v", id, pill)
 		}
 		if wantW == 0 {
 			wantW = pill.W
 		} else if pill.W != wantW {
-			t.Fatalf("%s: pill width %.1f differs from other tools %.1f", id, pill.W, wantW)
+			t.Fatalf("%s: header width %.1f differs from other tools %.1f", id, pill.W, wantW)
 		}
-		if input.W < pill.W/2 {
-			t.Fatalf("%s: inner input too narrow: input=%.1f pill=%.1f", id, input.W, pill.W)
+		if customSet[id] {
+			if _, ok := tt.Find("万能搜索框"); ok {
+				t.Fatalf("%s: custom view must not show host search input", id)
+			}
+			if _, ok := tt.Find("工具顶栏标签"); !ok {
+				t.Fatalf("%s: missing custom tool header tag", id)
+			}
+		} else {
+			input, ok := tt.Find("万能搜索框")
+			if !ok {
+				t.Fatalf("%s: list tool missing header input", id)
+			}
+			if input.W < pill.W/2 {
+				t.Fatalf("%s: inner input too narrow: input=%.1f pill=%.1f", id, input.W, pill.W)
+			}
 		}
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {

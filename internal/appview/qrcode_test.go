@@ -38,11 +38,8 @@ func TestQRCodePanelFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Focus("万能搜索框"); err != nil {
-		t.Fatal(err)
-	}
 	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, qrPNG))))
-	tt.Command("paste")
+	tt.Key(ui.Cmd, ui.KeyV)
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

@@ -86,9 +86,8 @@ func TestTimestampCustomViewInteractive(t *testing.T) {
 	f.now = func() time.Time { return curTime }
 	f.loc = shanghai
 
-	query := ui.NewSignal("")
 	tt := ui.NewTester(func() {
-		f.RenderView(feature.ViewHost{Query: query})
+		f.RenderView(feature.ViewHost{})
 	}, 680, 380)
 
 	// Initial state shows live Unix seconds and Beijing time.

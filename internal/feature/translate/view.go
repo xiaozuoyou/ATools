@@ -467,17 +467,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 	})
 
-	// Bridge text typed into the top launcher bar into sourceText.
-	if host.Query != nil {
-		ui.Watch(host.Query.Get, func(q, _ string) {
-			trimmed := strings.TrimSpace(q)
-			if trimmed == "" || trimmed == strings.TrimSpace(sourceText.Peek()) {
-				return
-			}
-			sourceText.Set(trimmed)
-		})
-	}
-
 	// Auto-translate immediately when entered with prefilled context text.
 	if initialText != "" {
 		cancelInitTimer = c.After(0, func() {
@@ -538,7 +527,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 					Placeholder("输入或粘贴原文…").
 					OnSubmit(runTranslate).
 					Label("原文输入").
-					Style(trSourceAreaStyle)
+					Style(trSourceAreaStyle).
+					AutoFocus()
 			})
 
 			ui.Column().Style(trCardStyle).Children(func() {

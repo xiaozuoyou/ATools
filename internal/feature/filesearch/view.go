@@ -22,13 +22,36 @@ const (
 )
 
 var (
-	fsIconOnce   sync.Once
-	fsFolderBM   *ui.Bitmap
-	fsFileBM     *ui.Bitmap
+	fsIconOnce sync.Once
+	fsFolderBM *ui.Bitmap
+	fsFileBM   *ui.Bitmap
+
+	fsSearchIcon = ui.MustParseSVG([]byte(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">` +
+			`<circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4"/>` +
+			`<path d="M10.5 10.5L13.5 13.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>` +
+			`</svg>`,
+	))
+	fsClearIcon = ui.MustParseSVG([]byte(
+		`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none">` +
+			`<path d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>` +
+			`</svg>`,
+	))
 
 	fsRootStyle = s.Of(
 		s.Width(s.Fill),
 		s.Height(s.Fill),
+	)
+	fsSearchBarWrap = s.Of(
+		s.Width(s.Fill),
+		s.Padding(theme.SpaceLG, theme.Space4XL, theme.SpaceSM, theme.Space4XL),
+		s.NoShrink(true),
+	)
+	fsSearchIconStyle = s.Of(
+		s.Width(theme.IconSizeButton),
+		s.Height(theme.IconSizeButton),
+		s.TextColor(theme.TextMuted),
+		s.NoShrink(true),
 	)
 	fsErrBarStyle = s.Of(
 		s.Direction(s.Horizontal),
@@ -192,6 +215,14 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	c := ui.Current()
 	folderBM, fileBM := loadEntryBitmaps()
 
+	// Prefill from InitialInput if provided (e.g. clicking "查看更多结果").
+	initialQuery := ""
+	if host.InitialInput != nil && host.InitialInput.Kind == feature.InputText {
+		initialQuery = strings.TrimSpace(host.InitialInput.Text)
+	}
+
+	query := ui.NewSignal(initialQuery)
+	inputFocused := ui.NewSignal(false)
 	entries := ui.NewSignalFunc([]Entry(nil), func(a, b []Entry) bool {
 		return slices.EqualFunc(a, b, Entry.Equal)
 	})
@@ -201,6 +232,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 
 	var (
 		listEl         *ui.ListElement[Entry, string]
+		searchInput    *ui.TextInputElement
 		cleaned        bool
 		reqID          uint64
 		cancelInFlight context.CancelFunc
@@ -381,54 +413,29 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		cancelDebounce = func() { timer.Stop() }
 	}
 
-	// Prefill from InitialInput if provided (e.g. clicking "查看更多结果").
-	initialQuery := ""
-	if host.InitialInput != nil && host.InitialInput.Kind == feature.InputText {
-		initialQuery = strings.TrimSpace(host.InitialInput.Text)
-	}
-	var lastQuery string
-	if host.Query != nil {
-		lastQuery = host.Query.Peek()
-		ui.Watch(host.Query.Get, func(q, _ string) {
-			if q == lastQuery {
-				return
-			}
-			lastQuery = q
-			scheduleSearch(q)
-		})
-		if initialQuery != "" && strings.TrimSpace(lastQuery) == "" {
-			c.Post(func() {
-				if cleaned {
-					return
-				}
-				lastQuery = initialQuery
-				host.Query.Set(initialQuery)
-				runSearch(initialQuery)
-			})
-		} else if strings.TrimSpace(lastQuery) != "" {
-			startQuery := lastQuery
-			c.Post(func() {
-				if !cleaned {
-					runSearch(startQuery)
-				}
-			})
+	lastQuery := initialQuery
+	ui.Watch(query.Get, func(q, _ string) {
+		if q == lastQuery {
+			return
 		}
-	} else if initialQuery != "" {
+		lastQuery = q
+		scheduleSearch(q)
+	})
+
+	clearQuery := func() {
+		lastQuery = ""
+		query.Set("")
+		runSearch("")
+		if searchInput != nil && searchInput.Valid() {
+			searchInput.Focus()
+		}
+	}
+
+	if initialQuery != "" {
 		c.Post(func() {
 			if !cleaned {
 				runSearch(initialQuery)
 			}
-		})
-	}
-
-	if host.Submit != nil {
-		lastSubmit := host.Submit.Peek()
-		ui.Watch(host.Submit.Get, func(seq, _ uint64) {
-			if seq == lastSubmit {
-				return
-			}
-			lastSubmit = seq
-			openSelected()
 		})
 	}
 
@@ -477,6 +484,55 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 	}
 
 	ui.Column().Style(fsRootStyle).Children(func() {
+		ui.Box().Style(fsSearchBarWrap).Children(func() {
+			ui.Row().
+				Label("文件搜索栏").
+				Style(theme.ToolInputWrapStyle, s.Dynamic(func() s.Attr {
+					if inputFocused.Get() {
+						return theme.ToolInputFocusedStyle
+					}
+					return s.Attr{}
+				})).
+				Children(func() {
+					ui.Icon(fsSearchIcon).
+						Style(fsSearchIconStyle).
+						OnClick(func() {
+							if searchInput != nil && searchInput.Valid() {
+								searchInput.Focus()
+							}
+						})
+					searchInput = ui.TextInput(query).
+						Placeholder("输入文件名关键词搜索…").
+						OnSubmit(openSelected).
+						OnTextKey(func(k ui.TextKey) bool {
+							if k.Key == ui.KeyEscape && k.Mods == 0 && query.Peek() != "" {
+								clearQuery()
+								return true
+							}
+							return false
+						})
+					searchInput.
+						Label("文件搜索输入框").
+						Style(theme.ToolInputFieldStyle).
+						OnFocus(func(in bool) { inputFocused.Set(in) }).
+						FocusRing(false).
+						AutoFocus()
+
+					ui.Show(func() bool { return query.Get() != "" }, func() {
+						ui.ButtonBase().
+							Label("清空搜索").
+							Tooltip("清空搜索").
+							KeepFocus().
+							FocusRing(false).
+							Style(theme.IconButtonMiniStyle).
+							OnClick(clearQuery).
+							Children(func() {
+								ui.Icon(fsClearIcon).Style(theme.IconButtonMiniGlyphStyle)
+							})
+					})
+				})
+		})
+
 		ui.Show(func() bool { return errMsg.Get() != "" }, func() {
 			ui.Row().Label("搜索错误提示").Style(fsErrBarStyle).Children(func() {
 				ui.Text(errMsg).Style(fsErrTextStyle)
@@ -504,7 +560,7 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 					if errMsg.Get() != "" {
 						return "搜索未完成"
 					}
-					if host.Query != nil && strings.TrimSpace(host.Query.Get()) != "" {
+					if strings.TrimSpace(query.Get()) != "" {
 						return "未找到匹配的文件或文件夹"
 					}
 					return "输入文件名关键词开始搜索"

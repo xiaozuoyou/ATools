@@ -91,9 +91,8 @@ func TestRandomCustomViewInteractive(t *testing.T) {
 		copied = append(copied, s)
 		return nil
 	})
-	query := ui.NewSignal("")
 	tt := ui.NewTester(func() {
-		f.RenderView(feature.ViewHost{Query: query})
+		f.RenderView(feature.ViewHost{})
 	}, 680, 380)
 
 	// Default password mode renders controls and strength indicator.

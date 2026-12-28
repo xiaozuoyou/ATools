@@ -21,11 +21,8 @@ func TestRemoveBackgroundPaste(t *testing.T) {
 		t.Fatal(err, tt.Texts())
 	}
 	tt.Frame()
-	if err := tt.Focus("万能搜索框"); err != nil {
-		t.Fatal(err)
-	}
 	tt.SetClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, []byte("invalid")))))
-	tt.Command("paste")
+	tt.Key(ui.Cmd, ui.KeyV)
 	tt.Frame()
 	if !tt.HasText("正在去除背景…") && !tt.HasText("请选择 PNG 或 JPEG 图片") {
 		t.Fatal(tt.Texts())

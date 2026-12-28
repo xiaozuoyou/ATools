@@ -1198,38 +1198,17 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		runSearch(next, true)
 	})
 
-	// Bridge top search bar input or paste into rawText so pasting immediately after opening works.
-	if host.SetPasteHandler != nil {
-		host.SetPasteHandler(func() {
-			pasted := c.Clipboard().Text()
-			if strings.TrimSpace(pasted) == "" {
-				return
-			}
-			copyCompact.Set(false)
-			lastRaw = pasted
-			rawText.Set(pasted)
-			triggerParse(pasted)
-		})
-		ui.OnCleanup(func() { host.SetPasteHandler(nil) })
-	}
-
-	if host.Query != nil {
-		lastQuery := host.Query.Peek()
-		ui.Watch(host.Query.Get, func(q, _ string) {
-			if q == lastQuery {
-				return
-			}
-			lastQuery = q
-			trimmed := strings.TrimSpace(q)
-			if trimmed == "" || trimmed == strings.TrimSpace(rawText.Peek()) {
-				return
-			}
-			copyCompact.Set(false)
-			lastRaw = trimmed
-			rawText.Set(trimmed)
-			triggerParse(trimmed)
-		})
-	}
+	// Allow Cmd+V to paste JSON directly when focus is outside text inputs (e.g. pure-tree mode or right after opening).
+	ui.Shortcut(ui.Cmd, ui.KeyV, func() {
+		pasted := c.Clipboard().Text()
+		if strings.TrimSpace(pasted) == "" {
+			return
+		}
+		copyCompact.Set(false)
+		lastRaw = pasted
+		rawText.Set(pasted)
+		triggerParse(pasted)
+	})
 
 	if initPending {
 		cancelInitTimer = c.After(0, func() {

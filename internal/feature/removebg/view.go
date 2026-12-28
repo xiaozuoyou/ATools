@@ -100,10 +100,6 @@ func (tool *Feature) RenderView(host feature.ViewHost) {
 		clear()
 		status.Set("剪贴板中没有图片")
 	}
-	if host.SetPasteHandler != nil {
-		host.SetPasteHandler(paste)
-		ui.OnCleanup(func() { host.SetPasteHandler(nil) })
-	}
 	ui.Shortcut(ui.Cmd, ui.KeyV, paste)
 	if photos := host.InitialInput.Attachments(); len(photos) == 1 {
 		start(photos[0])

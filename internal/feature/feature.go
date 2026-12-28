@@ -5,8 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
-
 	"atools/internal/icons"
 )
 
@@ -217,11 +215,8 @@ type ContextActionProvider interface {
 
 // ViewHost exposes minimal launcher services to a CustomViewFeature.
 type ViewHost struct {
-	SetPasteHandler func(func())
-	Submit          *ui.Signal[uint64]
-	Query           *ui.Signal[string]
-	InitialInput    *InputPayload
-	Hide            func()
+	InitialInput *InputPayload
+	Hide         func()
 	// Detached reports that the feature is hosted in an independent detached window
 	// rather than the main launcher panel.
 	Detached bool

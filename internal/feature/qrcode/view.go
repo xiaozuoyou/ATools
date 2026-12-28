@@ -382,14 +382,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		toast.Show(ctx, "已复制文本")
 	}
 
-	if host.SetPasteHandler != nil {
-		host.SetPasteHandler(func() {
-			if modeIdx.Peek() == modeDecode {
-				pasteImage()
-			}
-		})
-		ui.OnCleanup(func() { host.SetPasteHandler(nil) })
-	}
 	ui.Shortcut(ui.Cmd, ui.KeyV, func() {
 		if modeIdx.Peek() == modeDecode {
 			pasteImage()
@@ -421,18 +413,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		lastSize = next
 		regenerate()
 	})
-
-	// Bridge text typed into the top launcher bar into Generate mode.
-	if host.Query != nil {
-		ui.Watch(host.Query.Get, func(q, _ string) {
-			trimmed := strings.TrimSpace(q)
-			if trimmed == "" || trimmed == strings.TrimSpace(inputText.Peek()) {
-				return
-			}
-			modeIdx.Set(modeGenerate)
-			inputText.Set(trimmed)
-		})
-	}
 
 	if initialPhoto != nil {
 		startDecode(*initialPhoto)
@@ -546,7 +526,8 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 						Placeholder("输入文本、网址或联系方式…").
 						OnSubmit(regenerate).
 						Label("二维码内容输入").
-						Style(qrTextAreaStyle)
+						Style(qrTextAreaStyle).
+						AutoFocus()
 
 					ui.Row().Style(qrOptionRowStyle).Children(func() {
 						ui.Text("纠错").Style(qrOptionLabelStyle)

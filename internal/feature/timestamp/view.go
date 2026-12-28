@@ -147,32 +147,6 @@ func (f *Feature) RenderView(host feature.ViewHost) {
 		}
 	})
 
-	// Bridge quick inputs pasted in the top launcher bar into the corresponding input box.
-	if host.Query != nil {
-		ui.Watch(host.Query.Get, func(q, _ string) {
-			trimmed := strings.TrimSpace(q)
-			if trimmed == "" {
-				return
-			}
-			if _, unitName, ok := parseUnixTimestamp(trimmed); ok {
-				switch unitName {
-				case "毫秒":
-					unitIdx.Set(int(UnitMilliseconds))
-				case "纳秒":
-					unitIdx.Set(int(UnitNanoseconds))
-				default:
-					unitIdx.Set(int(UnitSeconds))
-				}
-				tsInput.Set(trimmed)
-				return
-			}
-			loc := LoadTimezone(tzKey.Peek(), f.location())
-			if _, ok := parseDateTime(trimmed, loc); ok {
-				dateInput.Set(trimmed)
-			}
-		})
-	}
-
 	liveTimestamp := ui.NewMemo(func() string {
 		return FormatTimestamp(liveNow.Get(), Unit(unitIdx.Get()))
 	})

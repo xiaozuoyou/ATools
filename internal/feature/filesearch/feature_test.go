@@ -12,10 +12,13 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"atools/internal/appview"
+	"atools/internal/config"
 	"atools/internal/feature"
+	"atools/internal/theme"
 )
 
 func boolPtr(v bool) *bool { return &v }
@@ -359,13 +362,17 @@ func TestCustomViewSearchNavigationActionsAndReactivity(t *testing.T) {
 
 	panel.OpenFeature(FeatureID)
 	tt.Frame()
+	if _, ok := tt.Find("万能搜索框"); ok {
+		t.Fatal("filesearch custom view must not render host top-bar search input")
+	}
+	if !tt.Focused("文件搜索输入框") {
+		t.Fatal("expected internal filesearch input to be auto-focused upon entering")
+	}
 	if !tt.HasText("输入文件名关键词开始搜索") {
 		t.Fatalf("expected empty prompt, got %v", tt.Texts())
 	}
 
-	if err := tt.Focus("万能搜索框"); err != nil {
-		t.Fatal(err)
-	}
+	// Typing immediately into the auto-focused internal search input runs live search.
 	tt.Type("alpha")
 	tt.Frame()
 	waitUntil(t, func() bool {
@@ -409,7 +416,131 @@ func TestCustomViewSearchNavigationActionsAndReactivity(t *testing.T) {
 		t.Fatalf("open failed: opened=%q hidden=%d", opened, hidden.Load())
 	}
 
+	// Clear button clears query & results while keeping focus in the search input.
+	if err := tt.Click("清空搜索"); err != nil {
+		t.Fatalf("click clear search: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("输入文件名关键词开始搜索") || tt.HasText("alpha.md") {
+		t.Fatalf("clear button did not reset results: %v", tt.Texts())
+	}
+	if !tt.Focused("文件搜索输入框") {
+		t.Fatal("expected clear button to keep focus in search input")
+	}
+
+	// First Esc clears non-empty input; second Esc returns to home and refocuses home search box.
+	tt.Type("alpha")
+	waitUntil(t, func() bool {
+		tt.Frame()
+		return tt.HasText("alpha.md")
+	})
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText("输入文件名关键词开始搜索") || tt.HasText("最近使用") {
+		t.Fatalf("first Esc should clear input without leaving filesearch: %v", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.HasText("最近使用") || !tt.Focused("万能搜索框") {
+		t.Fatalf("second Esc should return home and focus home search box: texts=%v", tt.Texts())
+	}
+
 	// Verify no reactive untracked reads or static effects.
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestFileSearchSVGIconsSupportedByMyGo(t *testing.T) {
+	if u := fsSearchIcon.Unsupported(); len(u) != 0 {
+		t.Fatalf("fsSearchIcon unsupported SVG features: %v", u)
+	}
+	if u := fsClearIcon.Unsupported(); len(u) != 0 {
+		t.Fatalf("fsClearIcon unsupported SVG features: %v", u)
+	}
+}
+
+func TestCustomViewDetachedWindowAndInitialInput(t *testing.T) {
+	home := t.TempDir()
+	docA := filepath.Join(home, "Documents", "report-2026.md")
+	docB := filepath.Join(home, "Desktop", "report-draft.txt")
+	for _, p := range []string{docA, docB} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("ok"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var opened string
+	tool := New(Options{
+		Supported:   boolPtr(true),
+		UserHomeDir: func() (string, error) { return home, nil },
+		Debounce:    10 * time.Millisecond,
+		OpenPath: func(path string) error {
+			opened = path
+			return nil
+		},
+		Searcher: func(_ context.Context, query string, _ int) ([]string, error) {
+			q := strings.ToLower(query)
+			switch {
+			case strings.Contains(q, "report"):
+				return []string{docA, docB}, nil
+			case strings.Contains(q, "draft"):
+				return []string{docB}, nil
+			default:
+				return nil, nil
+			}
+		},
+	})
+	t.Cleanup(tool.Close)
+
+	closed := 0
+	dv := appview.NewDetachedView(appview.DetachedOptions{
+		Feature:      tool,
+		InitialInput: &feature.InputPayload{Kind: feature.InputText, Text: "report"},
+		OnClose:      func() { closed++ },
+	})
+	tt := ui.NewTester(dv.View, appview.DetachedWidth, appview.DetachedHeight)
+	defer tt.Close()
+
+	waitUntil(t, func() bool {
+		tt.Frame()
+		return tt.HasText("report-2026.md") && tt.HasText("report-draft.txt")
+	})
+	if !tt.Focused("文件搜索输入框") {
+		t.Fatal("expected detached filesearch input to be auto-focused")
+	}
+
+	// Pressing Enter opens selected item in detached mode without closing the window.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if opened != docA || closed != 0 {
+		t.Fatalf("detached open: opened=%q closed=%d", opened, closed)
+	}
+
+	// Clear, type a new query directly in detached window, and verify fresh results.
+	if err := tt.Click("清空搜索"); err != nil {
+		t.Fatalf("click clear in detached window: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("输入文件名关键词开始搜索") {
+		t.Fatalf("expected empty prompt after clear: %v", tt.Texts())
+	}
+	tt.Type("draft")
+	waitUntil(t, func() bool {
+		tt.Frame()
+		return tt.HasText("report-draft.txt") && !tt.HasText("report-2026.md")
+	})
+
+	// Esc clears query without closing detached window.
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if closed != 0 || !tt.HasText("输入文件名关键词开始搜索") {
+		t.Fatalf("detached Esc failed: closed=%d texts=%v", closed, tt.Texts())
+	}
+
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("reactive issues: untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
@@ -436,6 +567,200 @@ func TestCustomViewUnsupportedMessage(t *testing.T) {
 	}
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
 		t.Fatalf("reactive issues: untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestHomeMoreResultsPrefillsFileSearchInput(t *testing.T) {
+	home := t.TempDir()
+	var files []string
+	for i := 0; i < 8; i++ {
+		p := filepath.Join(home, "Documents", fmt.Sprintf("invoice-%02d.pdf", i))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("ok"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, p)
+	}
+
+	notifyCh := make(chan struct{}, 4)
+	var panel *appview.Panel
+	tool := New(Options{
+		Supported:   boolPtr(true),
+		UserHomeDir: func() (string, error) { return home, nil },
+		Debounce:    10 * time.Millisecond,
+		Notify: func() {
+			notifyCh <- struct{}{}
+		},
+		Searcher: func(_ context.Context, query string, _ int) ([]string, error) {
+			if strings.Contains(strings.ToLower(query), "invoice") {
+				return files, nil
+			}
+			return nil, nil
+		},
+	})
+	t.Cleanup(tool.Close)
+
+	reg := feature.NewRegistry()
+	reg.Register(tool)
+	panel = appview.NewPanel(appview.Options{
+		Registry:       reg,
+		InitialEnabled: []string{FeatureID},
+	})
+	tt := ui.NewTester(panel.View, appview.PanelWidth, appview.PanelHeight)
+	defer tt.Close()
+
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("invoice")
+	tt.Frame()
+	waitNotify(t, notifyCh)
+	panel.Refresh()
+	tt.Frame()
+
+	if err := tt.Click("在「文件搜索」中查看更多结果"); err != nil {
+		t.Fatalf("click more results: %v (%v)", err, tt.Texts())
+	}
+	waitUntil(t, func() bool {
+		tt.Frame()
+		return tt.HasText("invoice-07.pdf") && tt.HasText("找到 8 项")
+	})
+	if !tt.Focused("文件搜索输入框") {
+		t.Fatal("expected internal file search input to be focused after entering via more results")
+	}
+	if _, ok := tt.Find("清空搜索"); !ok {
+		t.Fatal("expected clear button visible for prefilled search query")
+	}
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
+	}
+}
+
+func TestFileSearchInput2xOffscreenLightDarkPanelAndDetached(t *testing.T) {
+	home := t.TempDir()
+	docA := filepath.Join(home, "Documents", "design-spec.md")
+	dirB := filepath.Join(home, "Desktop", "design-assets")
+	if err := os.MkdirAll(filepath.Dir(docA), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(docA, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dirB, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	tool := New(Options{
+		Supported:   boolPtr(true),
+		UserHomeDir: func() (string, error) { return home, nil },
+		Debounce:    10 * time.Millisecond,
+		Searcher: func(_ context.Context, query string, _ int) ([]string, error) {
+			if strings.Contains(strings.ToLower(query), "design") {
+				return []string{docA, dirB}, nil
+			}
+			return nil, nil
+		},
+	})
+	t.Cleanup(tool.Close)
+
+	closeRGB := func(gotR, gotG, gotB uint8, want s.Color) bool {
+		diff := func(a, b uint8) int {
+			if a > b {
+				return int(a - b)
+			}
+			return int(b - a)
+		}
+		return diff(gotR, want.R) <= 4 && diff(gotG, want.G) <= 4 && diff(gotB, want.B) <= 4
+	}
+	sampleAt := func(tt *ui.Tester, x, y int) (uint8, uint8, uint8) {
+		r, g, b, _ := tt.Image().At(x, y).RGBA()
+		return uint8(r >> 8), uint8(g >> 8), uint8(b >> 8)
+	}
+	checkFrame := func(t *testing.T, tt *ui.Tester, mode string, w, h int, topLabel, wantSurfaceHex, wantCanvasHex string) {
+		t.Helper()
+		tt.Frame()
+		img := tt.Image()
+		if img.Bounds().Dx() != w*2 || img.Bounds().Dy() != h*2 {
+			t.Fatalf("%s 2x bounds = %v, want %dx%d", mode, img.Bounds(), w*2, h*2)
+		}
+		if _, ok := tt.Find("万能搜索框"); ok {
+			t.Fatalf("%s: unexpected host search input", mode)
+		}
+		topRect, ok := tt.Find(topLabel)
+		if !ok {
+			t.Fatalf("%s: missing %s", mode, topLabel)
+		}
+		barRect, ok := tt.Find("文件搜索栏")
+		if !ok || barRect.H < theme.ToolInputHeight-1 || barRect.W < 400 {
+			t.Fatalf("%s: invalid search bar rect %+v (ok=%v)", mode, barRect, ok)
+		}
+		rowRect, ok := tt.Find("design-spec.md")
+		if !ok {
+			t.Fatalf("%s: missing search result row", mode)
+		}
+		if barRect.Y < topRect.Y+topRect.H || barRect.Y+barRect.H > rowRect.Y+1 {
+			t.Fatalf("%s: search bar must sit between %s (%+v) and result row (%+v), got %+v", mode, topLabel, topRect, rowRect, barRect)
+		}
+		if barRect.X < 0 || barRect.X+barRect.W > float32(w)+0.5 {
+			t.Fatalf("%s: search bar out of bounds: %+v", mode, barRect)
+		}
+		sr, sg, sb := sampleAt(tt, int((barRect.X+barRect.W-36)*2), int((barRect.Y+barRect.H/2)*2))
+		if !closeRGB(sr, sg, sb, s.Hex(wantSurfaceHex)) {
+			t.Fatalf("%s 2x input bg rgb=(%d,%d,%d), want BgSurface %s", mode, sr, sg, sb, wantSurfaceHex)
+		}
+		cr, cg, cb := sampleAt(tt, int(6*2), int((barRect.Y+barRect.H/2)*2))
+		if !closeRGB(cr, cg, cb, s.Hex(wantCanvasHex)) {
+			t.Fatalf("%s 2x canvas bg rgb=(%d,%d,%d), want BgWindow %s", mode, cr, cg, cb, wantCanvasHex)
+		}
+	}
+
+	// 1. Main panel (Light + Dark) at 2x scale.
+	reg := feature.NewRegistry()
+	reg.Register(tool)
+	panel := appview.NewPanel(appview.Options{
+		Registry:          reg,
+		InitialEnabled:    []string{FeatureID},
+		InitialAppearance: config.AppearanceLight,
+		OnDetach:          func(appview.DetachRequest) {},
+	})
+	pt := ui.NewTester(panel.View, appview.PanelWidth, appview.PanelHeight)
+	defer pt.Close()
+	pt.SetScale(2)
+	panel.OpenFeature(FeatureID)
+	pt.Frame()
+	pt.Type("design")
+	waitUntil(t, func() bool {
+		pt.Frame()
+		return pt.HasText("design-spec.md")
+	})
+	checkFrame(t, pt, "panel-light", appview.PanelWidth, appview.PanelHeight, "顶部输入栏", theme.LightColors.BgSurface, theme.LightColors.BgWindow)
+	panel.SetAppearance(config.AppearanceDark)
+	checkFrame(t, pt, "panel-dark", appview.PanelWidth, appview.PanelHeight, "顶部输入栏", theme.DarkColors.BgSurface, theme.DarkColors.BgWindow)
+	if len(pt.Untracked()) != 0 || len(pt.StaticEffects()) != 0 {
+		t.Fatalf("panel reactive issues: %v %v", pt.Untracked(), pt.StaticEffects())
+	}
+
+	// 2. Detached window (Light + Dark) at 2x scale.
+	dv := appview.NewDetachedView(appview.DetachedOptions{
+		Feature:           tool,
+		InitialInput:      &feature.InputPayload{Kind: feature.InputText, Text: "design"},
+		InitialAppearance: config.AppearanceLight,
+	})
+	dt := ui.NewTester(dv.View, appview.DetachedWidth, appview.DetachedHeight)
+	defer dt.Close()
+	dt.SetScale(2)
+	dt.SetTitleBar(ui.TitleBar{Height: theme.DetachedTitleBarHeight, Left: 68, Bottom: 26, ControlsLeft: 14})
+	waitUntil(t, func() bool {
+		dt.Frame()
+		return dt.HasText("design-spec.md")
+	})
+	checkFrame(t, dt, "detached-light", appview.DetachedWidth, appview.DetachedHeight, "独立窗口标题栏", theme.LightColors.BgSurface, theme.LightColors.BgWindow)
+	dv.SetAppearance(config.AppearanceDark)
+	checkFrame(t, dt, "detached-dark", appview.DetachedWidth, appview.DetachedHeight, "独立窗口标题栏", theme.DarkColors.BgSurface, theme.DarkColors.BgWindow)
+	if len(dt.Untracked()) != 0 || len(dt.StaticEffects()) != 0 {
+		t.Fatalf("detached reactive issues: %v %v", dt.Untracked(), dt.StaticEffects())
 	}
 }
 
