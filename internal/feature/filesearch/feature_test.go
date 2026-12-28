@@ -18,6 +18,7 @@ import (
 	"atools/internal/appview"
 	"atools/internal/config"
 	"atools/internal/feature"
+	translatefeature "atools/internal/feature/translate"
 	"atools/internal/theme"
 )
 
@@ -223,27 +224,32 @@ func TestHomeSearchContextEnablementLimitAndOpenAction(t *testing.T) {
 		t.Fatalf("disabled plugin appeared in SearchContext: %+v", got)
 	}
 
-	// First home search schedules async search without blocking and notifies once ready.
-	if got := reg.Search("", "notes", enabled); len(got) != 0 {
-		t.Fatalf("expected non-blocking empty initial result, got %+v", got)
+	// First home search schedules async search without blocking and returns a passive loading row.
+	initial := reg.Search("", "notes", enabled)
+	if len(initial) != 1 || initial[0].Kind != feature.ResultStatus || initial[0].Title != "正在搜索文件…" {
+		t.Fatalf("expected non-blocking loading status row, got %+v", initial)
 	}
 	waitNotify(t, notifyCh)
 
-	// Cached results now appear in Search and SearchContext, capped at homeResultLimit + 1 "more" entry.
+	// Cached results now appear in manual Search, capped at homeResultLimit + 1 "more" entry,
+	// with low scores so they never outrank tools or contextual actions.
 	got := reg.Search("", "notes", enabled)
 	if len(got) != homeResultLimit+1 {
 		t.Fatalf("expected %d home results (including more), got %d: %+v", homeResultLimit+1, len(got), got)
+	}
+	if got[0].Score > 60 {
+		t.Fatalf("home file result score = %d, want <= 60 so it never hijacks top suggestions", got[0].Score)
 	}
 	if got[len(got)-1].Kind != feature.ResultEnter || got[len(got)-1].Payload == nil || got[len(got)-1].Payload.Text != "notes" {
 		t.Fatalf("expected trailing enter-more result with payload, got %+v", got[len(got)-1])
 	}
 
-	ctxGot := reg.SearchContext(feature.InputPayload{Kind: feature.InputText, Text: "notes"}, enabled)
-	if len(ctxGot) != homeResultLimit+1 {
-		t.Fatalf("expected SearchContext to return cached matches when enabled, got %d", len(ctxGot))
+	// File search must NEVER participate in clipboard wake SearchContext (even after cache warm-up).
+	if ctxGot := reg.SearchContext(feature.InputPayload{Kind: feature.InputText, Text: "notes"}, enabled); len(ctxGot) != 0 {
+		t.Fatalf("filesearch must not match SearchContext on clipboard wake, got %+v", ctxGot)
 	}
 	if len(reg.SearchContext(feature.InputPayload{Kind: feature.InputText, Text: "notes"}, nil)) != 0 {
-		t.Fatal("disabled plugin must not appear in SearchContext even after cache warm-up")
+		t.Fatal("disabled plugin must not appear in SearchContext")
 	}
 
 	// Open error surfaces friendly message; success opens expected path.
@@ -763,6 +769,163 @@ func TestFileSearchInput2xOffscreenLightDarkPanelAndDetached(t *testing.T) {
 	checkFrame(t, dt, "detached-dark", appview.DetachedWidth, appview.DetachedHeight, "独立窗口标题栏", theme.DarkColors.BgSurface, theme.DarkColors.BgWindow)
 	if len(dt.Untracked()) != 0 || len(dt.StaticEffects()) != 0 {
 		t.Fatalf("detached reactive issues: %v %v", dt.Untracked(), dt.StaticEffects())
+	}
+}
+
+func TestClipboardWakeAndHomeSearchDoNotHijackWithFileSearch(t *testing.T) {
+	home := t.TempDir()
+	docPath := filepath.Join(home, "Documents", "report-summary.md")
+	onlyFile := filepath.Join(home, "Documents", "9988_only_file.txt")
+	for _, p := range []string{docPath, onlyFile} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("ok"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	blockReport := make(chan struct{})
+	blockOnlyFile := make(chan struct{})
+	var searchCalls atomic.Int32
+	notifyCh := make(chan struct{}, 8)
+	var opened string
+
+	var panel *appview.Panel
+	tool := New(Options{
+		Supported:   boolPtr(true),
+		UserHomeDir: func() (string, error) { return home, nil },
+		Debounce:    10 * time.Millisecond,
+		Notify: func() {
+			notifyCh <- struct{}{}
+		},
+		OpenPath: func(path string) error {
+			opened = path
+			return nil
+		},
+		Searcher: func(ctx context.Context, query string, _ int) ([]string, error) {
+			searchCalls.Add(1)
+			q := strings.ToLower(query)
+			switch {
+			case strings.Contains(q, "report"):
+				select {
+				case <-blockReport:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				return []string{docPath}, nil
+			case strings.Contains(q, "9988"):
+				select {
+				case <-blockOnlyFile:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+				return []string{onlyFile}, nil
+			default:
+				return nil, nil
+			}
+		},
+	})
+	t.Cleanup(tool.Close)
+
+	reg := feature.NewRegistry()
+	reg.Register(tool)
+	reg.Register(translatefeature.New(nil))
+
+	var snap *appview.ClipboardSnapshot
+	panel = appview.NewPanel(appview.Options{
+		Registry:        reg,
+		InitialEnabled:  []string{FeatureID},
+		OnReadClipboard: func() *appview.ClipboardSnapshot { return snap },
+	})
+	tt := ui.NewTester(panel.View, appview.PanelWidth, appview.PanelHeight)
+	defer tt.Close()
+
+	// 1. Copying plain text and waking ATools with filesearch enabled must stay on the home grid
+	// and never trigger Spotlight or pretend to enter File Search.
+	snap = &appview.ClipboardSnapshot{Text: "report"}
+	panel.PrepareShow()
+	tt.Frame()
+	if !tt.HasText("最近使用") {
+		t.Fatalf("wake with copied plain text should remain on home grid, texts=%q", tt.Texts())
+	}
+	if tt.HasText("正在搜索文件…") || tt.HasText("report-summary.md") {
+		t.Fatalf("wake clipboard text must not trigger file search UI, texts=%q", tt.Texts())
+	}
+	if searchCalls.Load() != 0 {
+		t.Fatalf("wake clipboard text should not invoke Spotlight searcher, calls=%d", searchCalls.Load())
+	}
+
+	// 2. Wake with translate + filesearch enabled: shows ONLY translate suggestion, never filesearch.
+	panel.SetEnabledPlugins([]string{FeatureID, translatefeature.FeatureID})
+	panel.PrepareShow()
+	tt.Frame()
+	if !tt.HasText("翻译：report") || tt.HasText("正在搜索文件…") {
+		t.Fatalf("wake with translate should not show file search loading, texts=%q", tt.Texts())
+	}
+	if searchCalls.Load() != 0 {
+		t.Fatalf("wake with translate should not trigger filesearch, calls=%d", searchCalls.Load())
+	}
+
+	// 3. Typing/pasting "report" into home search box runs filesearch asynchronously,
+	// shows the loading placeholder row without blocking UI, and keeps translate as default selection.
+	snap = nil
+	panel.PrepareShow()
+	tt.Frame()
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("report")
+	tt.Frame()
+	if !tt.HasText("翻译：report") || !tt.HasText("正在搜索文件…") {
+		t.Fatalf("expected translate + file search loading row while blocked, texts=%q", tt.Texts())
+	}
+
+	// Unblock searcher and refresh: file result arrives below translate without stealing selection.
+	close(blockReport)
+	waitNotify(t, notifyCh)
+	panel.Refresh()
+	tt.Frame()
+	if !tt.HasText("report-summary.md") || tt.HasText("正在搜索文件…") {
+		t.Fatalf("expected file result to replace loading row, texts=%q", tt.Texts())
+	}
+
+	// Pressing Enter activates the default selection (translate), NOT file search.
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if opened != "" || !tt.HasText("翻译") {
+		t.Fatalf("Enter should activate translate rather than opening file: opened=%q texts=%q", opened, tt.Texts())
+	}
+
+	// 4. Typing a file-only query while searcher is blocked shows loading row,
+	// and pressing Enter during loading must NOT enter File Search or hide.
+	panel.SetEnabledPlugins([]string{FeatureID})
+	panel.PrepareShow()
+	tt.Frame()
+	if err := tt.Focus("万能搜索框"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("9988")
+	tt.Frame()
+	if !tt.HasText("正在搜索文件…") {
+		t.Fatalf("expected loading row for file-only query, texts=%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if tt.HasText("文件搜索输入框") || opened != "" {
+		t.Fatalf("pressing Enter on loading status row must be a no-op: opened=%q texts=%q", opened, tt.Texts())
+	}
+
+	close(blockOnlyFile)
+	waitNotify(t, notifyCh)
+	panel.Refresh()
+	tt.Frame()
+	if !tt.HasText("9988_only_file.txt") || tt.HasText("正在搜索文件…") {
+		t.Fatalf("expected async file result after loading completes, texts=%q", tt.Texts())
+	}
+
+	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {
+		t.Fatalf("reactive issues: untracked=%v static=%v", tt.Untracked(), tt.StaticEffects())
 	}
 }
 

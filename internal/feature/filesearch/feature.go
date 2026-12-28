@@ -74,7 +74,6 @@ type Feature struct {
 
 var (
 	_ feature.Feature           = (*Feature)(nil)
-	_ feature.ContextMatcher    = (*Feature)(nil)
 	_ feature.CustomViewFeature = (*Feature)(nil)
 )
 
@@ -156,17 +155,11 @@ func (f *Feature) Close() {
 	f.mu.Unlock()
 }
 
-// MatchInput implements feature.ContextMatcher for home search and clipboard context.
-func (f *Feature) MatchInput(input feature.InputPayload) []feature.Result {
-	if input.Kind != feature.InputText {
-		return nil
-	}
-	return f.Match(input.Text)
-}
-
-// Match returns cached Spotlight file results for the home launcher without blocking the UI.
-// When results are not yet cached, an asynchronous debounced search is scheduled and notify()
-// refreshes the panel once results arrive.
+// Match returns cached Spotlight file results for manual home search without blocking the UI.
+// File search deliberately does not implement ContextMatcher so copying ordinary text on
+// clipboard wake never hijacks the home grid or floods clipboard suggestions.
+// When results are not yet cached, an asynchronous debounced search is scheduled and a
+// passive loading status row is returned until notify() refreshes the panel.
 func (f *Feature) Match(query string) []feature.Result {
 	if !f.supported || !ShouldAutoSearch(query) {
 		return nil
@@ -177,6 +170,18 @@ func (f *Feature) Match(query string) []feature.Result {
 	entries, hit := f.lookupCache(key)
 	if !hit {
 		f.scheduleHomeSearch(trimmed, key)
+		if f.isSearching(key) {
+			return []feature.Result{{
+				ID:        FeatureID + ":loading",
+				FeatureID: FeatureID,
+				Kind:      feature.ResultStatus,
+				Title:     "正在搜索文件…",
+				Subtitle:  "后台检索本地文件与文件夹",
+				Meta:      "搜索中",
+				IconPNG:   pluginIcon,
+				Score:     10,
+			}}
+		}
 		return nil
 	}
 	if len(entries) == 0 {
@@ -197,7 +202,7 @@ func (f *Feature) MatchScoped(query string) []feature.Result {
 		f.scheduleHomeSearch(trimmed, key)
 		return nil
 	}
-	return f.entriesToResults(entries, scopedResultLimit, 100)
+	return f.entriesToResults(entries, scopedResultLimit, 100, 75)
 }
 
 // SearchSync executes a Spotlight search synchronously under ctx and returns ranked entries.
@@ -266,7 +271,7 @@ func (f *Feature) copyEntryPath(entry Entry) error {
 }
 
 func (f *Feature) buildHomeResults(query string, entries []Entry) []feature.Result {
-	rows := f.entriesToResults(entries, homeResultLimit, 105)
+	rows := f.entriesToResults(entries, homeResultLimit, 60, 40)
 	if len(entries) > homeResultLimit {
 		rows = append(rows, feature.Result{
 			ID:        FeatureID + ":more:" + query,
@@ -276,14 +281,14 @@ func (f *Feature) buildHomeResults(query string, entries []Entry) []feature.Resu
 			Subtitle:  fmt.Sprintf("已匹配 %d 项，按回车查看全部并操作", len(entries)),
 			Meta:      "进入",
 			IconPNG:   pluginIcon,
-			Score:     70,
+			Score:     35,
 			Payload:   &feature.InputPayload{Kind: feature.InputText, Text: query},
 		})
 	}
 	return rows
 }
 
-func (f *Feature) entriesToResults(entries []Entry, limit, maxScore int) []feature.Result {
+func (f *Feature) entriesToResults(entries []Entry, limit, maxScore, minScore int) []feature.Result {
 	count := min(len(entries), limit)
 	out := make([]feature.Result, 0, count)
 	for i := 0; i < count; i++ {
@@ -292,7 +297,7 @@ func (f *Feature) entriesToResults(entries []Entry, limit, maxScore int) []featu
 		if entry.IsDir {
 			icon = folderIcon
 		}
-		score := max(maxScore-i*3, 75)
+		score := max(maxScore-i*3, minScore)
 		out = append(out, feature.Result{
 			ID:        FeatureID + ":" + entry.Path,
 			FeatureID: FeatureID,
@@ -358,6 +363,12 @@ func (f *Feature) storeCache(key string, entries []Entry, err error) {
 	}
 }
 
+func (f *Feature) isSearching(key string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.closed && (f.pendingQuery == key || f.runningQuery == key)
+}
+
 func (f *Feature) scheduleHomeSearch(query, key string) {
 	f.mu.Lock()
 	if f.closed {
@@ -412,7 +423,6 @@ func (f *Feature) runHomeSearch(query, key string) {
 	}
 	if err != nil {
 		f.storeCache(key, nil, err)
-		return
 	}
 	if f.notify != nil {
 		f.notify()
