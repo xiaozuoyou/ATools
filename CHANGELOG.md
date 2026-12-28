@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [v26.1228.1] - 2026-12-28（正式版）
+
 ### 新增
 
 - **统一 Toast 轻提示**：基于 MyGo 原生窗口级顶层覆盖层实现统一的 Toast 轻提示组件（主面板与分离独立窗口各自独立挂载、浅/深色主题自适应、不拦截交互、连续触发自动替换并重置 1.5s 计时），并迁移全部插件的「按钮变文字」复制反馈与瞬时保存成功反馈，彻底消除按钮点击时的宽度跳动。
@@ -23,6 +25,10 @@
 - **工具页顶栏统一**：所有工具页顶栏胶囊统一撑满整行，不再区分紧凑变体。
 - **剪贴板建议后退即忽略**：唤醒后按 `Esc` 或 `Backspace` 后退等同于点 `×` 关闭，本次剪贴板内容不再重复识别；真要用可重新复制或粘贴进输入框。
 - **托盘菜单精简**：菜单栏「打开 ATools」不再附带快捷键提示。
+
+### 修复
+
+- **Toast 覆盖层误拦截点击**：修复未显式挂载 Toast 的窗口回退到 MyGo 默认底部浮层、遮挡底部操作按钮的问题，任意窗口触发轻提示时自动启用顶部居中且不拦截交互的浮层。
 
 ## [v26.1227.6] - 2026-12-27（正式版）
 
@@ -109,7 +115,8 @@
 - 修复关闭窗口时意外退出的问题，加固后台常驻与双击重唤醒体验。
 - 稳定不同字体环境下的首页磁贴布局与建议行展示。
 
-[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.6...HEAD
+[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1228.1...HEAD
+[v26.1228.1]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.6...v26.1228.1
 [v26.1227.6]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.5...v26.1227.6
 [v26.1227.5]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.4...v26.1227.5
 [v26.1227.4]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.3...v26.1227.4
