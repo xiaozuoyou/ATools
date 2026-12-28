@@ -24,6 +24,8 @@
 - **MyGo 注意事项**（易踩坑）：
   - `ui.Watch` 首次挂载即触发，需用 `lastVal` 防初始化误写；
   - `mygo.Dialog.Open/Save` 必须在后台 goroutine 调用，用 `dialogOpen.Store(true)` 屏蔽 `OnBlur` 隐藏，再 `postMain` 回主线程；
+  - 视图层防抖/定时统一用 `c.After`（走 MyGo 虚拟时钟，便于测试确定性推进），避免在 `RenderView` 内手写 `time.AfterFunc` + `c.Post`；
+  - `ui.List` 是虚拟化列表，测试不得假设视口外行已挂载，断言非首屏条目须先滚动/键盘导航带入视口；
   - 后台 goroutine 读写共享状态必须加锁，保证 `go test -race` 零竞态。
 
 ---
@@ -32,7 +34,8 @@
 
 ```bash
 make vet        # VERSION 校验 + go vet + mygo vet
-make test       # 全量单测 + -race
+make test       # 本机全量单测 + -race
+make test-linux # Docker Linux 全量测试（无 CJK 对齐 CI + -race + CJK 字体）
 make build      # build/atools
 make build-app  # 打包 .app + codesign 严格校验
 make build-dmg  # .app + .dmg
@@ -44,8 +47,8 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
 测试规范：
 
 - **完全离线**：禁止依赖公网或绑定真实端口；HTTP 用 `httptest.NewRecorder` + 自定义 `RoundTripper`，系统能力经依赖注入替身。
-- **分层**：CI 只有 Linux runner；macOS 能力优先用注入/子进程桩做跨平台覆盖，真实系统行为用 `*_darwin_test.go` 本机离线验证。
-- `ui.NewTester` 测试必须断言 `tt.Untracked()` 与 `tt.StaticEffects()` 均为空。
+- **分层与门禁**：CI 只有 Linux runner（无 CJK 字体、Pango 文本塑形）；macOS 能力优先用注入/子进程桩做跨平台覆盖，真实系统行为用 `*_darwin_test.go` 本机离线验证。涉及 UI/布局/异步视图改动在合入前、以及每次发版前**必须运行 `make test-linux`**，提前在本地拦截 Linux 字体度量与时序差异（日常开发 `make test` 保持纯本机快速运行）。
+- `ui.NewTester` 测试必须断言 `tt.Untracked()` 与 `tt.StaticEffects()` 均为空；异步等待超时必须打印 `tt.Texts()` 便于定位。
 
 ---
 
@@ -57,7 +60,7 @@ CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build ./...
 ```bash
 make bump-version
 # 同步更新 CHANGELOG.md：归档 [Unreleased] 并补底部对比链接
-make vet && make test
+make vet && make test && make test-linux
 git add VERSION CHANGELOG.md && git commit -m "发布: vXX.XXXX.X"
 git tag "$(cat VERSION)"
 git push origin main "refs/tags/$(cat VERSION)"   # 仅维护者确认后手动执行

@@ -4,7 +4,7 @@ LDFLAGS := -X atools/internal/version.Current=$(VERSION) -X github.com/egoist/my
 HOST_ARCH := $(shell go env GOARCH)
 APP_BUNDLE := build/darwin-$(HOST_ARCH)/ATools.app
 
-.PHONY: version check-version bump-version vet test build build-app build-dmg verify-app-sign
+.PHONY: version check-version bump-version vet test test-linux build build-app build-dmg verify-app-sign
 
 version:
 	@echo $(VERSION)
@@ -22,6 +22,9 @@ vet: check-version
 test: test-update-feed
 	CGO_ENABLED=0 go test -count=1 ./...
 	go test -race -count=1 ./...
+
+test-linux:
+	@bash scripts/test-linux.sh
 
 .PHONY: test-update-feed
 test-update-feed:
