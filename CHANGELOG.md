@@ -6,7 +6,7 @@
 
 ## [Unreleased]
 
-## [v26.1228.1] - 2026-12-28（正式版）
+## [v26.1228.2] - 2026-12-28（正式版）
 
 ### 新增
 
@@ -29,6 +29,9 @@
 ### 修复
 
 - **Toast 覆盖层误拦截点击**：修复未显式挂载 Toast 的窗口回退到 MyGo 默认底部浮层、遮挡底部操作按钮的问题，任意窗口触发轻提示时自动启用顶部居中且不拦截交互的浮层。
+- **文件搜索在 Linux / 紧凑窗口下结果被截断**：文件搜索输入框内聚后列表视口变矮，行高较大时末尾结果落在虚拟列表窗口之外需滚动才能看到；视图防抖统一改用 MyGo 虚拟时钟。
+- **异步视图测试稳定性**：消除多处空转轮询与固定睡眠等待，超时消息会输出当前界面文本便于定位。
+- **新增 Linux 容器测试门禁**：`make test-linux` 在本地 Docker 中跑 Linux 无 CJK / 有 CJK 字体环境的 vet、单测与竞态测试，UI 布局与异步视图改动合入前与发版前执行。
 
 ## [v26.1227.6] - 2026-12-27（正式版）
 
@@ -115,8 +118,8 @@
 - 修复关闭窗口时意外退出的问题，加固后台常驻与双击重唤醒体验。
 - 稳定不同字体环境下的首页磁贴布局与建议行展示。
 
-[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1228.1...HEAD
-[v26.1228.1]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.6...v26.1228.1
+[Unreleased]: https://github.com/xiaozuoyou/ATools/compare/v26.1228.2...HEAD
+[v26.1228.2]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.6...v26.1228.2
 [v26.1227.6]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.5...v26.1227.6
 [v26.1227.5]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.4...v26.1227.5
 [v26.1227.4]: https://github.com/xiaozuoyou/ATools/compare/v26.1227.3...v26.1227.4
