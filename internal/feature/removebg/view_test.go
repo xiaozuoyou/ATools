@@ -91,8 +91,10 @@ func TestCloseDropsLateCutoutCallback(t *testing.T) {
 	}
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
+	done := make(chan struct{})
 	tool := New(Options{})
 	tool.process = func(data []byte) ([]byte, []byte, error) {
+		defer close(done)
 		started <- struct{}{}
 		<-release
 		return data, raw, nil
@@ -106,5 +108,9 @@ func TestCloseDropsLateCutoutCallback(t *testing.T) {
 	}
 	tt.Close()
 	close(release)
-	time.Sleep(20 * time.Millisecond)
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("process did not finish")
+	}
 }

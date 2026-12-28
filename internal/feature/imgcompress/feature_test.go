@@ -498,7 +498,7 @@ func waitForText(t *testing.T, tt *ui.Tester, label string) {
 		if time.Now().After(deadline) {
 			t.Fatalf("waiting for %q: %q", label, tt.Texts())
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 		tt.Frame()
 	}
 }

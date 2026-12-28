@@ -54,7 +54,7 @@ func TestResizeView(t *testing.T) {
 			if time.Now().After(deadline) {
 				t.Fatalf("missing %q, got %v", label, tt.Texts())
 			}
-			time.Sleep(time.Millisecond)
+			time.Sleep(10 * time.Millisecond)
 			tt.Frame()
 		}
 	}
@@ -167,7 +167,7 @@ func TestResizeViewConcurrentBatchLoadAndClose(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("batch load timed out: %v", tt.Texts())
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 		tt.Frame()
 	}
 	if !tt.HasText("1 张无法读取") || !tt.HasText("a.png") || !tt.HasText("b.png") {

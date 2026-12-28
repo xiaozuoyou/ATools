@@ -314,21 +314,13 @@ func TestTranslateSupersedingRequestCancelsPrevious(t *testing.T) {
 	}, 680, 320)
 	defer tt.Close()
 
-	// Pump frames so c.After(0, ...) fires the initial request.
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		tt.Frame()
-		select {
-		case <-firstStarted:
-			goto started
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("first translation request did not start")
-		}
-		time.Sleep(5 * time.Millisecond)
+	// Advance one frame so c.After(0, ...) fires the initial request, then wait on the channel.
+	tt.Frame()
+	select {
+	case <-firstStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first translation request did not start")
 	}
-started:
 	if err := tt.Click("英 → 中"); err != nil {
 		t.Fatalf("switch direction: %v", err)
 	}
