@@ -138,9 +138,6 @@ func TestPanelDetachEntryShownOnlyForCustomViewsAndKeepsPanelState(t *testing.T)
 	if req.FeatureID != timestampfeature.FeatureID {
 		t.Fatalf("FeatureID = %q, want %q", req.FeatureID, timestampfeature.FeatureID)
 	}
-	if req.InitialQuery != "1700000001" {
-		t.Fatalf("InitialQuery = %q, want %q", req.InitialQuery, "1700000001")
-	}
 	if req.InitialInput == nil || req.InitialInput.Text != "1700000000" {
 		t.Fatalf("InitialInput = %+v, want text 1700000000", req.InitialInput)
 	}
@@ -194,7 +191,6 @@ func TestDetachedViewCustomTitleBarPinDragDoubleClickAndShortcuts(t *testing.T) 
 	dv := NewDetachedView(DetachedOptions{
 		Feature:            spy,
 		InitialInput:       &feature.InputPayload{Kind: feature.InputText, Text: `{"a":1}`},
-		InitialQuery:       "hello",
 		InitialAppearance:  config.AppearanceAuto,
 		OnSetPinned:        func(p bool) { pinCalls = append(pinCalls, p) },
 		OnToggleFullScreen: func() { fullScreenToggles++ },
@@ -212,16 +208,26 @@ func TestDetachedViewCustomTitleBarPinDragDoubleClickAndShortcuts(t *testing.T) 
 	if !spy.lastHost.Detached {
 		t.Fatal("expected host.Detached == true")
 	}
-	if spy.lastHost.Hide != nil {
-		t.Fatal("expected host.Hide == nil in detached window")
+	if spy.lastHost.Hide != nil || spy.lastHost.Query != nil || spy.lastHost.Submit != nil || spy.lastHost.SetPasteHandler != nil {
+		t.Fatalf("expected detached host to disconnect panel input signals (Hide/Query/Submit/SetPasteHandler), got %+v", spy.lastHost)
 	}
-	if !tt.HasText("测试工具") || !tt.HasText("spy-body:测试工具") || !tt.HasText(`spy-init:{"a":1}`) || !tt.HasText("spy-query:hello") {
+	if !tt.HasText("测试工具") || !tt.HasText("spy-body:测试工具") || !tt.HasText(`spy-init:{"a":1}`) {
 		t.Fatalf("missing expected detached title or content: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("工具输入胶囊"); ok {
+		t.Fatal("detached title bar must not render 工具输入胶囊")
+	}
+	if _, ok := tt.Find("工具输入框"); ok {
+		t.Fatal("detached title bar must not render 工具输入框")
 	}
 
 	titleBarRect, ok := tt.Find("独立窗口标题栏")
 	if !ok || titleBarRect.H < theme.DetachedTitleBarHeight {
 		t.Fatalf("title bar rect = %+v (ok=%v), want height >= %.0f", titleBarRect, ok, theme.DetachedTitleBarHeight)
+	}
+	brandRect, ok := tt.Find("工具标题区")
+	if !ok || brandRect.W <= 0 || brandRect.H <= 0 {
+		t.Fatalf("expected brand group in title bar, got %+v (ok=%v)", brandRect, ok)
 	}
 	iconRect, ok := tt.Find("工具图标")
 	if !ok || iconRect.W <= 0 || iconRect.H <= 0 {
@@ -236,10 +242,14 @@ func TestDetachedViewCustomTitleBarPinDragDoubleClickAndShortcuts(t *testing.T) 
 		t.Fatalf("pin button right edge = %.1f, want ~%.1f", pinRect.X+pinRect.W, DetachedWidth-theme.Space2XL)
 	}
 
-	// Blank title bar spacer supports window drag and system double-click.
+	// Blank title bar spacer fills the space between brand and pin button and supports drag + double-click.
 	spacerRect, ok := tt.Find("标题栏拖拽区")
 	if !ok || spacerRect.W < theme.TitleBarDragMinWidth {
 		t.Fatalf("drag spacer rect = %+v (ok=%v), want width >= %.0f", spacerRect, ok, theme.TitleBarDragMinWidth)
+	}
+	wantSpacerW := pinRect.X - (brandRect.X + brandRect.W) - 2*theme.SpaceLG
+	if spacerRect.W < wantSpacerW-2 || spacerRect.W > wantSpacerW+2 {
+		t.Fatalf("drag spacer width = %.1f, want ~%.1f (filling gap between brand and pin)", spacerRect.W, wantSpacerW)
 	}
 	dragPt := ui.Point{X: spacerRect.X + spacerRect.W/2, Y: spacerRect.Y + spacerRect.H/2}
 	if !tt.DragRegionAt(dragPt) {
@@ -300,20 +310,7 @@ func TestDetachedViewCustomTitleBarPinDragDoubleClickAndShortcuts(t *testing.T) 
 		t.Fatalf("Ctrl+Cmd+F fullScreenToggles = %d, want 1", fullScreenToggles)
 	}
 
-	// Enter submits to host.Submit.
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if spy.submits.Load() != 1 {
-		t.Fatalf("submits = %d, want 1", spy.submits.Load())
-	}
-
-	// Esc clears non-empty query without closing.
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if spy.lastQuery != "" || closed != 0 {
-		t.Fatalf("after first Esc: query=%q closed=%d, want empty query and closed=0", spy.lastQuery, closed)
-	}
-	// Second Esc on empty query must STILL not close the detached window.
+	// Esc must never close the detached window.
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if closed != 0 {
@@ -429,11 +426,12 @@ func TestDetachedViewTitleBarCrossPlatformInsets(t *testing.T) {
 	}
 }
 
-func TestDetachedViewWithoutPlaceholderAndIndependentFromPanel(t *testing.T) {
+func TestDetachedViewNeverShowsTitleBarInputAndIndependentFromPanel(t *testing.T) {
 	spy := &spyCustomFeature{
 		meta: feature.Metadata{
-			ID:   "no-placeholder",
-			Name: "无搜索框工具",
+			ID:          "with-placeholder",
+			Name:        "带占位符工具",
+			Placeholder: "即便配置了占位符也不在分离窗口显示",
 		},
 	}
 	reg := feature.NewRegistry()
@@ -441,11 +439,11 @@ func TestDetachedViewWithoutPlaceholderAndIndependentFromPanel(t *testing.T) {
 
 	panel := NewPanel(Options{
 		Registry:       reg,
-		InitialEnabled: []string{"no-placeholder"},
+		InitialEnabled: []string{"with-placeholder"},
 	})
 	pt := ui.NewTester(panel.View, PanelWidth, PanelHeight)
 	defer pt.Close()
-	panel.OpenFeature("no-placeholder")
+	panel.OpenFeature("with-placeholder")
 	pt.Frame()
 	panelRenders := spy.renderCount.Load()
 	panelCleanups := spy.cleanupCnt.Load()
@@ -454,14 +452,17 @@ func TestDetachedViewWithoutPlaceholderAndIndependentFromPanel(t *testing.T) {
 	dt := ui.NewTester(dv.View, DetachedWidth, DetachedHeight)
 	dt.Frame()
 
-	if !dt.HasText("无搜索框工具") {
+	if !dt.HasText("带占位符工具") {
 		t.Fatalf("missing title: %q", dt.Texts())
 	}
 	if _, ok := dt.Find("窗口置顶"); !ok {
 		t.Fatal("missing pin button in detached title bar")
 	}
 	if _, ok := dt.Find("工具输入胶囊"); ok {
-		t.Fatal("input pill should not render when Placeholder is empty")
+		t.Fatal("input pill must never render in detached title bar")
+	}
+	if _, ok := dt.Find("工具输入框"); ok {
+		t.Fatal("input field must never render in detached title bar")
 	}
 	if got := spy.renderCount.Load(); got != panelRenders+1 {
 		t.Fatalf("expected detached view to create 1 independent RenderView instance: before=%d after=%d", panelRenders, got)
@@ -480,7 +481,7 @@ func TestDetachedViewWithoutPlaceholderAndIndependentFromPanel(t *testing.T) {
 		t.Fatalf("cleanup count after detached close = %d, want %d", got, panelCleanups+1)
 	}
 	pt.Frame()
-	if !pt.HasText("spy-body:无搜索框工具") {
+	if !pt.HasText("spy-body:带占位符工具") {
 		t.Fatalf("panel view unexpectedly affected by detached close: %q", pt.Texts())
 	}
 	if u := pt.Untracked(); len(u) != 0 {
@@ -586,5 +587,61 @@ func TestToastInMainPanelAndDetachedWindow(t *testing.T) {
 	}
 	if st := dt.StaticEffects(); len(st) != 0 {
 		t.Errorf("detached static effects: %v", st)
+	}
+}
+
+func TestDetachedViewTitleBar2xOffscreenLightAndDark(t *testing.T) {
+	jf := jsonformatfeature.New(nil)
+	dv := NewDetachedView(DetachedOptions{
+		Feature:           jf,
+		InitialInput:      &feature.InputPayload{Kind: feature.InputText, Text: `{"name":"ATools","ok":true}`},
+		InitialAppearance: config.AppearanceLight,
+	})
+	tt := ui.NewTester(dv.View, DetachedWidth, DetachedHeight)
+	defer tt.Close()
+	tt.SetScale(2)
+	tt.SetTitleBar(ui.TitleBar{Height: theme.DetachedTitleBarHeight, Left: 68, Bottom: 26, ControlsLeft: 14})
+
+	assertLayout := func(mode string, wantBgHex string) {
+		tt.Frame()
+		img := tt.Image()
+		if img.Bounds().Dx() != DetachedWidth*2 || img.Bounds().Dy() != DetachedHeight*2 {
+			t.Fatalf("%s 2x image bounds = %v, want %dx%d", mode, img.Bounds(), DetachedWidth*2, DetachedHeight*2)
+		}
+		if _, ok := tt.Find("工具输入胶囊"); ok {
+			t.Fatalf("%s: unexpected input pill", mode)
+		}
+		brand, ok := tt.Find("工具标题区")
+		if !ok {
+			t.Fatalf("%s: missing brand", mode)
+		}
+		spacer, ok := tt.Find("标题栏拖拽区")
+		if !ok {
+			t.Fatalf("%s: missing drag spacer", mode)
+		}
+		pin, ok := tt.Find("窗口置顶")
+		if !ok {
+			t.Fatalf("%s: missing pin button", mode)
+		}
+		if spacer.X < brand.X+brand.W || spacer.X+spacer.W > pin.X {
+			t.Fatalf("%s: unexpected spacer geometry brand=%+v spacer=%+v pin=%+v", mode, brand, spacer, pin)
+		}
+		// Sample 2x spacer center pixel against BgWindow.
+		r, g, b := sampleRGB(tt, int((spacer.X+spacer.W/2)*2), int((spacer.Y+spacer.H/2)*2))
+		if !closeColor(r, g, b, s.Hex(wantBgHex)) {
+			t.Fatalf("%s 2x spacer bg rgb=(%d,%d,%d), want %s", mode, r, g, b, wantBgHex)
+		}
+	}
+
+	assertLayout("light", theme.LightColors.BgWindow)
+
+	dv.SetAppearance(config.AppearanceDark)
+	assertLayout("dark", theme.DarkColors.BgWindow)
+
+	if u := tt.Untracked(); len(u) != 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+	if st := tt.StaticEffects(); len(st) != 0 {
+		t.Errorf("static effects: %v", st)
 	}
 }

@@ -417,8 +417,7 @@ func TestDetachedWindowLifecyclePinningBlurIsolationAndCleanup(t *testing.T) {
 	runOnMain(func() {
 		workArea = app.detachedDisplay().WorkArea
 		w1 = app.detachFeature(appview.DetachRequest{
-			FeatureID:    spy.id,
-			InitialQuery: "abc",
+			FeatureID: spy.id,
 		})
 	})
 	if w1 == nil || w1 == app.win || w1.IsDestroyed() || !w1.IsVisible() {

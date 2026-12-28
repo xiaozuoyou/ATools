@@ -25,14 +25,12 @@ const (
 type DetachRequest struct {
 	FeatureID    string
 	InitialInput *feature.InputPayload
-	InitialQuery string
 }
 
 // DetachedOptions configures an independent detached tool window view.
 type DetachedOptions struct {
 	Feature            feature.CustomViewFeature
 	InitialInput       *feature.InputPayload
-	InitialQuery       string
 	InitialAppearance  string
 	InitialPinned      bool
 	OnSetPinned        func(pinned bool)
@@ -74,19 +72,16 @@ func resolveTitleBarLayout(bar ui.TitleBar) titleBarLayoutSpec {
 }
 
 // DetachedView hosts a single CustomViewFeature inside an independent window
-// with a custom uTools-style title bar, optional query bridge, and always-on-top pin toggle.
+// with a custom uTools-style title bar and always-on-top pin toggle.
 type DetachedView struct {
 	feature      feature.CustomViewFeature
 	meta         feature.Metadata
 	initialInput *feature.InputPayload
 
-	appearance   *ui.Signal[string]
-	pinned       *ui.Signal[bool]
-	query        *ui.Signal[string]
-	submit       *ui.Signal[uint64]
-	pasteHandler func()
-	iconBitmap   *ui.Bitmap
-	iconDecoded  bool
+	appearance  *ui.Signal[string]
+	pinned      *ui.Signal[bool]
+	iconBitmap  *ui.Bitmap
+	iconDecoded bool
 
 	onSetPinned        func(bool)
 	onToggleFullScreen func()
@@ -143,31 +138,6 @@ var (
 		s.SingleLine(true),
 		s.NoShrink(true),
 	)
-	detachedInputPillStyle = s.Of(
-		s.Direction(s.Horizontal),
-		s.Align(s.Center),
-		s.Grow(2),
-		s.MinWidth(theme.TitleBarInputMinWidth),
-		s.MaxWidth(theme.TitleBarInputMaxWidth),
-		s.Height(theme.TitleBarInputHeight),
-		s.Padding(0, theme.SpaceMD),
-		s.Radius(theme.RadiusMD),
-		s.Background(theme.BgSurfaceSubtle),
-		s.BorderWidth(1),
-		s.BorderColor(theme.BorderSubtle),
-	)
-	detachedInputStyle = s.Of(
-		s.Grow(1),
-		s.MinWidth(0),
-		s.FontSize(theme.FontSizeSub),
-		s.Padding(0, theme.Space2XS),
-		s.TextColor(theme.TextPrimary),
-		s.Background(s.Transparent),
-		s.BorderColor(s.Transparent),
-		s.PlaceholderColor(theme.TextMuted),
-		s.Hover(s.BorderColor(s.Transparent)),
-		s.Focused(s.BorderColor(s.Transparent)),
-	)
 	detachedDragSpacerStyle = s.Of(
 		s.Grow(1),
 		s.MinWidth(theme.TitleBarDragMinWidth),
@@ -215,8 +185,6 @@ func NewDetachedView(opts DetachedOptions) *DetachedView {
 		initialInput:       opts.InitialInput.Clone(),
 		appearance:         ui.NewSignal(normalizeAppearance(opts.InitialAppearance)),
 		pinned:             ui.NewSignal(opts.InitialPinned),
-		query:              ui.NewSignal(opts.InitialQuery),
-		submit:             ui.NewSignal[uint64](0),
 		onSetPinned:        opts.OnSetPinned,
 		onToggleFullScreen: opts.OnToggleFullScreen,
 		onClose:            opts.OnClose,
@@ -278,16 +246,7 @@ func (d *DetachedView) View() {
 	toast.Mount(theme.ToastTopOffsetDetached)
 
 	bar := c.TitleBar()
-	submitInput := func() {
-		d.submit.Update(func(seq uint64) uint64 { return seq + 1 })
-	}
 
-	// Esc clears top toolbar query if non-empty, and never hides or closes the detached window.
-	ui.Shortcut(0, ui.KeyEscape, func() {
-		if d.query.Peek() != "" {
-			d.query.Set("")
-		}
-	})
 	ui.Shortcut(ui.Cmd, ui.KeyW, func() {
 		if d.onClose != nil {
 			d.onClose()
@@ -303,7 +262,6 @@ func (d *DetachedView) View() {
 			d.onToggleFullScreen()
 		}
 	})
-	ui.Shortcut(0, ui.KeyEnter, submitInput)
 
 	ui.Column().Style(pageStyle).Children(func() {
 		ui.Row().
@@ -325,24 +283,6 @@ func (d *DetachedView) View() {
 					}
 					ui.Text(d.meta.Name).Label("工具标题").Style(detachedTitleTextStyle)
 				})
-
-				if d.meta.Placeholder != "" {
-					ui.Row().Label("工具输入胶囊").Style(detachedInputPillStyle).Children(func() {
-						ui.TextInput(d.query).
-							Placeholder(d.meta.Placeholder).
-							OnSubmit(submitInput).
-							OnPaste(func(string) bool {
-								if d.pasteHandler != nil {
-									d.pasteHandler()
-									return true
-								}
-								return false
-							}).
-							Label("工具输入框").
-							Style(detachedInputStyle).
-							FocusRing(false)
-					})
-				}
 
 				ui.Box().Label("标题栏拖拽区").Style(detachedDragSpacerStyle)
 
@@ -379,12 +319,9 @@ func (d *DetachedView) View() {
 				return
 			}
 			d.feature.RenderView(feature.ViewHost{
-				SetPasteHandler: func(handler func()) { d.pasteHandler = handler },
-				Query:           d.query,
-				Submit:          d.submit,
-				InitialInput:    d.initialInput,
-				Hide:            nil,
-				Detached:        true,
+				InitialInput: d.initialInput,
+				Hide:         nil,
+				Detached:     true,
 			})
 		})
 	})

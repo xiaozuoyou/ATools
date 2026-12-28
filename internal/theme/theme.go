@@ -294,9 +294,6 @@ const (
 	DetachedTitleBarHeight float32 = 40
 	TitleBarBtnSize        float32 = 28
 	TitleBarIconSize       float32 = 14
-	TitleBarInputHeight    float32 = 28
-	TitleBarInputMinWidth  float32 = 160
-	TitleBarInputMaxWidth  float32 = 300
 	TitleBarDragMinWidth   float32 = 48
 
 	ToastIconSize          float32 = 14

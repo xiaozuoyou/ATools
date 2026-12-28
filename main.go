@@ -530,7 +530,6 @@ func (a *atoolsApp) detachFeature(req appview.DetachRequest) *mygo.Window {
 	dv := appview.NewDetachedView(appview.DetachedOptions{
 		Feature:           cf,
 		InitialInput:      req.InitialInput,
-		InitialQuery:      req.InitialQuery,
 		InitialAppearance: appearance,
 		OnSetPinned: func(pinned bool) {
 			if win != nil && !win.IsDestroyed() {

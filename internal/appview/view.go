@@ -1777,7 +1777,6 @@ func (p *Panel) detachActive() {
 	p.onDetach(DetachRequest{
 		FeatureID:    id,
 		InitialInput: p.enteredPayload.Clone(),
-		InitialQuery: p.query.Peek(),
 	})
 }
 
