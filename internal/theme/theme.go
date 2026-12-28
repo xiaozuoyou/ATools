@@ -307,6 +307,7 @@ const (
 	TitleBarBtnSize        float32 = 28
 	TitleBarIconSize       float32 = 14
 	TitleBarDragMinWidth   float32 = 48
+	ToolInputHeight        float32 = 36
 
 	ToastIconSize          float32 = 14
 	ToastMaxWidth          float32 = 360
@@ -391,6 +392,38 @@ var (
 		s.Background(BgResultField),
 		s.BorderWidth(1),
 		s.BorderColor(BorderSubtle),
+	)
+
+	// Tool-internal primary input bar styles (e.g. File Search query bar, Calculator expression bar).
+	ToolInputWrapStyle = s.Of(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.Width(s.Fill),
+		s.Height(ToolInputHeight),
+		s.Padding(0, SpaceSM, 0, SpaceLG),
+		s.Gap(SpaceSM),
+		s.Radius(RadiusMD),
+		s.Background(BgSurface),
+		s.BorderWidth(1),
+		s.BorderColor(BorderControl),
+	)
+
+	ToolInputFocusedStyle = s.Of(
+		s.BorderColor(Accent),
+	)
+
+	ToolInputFieldStyle = s.Of(
+		s.Grow(1),
+		s.MinWidth(0),
+		s.FontSize(FontSizeBody),
+		s.Padding(SpaceXS, 0),
+		s.TextColor(TextPrimary),
+		s.Background(s.Transparent),
+		s.BorderWidth(0),
+		s.BorderColor(s.Transparent),
+		s.PlaceholderColor(TextMuted),
+		s.Hover(s.BorderColor(s.Transparent)),
+		s.Focused(s.BorderColor(s.Transparent)),
 	)
 
 	RowIndicatorIdle = s.Of(

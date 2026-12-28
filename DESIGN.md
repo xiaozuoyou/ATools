@@ -137,6 +137,7 @@ ATools 的视觉与交互设计规范。**所有原生 UI 页面与新增内置�
 - 按钮标准高度：列表/表单小按钮 `26`、常规按钮 `28`、底部主操作按钮 `30`
 - 图标按钮尺寸：工具栏紧凑图标按钮 `26×26`（`IconBtnSizeCompact`，内嵌 `14×14` SVG `IconSizeButton`）、行内迷你图标按钮 `22×22`（`IconBtnSizeMini`，内嵌 `13×13` SVG `IconSizeMini`）
 - 分离窗口自定义标题栏：最小高度 `40`（`DetachedTitleBarHeight`）、图标按钮 `28×28`（`TitleBarBtnSize`）、按钮内图标 `14×14`（`TitleBarIconSize`）、最小拖拽留白 `48`（`TitleBarDragMinWidth`）
+- 工具内置主输入栏：固定高度 `36`（`ToolInputHeight`），用于文件搜索关键词栏、计算器算式栏等工具内嵌单行主输入区
 
 ---
 
@@ -175,9 +176,13 @@ list.FocusRing(false)
 - **未选中悬停**：背景切换 `BgHover`，文字保持 `TextPrimary` / `TextSecondary`。
 - **选中态（键盘与鼠标一致）**：背景切换 `BgSelected`，左侧显示 `3×18` 圆角 `Accent` 细条（未选中时用透明占位条避免文字抖动），文字显式使用 `TextPrimary` / `TextSecondary` / `TextMuted`。
 
-### 6.2 顶栏、页脚与提示条
+### 6.2 顶栏、工具内嵌输入栏、页脚与提示条
 
-- **顶栏**：首页为极简无边框 `20pt` 搜索框（无多余放大镜）；进入任意工具后统一显示横向撑满整行（`Grow(1)`）的浅灰分段圆角胶囊（左侧 `BgSurfaceStrong` 承载 `20×20` 彩色图标 + 工具名，中间 `/` + 撑满剩余宽度的 `13pt` 输入框，最右侧 `24×24` 的 `×` 返回按钮），自定义视图工具与普通工具一致，不使用固定窄宽度。
+- **顶栏**：
+  - 首页为极简无边框 `20pt` 搜索框（无多余放大镜）。
+  - 进入列表型工具（插件市场、剪贴板、URL 编解码、应用启动器）时，显示横向撑满整行（`Grow(1)`）的浅灰分段圆角胶囊：左侧 `BgSurfaceStrong` 承载 `20×20` 彩色图标 + 工具名，中间 `/` + 撑满剩余宽度的 `13pt` 输入框，最右侧 `24×24` 的 `×` 返回按钮。
+  - 进入自定义视图工具（`CustomViewFeature`）时，宿主顶栏不再提供输入框，恢复纯标签样式：左侧浅灰圆角标签承载 `20×20` 彩色图标 + 工具名，中间为可拖拽空白区，最右侧为分离窗口图标按钮与 `24×24` 的 `×` 返回按钮；所有输入能力由工具视图自行内聚，确保主面板与分离独立窗口体验一致。
+- **工具内嵌主输入栏**：工具视图顶部承担主输入职责的单行输入栏统一复用 `theme.ToolInputWrapStyle` / `theme.ToolInputFocusedStyle` / `theme.ToolInputFieldStyle`：`36pt` 高度（`ToolInputHeight`）、`RadiusMD (8)` 圆角、`BgSurface` 底色、`1px BorderControl` 描边（聚焦态切 `Accent`）、`FontSizeBody (13.5pt)` 正文（数值/算式附加 `tnum`）、内部无边框且关闭默认蓝色焦点外框；有内容时在右侧显示 `IconButtonMiniStyle` 清空按钮，按 `Esc` 优先清空输入，空输入时再冒泡返回首页。
 - **页脚**：顶部 `1px BorderDivider`，`BgFooter` 轻底色，左右均使用 `11pt TextMuted`，快捷键以 ` · ` 分隔，低调但清晰。
 - **警告提示条**：`BgBannerWarn` 轻暖底色 + `12pt TextPrimary` 说明 + 紧凑 `26pt` 按钮组。
 
