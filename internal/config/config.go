@@ -50,6 +50,7 @@ var DefaultEnabledPlugins = []string{
 	"timestamp",
 	"calculator",
 	"urlencode",
+	"base64",
 	"jsonformat",
 	"random",
 	"launcher",
