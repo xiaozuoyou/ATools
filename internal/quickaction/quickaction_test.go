@@ -330,7 +330,7 @@ func TestBareDomainCoexistsWithTranslateAndURLDecode(t *testing.T) {
 	}
 }
 
-func TestColorBase64AndMathQuickActions(t *testing.T) {
+func TestColorAndMathQuickActions(t *testing.T) {
 	var copied string
 	p := New(Options{
 		CopyText: func(s string) error {
@@ -348,15 +348,6 @@ func TestColorBase64AndMathQuickActions(t *testing.T) {
 		t.Fatalf("copied color = (%q, %v)", copied, err)
 	}
 
-	// Base64 decode.
-	b64Res := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: "SGVsbG8gQVRvb2xzIQ=="})
-	if len(b64Res) != 1 || b64Res[0].Title != "Base64 解码" || b64Res[0].Subtitle != "Hello ATools!" {
-		t.Fatalf("base64 results = %+v", b64Res)
-	}
-	if err := b64Res[0].Execute(); err != nil || copied != "Hello ATools!" {
-		t.Fatalf("copied base64 = (%q, %v)", copied, err)
-	}
-
 	// Math expression (and ensure bare timestamp / date do NOT false-trigger).
 	mathRes := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: "(12 + 8) * 3.5"})
 	if len(mathRes) != 1 || mathRes[0].Title != "= 70" {
@@ -366,7 +357,7 @@ func TestColorBase64AndMathQuickActions(t *testing.T) {
 		t.Fatalf("copied math = (%q, %v)", copied, err)
 	}
 
-	// Plain text, plain numbers, dates, and JSON (handled solely by jsonformat plugin) must not trigger quick actions.
+	// Plain text, plain numbers, dates, JSON (jsonformat plugin), and Base64 (base64 plugin) must not trigger quick actions.
 	for _, nonMatch := range []string{
 		"hello world",
 		"今天天气不错",
@@ -375,6 +366,8 @@ func TestColorBase64AndMathQuickActions(t *testing.T) {
 		"my-slug-name",
 		`{"name":"ATools","ok":true}`,
 		`[1,2,3]`,
+		"SGVsbG8gQVRvb2xzIQ==",
+		"5Lit5paH5rWL6K-V",
 	} {
 		if got := p.MatchInput(feature.InputPayload{Kind: feature.InputText, Text: nonMatch}); len(got) != 0 {
 			t.Fatalf("unexpected quickaction match for %q: %+v", nonMatch, got)

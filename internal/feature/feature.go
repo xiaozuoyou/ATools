@@ -219,7 +219,7 @@ type ContextMatcher interface {
 }
 
 // ContextActionProvider produces system-level contextual actions (e.g. reveal/open local path,
-// open URL in browser, quick color/base64/math helpers) that work regardless of plugin
+// open URL in browser, quick color/math helpers) that work regardless of plugin
 // enablement and do not appear as home tiles or in the Plugin Market.
 type ContextActionProvider interface {
 	MatchInput(input InputPayload) []Result

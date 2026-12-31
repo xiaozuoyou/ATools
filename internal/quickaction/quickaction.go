@@ -2,7 +2,6 @@ package quickaction
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"math"
@@ -15,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"golang.org/x/net/publicsuffix"
 
@@ -40,7 +38,7 @@ type Options struct {
 }
 
 // Provider recognizes high-confidence system actions from typed/clipboard text
-// (local paths, HTTP/HTTPS URLs, emails, hex colors, Base64, math expressions)
+// (local paths, HTTP/HTTPS URLs, emails, hex colors, math expressions)
 // and contextual images (offline OCR text extraction).
 type Provider struct {
 	revealPath    func(string) error
@@ -115,9 +113,6 @@ func (p *Provider) MatchInput(input feature.InputPayload) []feature.Result {
 	if res := p.matchMath(trimmed); len(res) > 0 {
 		out = append(out, res...)
 		return out
-	}
-	if res := p.matchBase64(trimmed); len(res) > 0 {
-		out = append(out, res...)
 	}
 	return out
 }
@@ -654,85 +649,6 @@ func (p *Provider) matchHexColor(trimmed string) []feature.Result {
 
 func isHexDigit(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
-}
-
-func (p *Provider) matchBase64(trimmed string) []feature.Result {
-	if len(trimmed) < 8 || strings.ContainsAny(trimmed, " \t\r\n") {
-		return nil
-	}
-	// Require Base64 signals so plain English words or pure numbers never false-trigger.
-	hasUpper, hasLower, hasDigit, hasSym := false, false, false, false
-	for i := 0; i < len(trimmed); i++ {
-		c := trimmed[i]
-		switch {
-		case c >= 'A' && c <= 'Z':
-			hasUpper = true
-		case c >= 'a' && c <= 'z':
-			hasLower = true
-		case c >= '0' && c <= '9':
-			hasDigit = true
-		case c == '+' || c == '/' || c == '=' || c == '-' || c == '_':
-			hasSym = true
-		default:
-			return nil
-		}
-	}
-	// Avoid false positives on plain words, numbers, or hyphenated slugs.
-	if !(hasUpper && hasLower) && !hasSym && !(hasDigit && (hasUpper || hasLower)) {
-		return nil
-	}
-	if !strings.ContainsAny(trimmed, "+/=") && strings.ContainsAny(trimmed, "-_") && !hasUpper {
-		return nil
-	}
-
-	var decoded []byte
-	var err error
-	switch {
-	case strings.ContainsAny(trimmed, "-_"):
-		if len(trimmed)%4 == 0 && strings.Contains(trimmed, "=") {
-			decoded, err = base64.URLEncoding.DecodeString(trimmed)
-		} else {
-			decoded, err = base64.RawURLEncoding.DecodeString(trimmed)
-		}
-	case len(trimmed)%4 == 0:
-		decoded, err = base64.StdEncoding.DecodeString(trimmed)
-	default:
-		return nil
-	}
-	if err != nil || len(decoded) < 2 || !utf8.Valid(decoded) {
-		return nil
-	}
-	text := string(decoded)
-	if text == trimmed || !isMostlyPrintable(text) {
-		return nil
-	}
-
-	return []feature.Result{{
-		ID:       "quick:base64:decode",
-		Kind:     feature.ResultAction,
-		Title:    "Base64 解码",
-		Subtitle: truncateSingleLine(text, 72),
-		Meta:     "复制解码",
-		IconPNG:  icons.PNG("base64"),
-		Score:    146,
-		Execute: func() error {
-			return p.copy(text)
-		},
-	}}
-}
-
-func isMostlyPrintable(s string) bool {
-	total := 0
-	for _, r := range s {
-		total++
-		if r == '\n' || r == '\r' || r == '\t' {
-			continue
-		}
-		if !unicode.IsPrint(r) {
-			return false
-		}
-	}
-	return total >= 2
 }
 
 func (p *Provider) matchMath(trimmed string) []feature.Result {
