@@ -161,14 +161,24 @@ func TestTriggerAndProxyConfigPersistenceAndValidation(t *testing.T) {
 }
 
 func TestClipboardContextMaxAge(t *testing.T) {
-	for raw, want := range map[string]int{`{}`: 600, `{"clipboard_context_max_age_seconds":-1}`: 600, `{"clipboard_context_max_age_seconds":45}`: 45} {
+	if got := Default().ClipboardContextMaxAgeSeconds; got != 60 {
+		t.Errorf("default age = %d, want 60", got)
+	}
+	for raw, want := range map[string]int{
+		`{}`: 60,
+		`{"clipboard_context_max_age_seconds":-1}`:  60,
+		`{"clipboard_context_max_age_seconds":0}`:   60,
+		`{"clipboard_context_max_age_seconds":600}`: 60,
+		`{"clipboard_context_max_age_seconds":45}`:  45,
+		`{"clipboard_context_max_age_seconds":120}`: 120,
+	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(Path(dir), []byte(raw), 0600); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := Load(dir)
 		if err != nil || cfg.ClipboardContextMaxAgeSeconds != want {
-			t.Fatalf("%s: %+v, %v", raw, cfg, err)
+			t.Errorf("%s: age = %d, want %d, err = %v", raw, cfg.ClipboardContextMaxAgeSeconds, want, err)
 		}
 	}
 }

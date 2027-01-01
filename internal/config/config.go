@@ -27,7 +27,7 @@ const (
 	MinDoubleCtrlMs                      = 120
 	MaxDoubleCtrlMs                      = 1000
 	DefaultMaxItems                      = 200
-	DefaultClipboardContextMaxAgeSeconds = 600
+	DefaultClipboardContextMaxAgeSeconds = 60
 
 	ProxyModeSystem  = "system"
 	ProxyModeManual  = "manual"
@@ -256,7 +256,8 @@ func normalize(cfg Config) Config {
 	} else if cfg.DoubleCtrlMs > MaxDoubleCtrlMs {
 		cfg.DoubleCtrlMs = MaxDoubleCtrlMs
 	}
-	if cfg.ClipboardContextMaxAgeSeconds <= 0 || int64(cfg.ClipboardContextMaxAgeSeconds) > math.MaxInt64/int64(time.Second) {
+	// 旧版会将默认值 600 秒写入配置，归一化时一并迁移到新默认值。
+	if age := cfg.ClipboardContextMaxAgeSeconds; age == 600 || age <= 0 || int64(age) > math.MaxInt64/int64(time.Second) {
 		cfg.ClipboardContextMaxAgeSeconds = DefaultClipboardContextMaxAgeSeconds
 	}
 	if cfg.MaxItems <= 0 {

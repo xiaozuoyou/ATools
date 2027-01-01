@@ -16,7 +16,7 @@ func TestWakeRevisionAndAge(t *testing.T) {
 	reads := 0
 	read := func() *Snapshot { reads++; return &Snapshot{Text: "https://example.com"} }
 	start := func() *WakeTracker {
-		return NewWakeTracker(dir, 10*time.Minute, func() time.Time { return now }, func() string { return revision }, nil)
+		return NewWakeTracker(dir, time.Minute, func() time.Time { return now }, func() string { return revision }, nil)
 	}
 	tracker := start()
 	first := tracker.Read(read)
@@ -37,7 +37,7 @@ func TestWakeRevisionAndAge(t *testing.T) {
 	revision = "boot:3"
 	tracker.Changed()
 	second.Consume()
-	now = now.Add(10 * time.Minute)
+	now = now.Add(time.Minute)
 	if tracker.Read(read) == nil {
 		t.Fatal("copy should still be available at limit")
 	}
@@ -56,8 +56,8 @@ func TestWakeInitialHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := item.UpdatedAt.Add(11 * time.Minute)
-	tracker := NewWakeTracker(store.Dir(), 10*time.Minute, func() time.Time { return now }, func() string { return "boot:1" }, store)
+	now := item.UpdatedAt.Add(2 * time.Minute)
+	tracker := NewWakeTracker(store.Dir(), time.Minute, func() time.Time { return now }, func() string { return "boot:1" }, store)
 	reads := 0
 	read := func() *Snapshot { reads++; return &Snapshot{Text: "123"} }
 	if tracker.Read(read) != nil || tracker.Read(read) != nil || reads != 1 {
@@ -72,7 +72,7 @@ func TestWakeEmptyRevisionFallbackAndCorruptState(t *testing.T) {
 	read := func() *Snapshot { reads++; return &Snapshot{Text: "hello"} }
 
 	// Empty revision (non-darwin fallback path): does not persist state file, tracks via Changed().
-	tracker := NewWakeTracker(dir, 10*time.Minute, func() time.Time { return now }, func() string { return "" }, nil)
+	tracker := NewWakeTracker(dir, time.Minute, func() time.Time { return now }, func() string { return "" }, nil)
 	if _, err := os.Stat(filepath.Join(dir, "clipboard-context.json")); !os.IsNotExist(err) {
 		t.Fatalf("empty revision should not write state file, err=%v", err)
 	}
@@ -89,7 +89,7 @@ func TestWakeEmptyRevisionFallbackAndCorruptState(t *testing.T) {
 	if tracker.Read(read) == nil {
 		t.Fatal("Changed() should reset observed time on empty-revision platform")
 	}
-	now = now.Add(10*time.Minute + time.Second)
+	now = now.Add(time.Minute + time.Second)
 	if tracker.Read(read) != nil {
 		t.Fatal("expired copy should be skipped on empty-revision platform")
 	}
@@ -99,7 +99,7 @@ func TestWakeEmptyRevisionFallbackAndCorruptState(t *testing.T) {
 		t.Fatal(err)
 	}
 	rev := "boot:10"
-	tracker2 := NewWakeTracker(dir, 10*time.Minute, func() time.Time { return now }, func() string { return rev }, nil)
+	tracker2 := NewWakeTracker(dir, time.Minute, func() time.Time { return now }, func() string { return rev }, nil)
 	if got := tracker2.Read(func() *Snapshot {
 		rev = "boot:11"
 		return &Snapshot{Text: "raced"}
